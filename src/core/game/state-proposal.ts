@@ -9,7 +9,23 @@
  * 边界：只校验「状态变更」，不校验叙事文本（那是创作自由，不该被规则卡）。
  */
 
-const ALLOWED_OPERATIONS = new Set(["gain", "lose", "use", "transfer", "equip", "unequip"]);
+/**
+ * 与 `types.ts: ItemChange.operation` / `game-prompts.ts: OP_MAP` / 引擎 applyItemChanges
+ * 的分支**完全对齐**。此前这份表是 gain/lose/use/transfer/equip/unequip，
+ * 会拒掉模型真的会输出的 consume/discard/destroy/skip/damage，又放行根本不存在的
+ * lose/use——「校验器」反而成了背包静默丢物的元凶（2026-11-15 修类型谎言第二处）。
+ */
+const ALLOWED_OPERATIONS = new Set([
+  "gain", "consume", "equip", "discard", "unequip", "destroy", "transfer", "damage", "skip",
+]);
+/** 老版本/模型偶尔写的别名，归一到真实分支，不静默拒绝 */
+const OP_ALIASES: Record<string, string> = {
+  lose: "consume",
+  use: "consume",
+  used: "consume",
+  get: "gain",
+  drop: "discard",
+};
 const ALLOWED_ENTITY_TYPES = new Set(["character", "location", "item", "faction", "creature", "object"]);
 const MAX_NAME = 40;
 const MAX_DESC = 500;
@@ -64,7 +80,8 @@ export function validateStateProposal(input: StateProposalInput): ValidatedPropo
   const rejected: RejectedProposal[] = [];
 
   (input.itemChanges || []).forEach((c, i) => {
-    const op = String(c?.operation ?? "").trim();
+    const rawOp = String(c?.operation ?? "").trim();
+    const op = OP_ALIASES[rawOp] || rawOp;
     const name = clean(String(c?.name ?? ""));
     const qty = Number.isFinite(c?.quantity) ? Math.floor(Number(c?.quantity)) : 1;
     if (!ALLOWED_OPERATIONS.has(op)) {

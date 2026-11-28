@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { classifyLoot, gateLoot, lootNotice, mergeTitles } from "./item-gate";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { classifyLoot, gateLoot, lootNotice, mergeTitles, classifyItemCategory, dropDisposalDuplicates } from "./item-gate";
+
+const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 describe("拾取门槛：什么不该进背包", () => {
   it("无价值杂物判成 trinket（树枝生火不该进背包）", () => {
@@ -80,5 +84,94 @@ describe("提示文案", () => {
   it("物品与称号用不同说法", () => {
     expect(lootNotice({ operation: "gain", name: "屠龙刀" }, "item")).toBe("发现物品：屠龙刀");
     expect(lootNotice({ operation: "gain", name: "天下第一" }, "title")).toBe("得到称号：天下第一");
+  });
+});
+
+/**
+ * 物品分类（2026-11-27）。
+ *
+ * 真机实证：第 1 轮拿到「归字铜牌」，背包里却是「其他」——
+ * `applyItemChanges` 把 `category: "other"` 写死了，CI| 也不带分类。
+ * 结果网格的类别色边和筛选全是摆设。这一组钉住"按名字定性"的判据。
+ */
+describe("classifyItemCategory —— 按名字定性", () => {
+  it("信物/线索归任务（牌符令印卷册…）——「归字铜牌」是线索，不是装备", () => {
+    expect(classifyItemCategory("归字铜牌")).toBe("quest");
+    expect(classifyItemCategory("半页名册")).toBe("quest");
+    expect(classifyItemCategory("镇武司令牌")).toBe("quest");
+  });
+
+  it("兵器防具归装备", () => {
+    expect(classifyItemCategory("照夜刀")).toBe("equipment");
+    expect(classifyItemCategory("青竹剑")).toBe("equipment");
+    expect(classifyItemCategory("蓑衣")).toBe("equipment");
+  });
+
+  it("药与吃食归消耗", () => {
+    expect(classifyItemCategory("金疮药")).toBe("consumable");
+    expect(classifyItemCategory("回气丹")).toBe("consumable");
+    expect(classifyItemCategory("热酒")).toBe("consumable");
+  });
+
+  it("钱归货币", () => {
+    expect(classifyItemCategory("碎银")).toBe("currency");
+    expect(classifyItemCategory("一贯铜钱")).toBe("currency");
+  });
+
+  it("拿不准就 other——宁可不上色也不乱归", () => {
+    expect(classifyItemCategory("一块石头")).toBe("other");
+    expect(classifyItemCategory("")).toBe("other");
+  });
+
+  it("接线：落库不再写死 other（回合与开局两处都按名字判）", () => {
+    const engine = read("src/core/game/game-engine.ts");
+    expect(engine).not.toContain('category: "other",\n          source: `第${round}轮获得`');
+    expect(engine).toContain("category: change.category || classifyItemCategory(change.name)");
+    expect(engine.match(/classifyItemCategory\(change\.name\)/g)).toHaveLength(2);
+  });
+});
+
+/**
+ * 玩家亲手处置某件东西时的回执去重（2026-11-27）。
+ *
+ * 真机踩到：「用掉 归字铜牌」后回执同时出现 `equip:归字铜牌` 与 `consume:归字铜牌`——
+ * 玩家只做了「收起来」一个动作，屏幕上却像被系统额外装备了一次。
+ * 扣减由引擎按玩家意图执行，模型对同一件的处置回执一律清掉。
+ */
+describe("dropDisposalDuplicates：同一件东西的处置回执只留一条", () => {
+  it("清掉同一件的 equip / consume / discard / destroy", () => {
+    const got = dropDisposalDuplicates(
+      [
+        { name: "归字铜牌", operation: "equip" },
+        { name: "归字铜牌", operation: "consume" },
+        { name: "归字铜牌", operation: "discard" },
+        { name: "归字铜牌", operation: "destroy" },
+      ],
+      "归字铜牌"
+    );
+    expect(got).toEqual([]);
+  });
+
+  it("不动别的物品，也不动 gain / transfer（那是世界给的结果）", () => {
+    const got = dropDisposalDuplicates(
+      [
+        { name: "归字铜牌", operation: "equip" },
+        { name: "归字铜牌", operation: "gain" },
+        { name: "缺口铜壶", operation: "consume" },
+        { name: "铜钱", operation: "transfer" },
+      ],
+      "归字铜牌"
+    );
+    expect(got).toEqual([
+      { name: "归字铜牌", operation: "gain" },
+      { name: "缺口铜壶", operation: "consume" },
+      { name: "铜钱", operation: "transfer" },
+    ]);
+  });
+
+  it("接线：引擎用这个函数而不是在 body 里手写过滤表（规则只能有一份）", () => {
+    const engine = read("src/core/game/game-engine.ts");
+    expect(engine).toContain("...dropDisposalDuplicates(storedItemChanges, name),");
+    expect(engine).not.toContain('["consume", "discard", "destroy"].includes(c.operation)');
   });
 });

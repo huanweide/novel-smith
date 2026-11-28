@@ -4,17 +4,18 @@
  * 游戏模式页面 —— 沉浸式互动文本冒险
  *
  * 路由：/workspace/[projectId]/game/[nodeId]
- * 独立的暗黑沉浸式 UI，与 workspace 主页面分离。
- * 视觉遵循「虚空玻璃 (Void Glass)」设计体系：以 --nv-void 为底，
- * surface 层级承载容器，--nv-creative(紫罗兰) 作为游戏主调，
- * 禁止 emoji、统一用 <Icon> 组件。
+ * 与 workspace 主页面分离的独立游玩界面。
+ *
+ * 视觉（2026-11-27）：默认 **纸本「朱墨」**（data-game-theme="paper"），
+ * 与游戏本页（/gamesaga）同一套材质；苍青/白昼/黑夜三套旧皮肤仍可从右上角手动切换。
+ * 此前默认 night（紫罗兰虚空玻璃），从工作台点「游戏模式」进来是另一套观感，已作废。
  *
  * 拆分说明：类型/常量/状态逻辑已迁至 @/components/game/page/{types,constants,useGamePage}，
  * 本文件只保留加载态早返回与主 JSX 编排。
  */
 
 import { asArray } from "@/lib/utils";
-import { useState, useEffect, useCallback, useRef, useId } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useId } from "react";
 import { useParams, useRouter } from "next/navigation";
 import GameCanvas from "@/components/game/GameCanvas";
 import GameParticles, { type GameParticlesHandle } from "@/components/game/GameParticles";
@@ -24,7 +25,7 @@ import { PointerGlow } from "@/components/game/PointerGlow";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { EmptyState, LoadingDots } from "@/components/ui/States";
 import { Modal } from "@/components/ui/Modal";
-import { toastInfo } from "@/components/ui/toast";
+import { confirmDialog, toastInfo } from "@/components/ui/toast";
 import { describeStreamError, describeHttpError } from "@/lib/stream-error";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import type { GameOption, GameEntity, GameItem } from "@/core/game/types";
@@ -32,15 +33,68 @@ import { reconcileFromSummary, applyFrontendItemChanges } from "@/core/game/reco
 import { useGamePage } from "@/components/game/page/useGamePage";
 import type { GameState, TurnRecord } from "@/components/game/page/types";
 import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS } from "@/components/game/page/constants";
+import { buildIntentDeck } from "@/core/game/intent-deck";
 
 export default function GamePage() {
-  const { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, showTutorial, setShowTutorial, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, setGameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen } = useGamePage();
+  const { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, chapterBrief, showTutorial, setShowTutorial, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, setGameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen } = useGamePage();
 
   // 目标指定选择器开关（阿游 R-目标：行动针对角色/物品）
   const [showTargetPicker, setShowTargetPicker] = useState(false);
+  // 出发前写的「你想怎么开场」：直接作为 concept 传给开局接口（会参与世界书选卡与开场）
+  const [openingIdea, setOpeningIdea] = useState("");
+  /**
+   * 字数的口径（2026-11-27）：未开局时显示「本章已有多少字」，不是 0。
+   * 真机：准备页写着「已有 53 字，从结尾接着写」，顶栏与右栏却都写 0——
+   * 同一屏两个数字互相打脸，玩家会以为这一章是空的、开写会把旧正文清掉。
+   */
+  const shownWords = state.currentRound === 0 ? chapterBrief.existingWords : state.totalWords;
   // 自定义语义输入（跑团化：玩家自定义快捷动作 chips）
   const [showCustomActionInput, setShowCustomActionInput] = useState(false);
   const [customActionDraft, setCustomActionDraft] = useState("");
+
+  /**
+   * 六张牌（2026-11-27 从游戏本抄过来）：把"此刻能做什么"具象成能点的牌。
+   *
+   * 空输入框等于把创作的活派回给玩家——多数人只会写「继续」。
+   *
+   * 数据源按可靠度排（真机踩过：第 1 轮 entities 是空的，只剩两张兜底牌）：
+   *   1. **项目角色卡**——本项目正式资产，"去找他"这类牌本来就承认他不在跟前；
+   *   2. **本局实体**——AI 这几轮登记的人与地方，轮次越多越准；
+   *   3. **背包**——确定在身上的东西。
+   *
+   * 两处**故意不给**（宁可少给不可乱给）：
+   *   · **世界书不出地点牌**：地理条目的标题常是大类名（"九域三十六州地理"），
+   *     拼出「去九域三十六州地理」就是假牌；地点只认 AI 真登记过的 location 实体。
+   *   · **不判"谁在场"**：node 路径没有场景取证（那是游戏本的 scene.ts），
+   *     硬猜会把不在场的人摆到眼前，所以人物一律按「去找他」出牌。
+   */
+  const intentCards = useMemo(() => {
+    const items = asArray<GameItem>(state.items).slice(0, 6).map((i) => ({ name: i.name, quantity: i.quantity }));
+    const ents = asArray<GameEntity>(state.entities);
+    const entPlaces = ents.filter((e) => e.type === "location").map((e) => ({ name: e.name }));
+    const entPeople = ents.filter((e) => e.type === "character").map((e) => ({ name: e.name }));
+    const cardPeople = asArray<{ name: string }>(gameCharacters).map((c) => ({ name: c.name }));
+
+    const dedupe = (list: Array<{ name: string }>) => {
+      const seen = new Set<string>();
+      return list.filter((x) => {
+        if (!x.name || seen.has(x.name)) return false;
+        seen.add(x.name);
+        return true;
+      });
+    };
+    return buildIntentDeck({
+      items,
+      places: dedupe(entPlaces).slice(0, 3),
+      elsewhere: dedupe([...entPeople, ...cardPeople]).slice(0, 3),
+    }, 6)
+      /**
+       * 去掉两张兜底牌（看四周 / 歇一口气）：这个页面本来就有「观察 / 休息」快捷动作，
+       * 兜底牌和它们说的是同一件事，摆两遍只是占地方。
+       * （在只有牌、没有动作行的场景里，兜底仍然必要——所以是这里过滤，不是删牌库那两条。）
+       */
+      .filter((c) => c.id !== "self:look" && c.id !== "self:rest");
+  }, [state.items, state.entities, gameCharacters]);
 
   // ── 加载状态 ────────────────────────────────────────────
   if (state.status === "loading") {
@@ -112,14 +166,11 @@ export default function GamePage() {
         </div>
       )}
 
-      {/* ═══ 首次教程（v0.46.58） ═══ */}
+      {/* ═══ 玩法说明（原「首次进入自动弹窗」；2026-11-27 起改为准备页里手动打开） ═══ */}
       {showTutorial && (
         <Modal
           open
-          onClose={() => {
-            try { localStorage.setItem("nf-game-tutorial-seen", "1"); } catch { /* ignore */ }
-            setShowTutorial(false);
-          }}
+          onClose={() => setShowTutorial(false)}
           bare
           panelClassName="max-w-lg"
           labelledBy="game-tutorial-title"
@@ -127,30 +178,27 @@ export default function GamePage() {
           <div className="p-6">
             <div className="mb-3 flex items-center gap-2">
               <Icon name="gamepad" size={22} className="text-[var(--nv-creative)]" />
-              <h2 id="game-tutorial-title" className="text-lg font-bold text-[var(--nv-text-primary)]">游戏模式 · 跑团式互动创作</h2>
+              <h2 id="game-tutorial-title" className="text-lg font-bold text-[var(--nv-text-primary)]">玩着写 · 怎么玩</h2>
             </div>
             <div className="space-y-3 text-sm leading-relaxed text-[var(--nv-text-secondary)]">
               <p>
-                游戏模式把「写这一章」变成一场<span className="text-[var(--nv-accent)] font-medium">互动跑团</span>：AI 扮演剧情引擎，每轮给你一段叙事和几个选项，你选择（或输入自由行动），剧情随之推进——边玩边把这一章写出来。
+                这一程就是这一章：AI 每轮写一段，你给下一步，剧情随之推进——边玩边把正文写出来。
               </p>
-              <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
-                <p className="text-xs font-medium text-[var(--nv-text-primary)]">怎么玩：</p>
-                <p className="text-xs">① 点击「开始游戏」→ 阅读开场叙事 → ② 点选编号选项，或直接输入你的行动 → ③ 每轮剧情推进、字数累加 → ④ 随时回到工作区精修正文</p>
+              <div className="border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
+                <p className="text-xs font-medium text-[var(--nv-text-primary)]">四步：</p>
+                <p className="text-xs">① 在「出发前」写一句开场意图（可留空）→ 点「开写」 ② 读开场，点编号选项或自己写行动 ③ 每轮推进，物品、关系、见闻自动上屏 ④ 「结束并导出」把整程收尾成本章正文</p>
               </div>
-              <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
-                <p className="text-xs font-medium text-[var(--nv-text-primary)]">与你的小说融合：</p>
-                <p className="text-xs">本章已有正文会<span className="text-[var(--nv-success)]">带入游戏</span>（含原有字数）——游戏从现有内容之后续接，不推翻已写情节；世界观、角色卡、章纲全部生效，与工作区的设定实时联动。</p>
+              <div className="border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
+                <p className="text-xs font-medium text-[var(--nv-text-primary)]">与你的小说不冲突：</p>
+                <p className="text-xs">本章已有正文会<span className="text-[var(--nv-success)]">带入游戏</span>并从结尾续接，不推翻已写情节；世界观、角色卡、章纲全部生效，与工作区设定同一份。</p>
               </div>
-              <p className="text-xs text-[var(--nv-text-tertiary)]">提示：右上角可随时查看背包/世界观/角色；「结束回合」后可将游戏叙事写入本章正文。</p>
+              <p className="text-xs text-[var(--nv-text-tertiary)]">提示：右栏可随时看背包 / 世界观 / 角色；手滑写了不如意的一轮，可以「回退」。</p>
             </div>
             <button
-              onClick={() => {
-                try { localStorage.setItem("nf-game-tutorial-seen", "1"); } catch { /* ignore */ }
-                setShowTutorial(false);
-              }}
-              className="mt-5 w-full btn-primary rounded-xl py-2.5 text-sm font-medium"
+              onClick={() => setShowTutorial(false)}
+              className="mt-5 w-full btn-primary py-2.5 text-sm font-medium"
             >
-              开始冒险
+              知道了
             </button>
           </div>
         </Modal>
@@ -170,10 +218,11 @@ export default function GamePage() {
           <div>
             <h1 className="flex items-center gap-2 text-base font-semibold text-[var(--nv-text-primary)]">
               <Icon name="gamepad" size={18} className="nv-text-glow text-[var(--nv-creative)]" />
-              游戏模式 — {state.bookName}
+              玩着写 — {state.bookName}
             </h1>
             <p className="text-xs text-[var(--nv-text-tertiary)]">
-              第{state.currentRound || "?"}轮 · {state.chapterTitle}
+              {/* 第 0 轮写实（原来显示「第?轮」）：未开局就说未开局，别摆一个问号 */}
+              {state.currentRound > 0 ? `第${state.currentRound}轮` : "未开局"} · {state.chapterTitle}
             </p>
           </div>
         </div>
@@ -188,8 +237,10 @@ export default function GamePage() {
           >
             <Icon name="clipboard" size={14} /> 章纲
           </button>
-          <span className="hidden sm:inline">轮次 {state.currentRound}</span>
-          <span className="hidden sm:inline">字数 {state.totalWords}</span>
+          <span className="hidden sm:inline">{state.currentRound > 0 ? `轮次 ${state.currentRound}` : "未开局"}</span>
+          <span className="hidden sm:inline">
+            {state.currentRound === 0 ? `已有 ${chapterBrief.existingWords} 字` : `本程 ${shownWords} 字`}
+          </span>
           {state.status === "playing" && (
             <button
               onClick={() => setShowEndConfirm(true)}
@@ -198,17 +249,18 @@ export default function GamePage() {
               结束并导出
             </button>
           )}
-          {/* 游戏模式视觉：三模式切换 + 降噪/停动（A 任务） */}
+          {/* 游戏模式视觉：纸本「朱墨」默认（2026-11-27），另留三套旧皮肤手动切换 */}
           <div className="hidden items-center gap-1.5 md:flex">
             <div className="flex items-center gap-0.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-0.5">
               {([
+                { k: "paper", icon: "scroll", label: "纸本" },
                 { k: "twilight", icon: "cloud", label: "苍青" },
                 { k: "day", icon: "sun", label: "白昼" },
                 { k: "night", icon: "moon", label: "黑夜" },
               ] as const).map(({ k, icon, label }) => (
                 <button
                   key={k}
-                  onClick={() => { setGameTheme(k); try { localStorage.setItem("nf-game-theme", k); } catch { /* ignore */ } }}
+                  onClick={() => { setGameTheme(k); try { localStorage.setItem("nf-game-theme-v2", k); } catch { /* ignore */ } }}
                   title={`${label}模式`}
                   aria-label={`${label}模式`}
                   className={`flex h-7 w-7 items-center justify-center rounded-md transition-all ${
@@ -301,7 +353,7 @@ export default function GamePage() {
                 </div>
                 <p className="text-right text-[var(--nv-creative)]">{state.plotProgress}%</p>
                 {turns.length === 0 && (
-                  <p className="mt-4 italic text-[var(--nv-text-muted)]">暂无情节点数据</p>
+                  <p className="mt-4 leading-relaxed text-[var(--nv-text-muted)]">开局后，这里按轮次记下你走过的每一步</p>
                 )}
                 {turns.map((t) => (
                   <div key={t.round} className="mt-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2 py-1.5">
@@ -359,58 +411,61 @@ export default function GamePage() {
           <div className="space-y-2 border-t border-[var(--nv-border-2)] p-3">
             <button
               onClick={async () => {
-                // 回退：移除最后一轮，并同步后端删除该轮及之后所有 gameState、回滚 session（阿游 P0-1）
-                if (turns.length > 1) {
-                  const lastRound = turns[turns.length - 1].round;
-                  const sid = state.sessionId;
-                  const newTurns = turns.slice(0, -1);
-                  setTurns(newTurns);
-                  if (sid) {
-                    try {
-                      const res = await fetch(`/api/game/state?sessionId=${encodeURIComponent(sid)}&round=${lastRound}`, { method: "DELETE" });
-                      const data = await res.json().catch(() => null);
-                      // P1：优先用后端 rollback 后的权威摘要整体覆盖前端态，避免错位（字数虚高/背包残留）
-                      if (data?.ok && data?.summary) {
-                        const sm = data.summary;
-                        setState((s) => ({
-                          ...s,
-                          currentRound: sm.currentRound,
-                          totalWords: sm.totalWords,
-                          plotProgress: sm.plotProgress,
-                          items: sm.items || [],
-                          entities: sm.entities || [],
-                          narrative: sm.narrative || newTurns.map((t) => t.narrative).join("\n\n"),
-                          options: sm.options || [],
-                        }));
-                      } else {
-                        // 后端未返回摘要（老接口/异常）：按前端剩余轮次重建，保证不崩
-                        const newNarrative = newTurns.map((t) => t.narrative).join("\n\n");
-                        setState((s) => ({
-                          ...s,
-                          narrative: newNarrative,
-                          currentRound: newTurns.length,
-                          options: [],
-                        }));
-                      }
-                    } catch {
-                      // 后端回退失败不阻断前端回退，但导出前建议刷新对账
-                      const newNarrative = newTurns.map((t) => t.narrative).join("\n\n");
-                      setState((s) => ({
-                        ...s,
-                        narrative: newNarrative,
-                        currentRound: newTurns.length,
-                        options: [],
-                      }));
-                    }
-                  } else {
-                    const newNarrative = newTurns.map((t) => t.narrative).join("\n\n");
+                // 回退：先确认再动手——撤回会连带删掉本轮正文/物品/实体，误点即丢内容
+                if (turns.length <= 1) return;
+                const lastRound = turns[turns.length - 1].round;
+                const ok = await confirmDialog({
+                  title: `撤回第 ${lastRound} 轮？`,
+                  description:
+                    "这一轮的正文、物品变动与实体都会一并删除，回退后可以换一个行动重来。",
+                  confirmText: "撤回本轮",
+                  cancelText: "保留",
+                  danger: true,
+                });
+                if (!ok) return;
+
+                const sid = state.sessionId;
+                const newTurns = turns.slice(0, -1);
+                setTurns(newTurns);
+                // 后端没摘要/请求失败时的兜底：按前端剩余轮次重建，保证不崩
+                const fallbackToLocal = () => {
+                  const newNarrative = newTurns.map((t) => t.narrative).join("\n\n");
+                  setState((s) => ({
+                    ...s,
+                    narrative: newNarrative,
+                    currentRound: newTurns.length,
+                    options: [],
+                  }));
+                  toastInfo(`已回退到第 ${newTurns.length} 轮，换个行动重来`);
+                };
+
+                if (!sid) {
+                  fallbackToLocal();
+                  return;
+                }
+                try {
+                  const res = await fetch(`/api/game/state?sessionId=${encodeURIComponent(sid)}&round=${lastRound}`, { method: "DELETE" });
+                  const data = await res.json().catch(() => null);
+                  // P1：优先用后端 rollback 后的权威摘要整体覆盖前端态，避免错位（字数虚高/背包残留）
+                  if (data?.ok && data?.summary) {
+                    const sm = data.summary;
                     setState((s) => ({
                       ...s,
-                      narrative: newNarrative,
-                      currentRound: newTurns.length,
-                      options: [],
+                      currentRound: sm.currentRound,
+                      totalWords: sm.totalWords,
+                      plotProgress: sm.plotProgress,
+                      items: sm.items || [],
+                      entities: sm.entities || [],
+                      narrative: sm.narrative || newTurns.map((t) => t.narrative).join("\n\n"),
+                      options: sm.options || [],
                     }));
+                    toastInfo(`已回退到第 ${sm.currentRound} 轮，换个行动重来`);
+                  } else {
+                    fallbackToLocal();
                   }
+                } catch {
+                  // 后端回退失败不阻断前端回退，但导出前建议刷新对账
+                  fallbackToLocal();
                 }
               }}
               disabled={turns.length <= 1}
@@ -440,63 +495,139 @@ export default function GamePage() {
 
         {/* 主画布 */}
         <main className="flex flex-1 flex-col overflow-hidden" inert={leftDrawerOpen || rightDrawerOpen}>
-          {showStartScreen ? (
-            /* 开始界面 */
-            <div className="flex flex-1 items-center justify-center p-6">
-              <div className="surface-floating flex max-w-md flex-col items-center rounded-3xl px-12 py-14 text-center">
-                <div className="mb-6 flex h-20 w-20 items-center justify-center rounded-2xl bg-[var(--nv-creative-soft)] text-[var(--nv-creative)]">
-                  <Icon name="gamepad" size={40} />
-                </div>
-                <h2 className="mb-2 text-2xl font-bold text-[var(--nv-text-primary)]">游戏模式已就绪</h2>
-                <p className="mb-1 text-[var(--nv-text-secondary)]">
-                  章节：{state.chapterTitle}
+                    {showStartScreen ? (
+            /* 出发前（2026-11-27）：从工作台点「玩着写」进来，先交代这一程接的是什么，
+               再让玩家写一句开场意图。原先是空壳卡片（只有一个图标和「开写」），
+               点进来不知道接的哪一章、会不会覆盖已有正文、这一程会带谁。 */
+            <div className="custom-scrollbar flex flex-1 justify-center overflow-y-auto px-6 py-10">
+              <div className="w-full max-w-2xl">
+                <p className="text-[11px] font-medium tracking-[0.22em] text-[var(--nv-text-muted)]">
+                  出发前
                 </p>
-                <p className="mb-8 text-sm text-[var(--nv-text-tertiary)]">
-                  AI 将以互动方式与你共同创作本章正文
+                <h2 className="mt-2 text-[26px] font-semibold leading-snug text-[var(--nv-text-primary)] [font-family:var(--nv-prose-font)]">
+                  {state.chapterTitle}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--nv-text-secondary)]">
+                  这一程不是另写一篇——它就是这一章。你走一步，AI 写一段；点「结束并导出」，整程自动收尾成正文。
                 </p>
-                <div className="flex flex-col items-center gap-3">
-                  <button
-                    onClick={() => handleStart()}
-                    className="nv-glow-strong btn-creative rounded-xl px-10 py-3 text-lg font-medium text-[var(--nv-text-primary)] shadow-[var(--shadow-glow-creative)] transition-all active:scale-95"
-                  >
-                    开始游戏
-                  </button>
-                  {state.status === "ready" && (
+
+                <div className="mt-6 grid gap-px border border-[var(--nv-border-2)] bg-[var(--nv-border-2)] sm:grid-cols-2">
+                  <section className="bg-[var(--nv-abyss)] p-4">
+                    <h3 className="mb-2.5 text-[13px] font-semibold text-[var(--nv-text-primary)]">这一章的底子</h3>
+                    <dl className="space-y-2 text-[13px] leading-relaxed text-[var(--nv-text-secondary)]">
+                      <div className="flex gap-2">
+                        <dt className="w-8 shrink-0 text-[var(--nv-text-muted)]">正文</dt>
+                        <dd>
+                          {chapterBrief.existingWords > 0
+                            ? `已有 ${chapterBrief.existingWords} 字，从结尾接着写`
+                            : "还是空的，这一程就是开头"}
+                        </dd>
+                      </div>
+                      {nodeOutline && (
+                        <div className="flex gap-2">
+                          <dt className="w-8 shrink-0 text-[var(--nv-text-muted)]">章纲</dt>
+                          <dd className="line-clamp-2">{nodeOutline.replace(/\s+/g, " ").slice(0, 72)}</dd>
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <dt className="w-8 shrink-0 text-[var(--nv-text-muted)]">人物</dt>
+                        <dd>
+                          {chapterBrief.cast.length > 0
+                            ? `${chapterBrief.cast.map((c) => c.name).join("、")}（按正文是否出现登场）`
+                            : "项目里还没有角色卡，AI 会按章纲造人"}
+                        </dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-8 shrink-0 text-[var(--nv-text-muted)]">设定</dt>
+                        <dd>
+                          {chapterBrief.loreTotal > 0
+                            ? `${chapterBrief.loreTotal} 条世界设定${chapterBrief.geoTotal > 0 ? `，其中地点 ${chapterBrief.geoTotal} 处` : ""}`
+                            : "还没有世界书条目"}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+
+                  <section className="bg-[var(--nv-abyss)] p-4">
+                    <h3 className="mb-2.5 text-[13px] font-semibold text-[var(--nv-text-primary)]">这一程怎么玩</h3>
+                    <ol className="space-y-2 text-[13px] leading-relaxed text-[var(--nv-text-secondary)]">
+                      <li className="flex gap-2">
+                        <span className="shrink-0 font-mono text-[var(--nv-creative)]">一</span>
+                        点编号选项，或自己写一句行动
+                      </li>
+                      <li className="flex gap-2">
+                        <span className="shrink-0 font-mono text-[var(--nv-creative)]">二</span>
+                        递帖、送礼、探秘境、占据点都在右栏
+                      </li>
+                      <li className="flex gap-2">
+                        <span className="shrink-0 font-mono text-[var(--nv-creative)]">三</span>
+                        手滑就「回退」上一轮，会先问一次
+                      </li>
+                    </ol>
                     <button
-                      onClick={handleConcept}
-                      disabled={conceptLoading}
-                      className="flex items-center gap-1.5 rounded-xl border border-[var(--nv-border-2)] px-6 py-2 text-sm font-medium text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-creative)] hover:text-[var(--nv-creative)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => setShowTutorial(true)}
+                      className="mt-3 flex items-center gap-1 text-[12px] text-[var(--nv-text-tertiary)] underline-offset-2 hover:text-[var(--nv-creative)] hover:underline"
                     >
-                      <Icon name="lightbulb" size={14} />
-                      {conceptLoading ? "构思中…" : "构思开头"}
+                      <Icon name="info" size={12} /> 详细玩法
                     </button>
-                  )}
+                  </section>
                 </div>
 
-                {/* 构思结果卡片 */}
-                {concept && (
-                  <div className="mt-6 w-full max-w-md rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-4 text-left">
-                    <p className="mb-1.5 text-xs font-medium text-[var(--nv-text-primary)]">AI 构思的开场</p>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--nv-text-secondary)]">{concept}</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        onClick={() => handleStart(concept)}
-                        className="rounded-lg bg-[var(--nv-creative)] px-4 py-1.5 text-xs font-medium text-[var(--nv-text-primary)] transition-all hover:brightness-110 active:scale-95"
-                      >
-                        采用此构思开场
-                      </button>
+                <div className="mt-6">
+                  <label htmlFor="opening-idea" className="text-[13px] font-medium text-[var(--nv-text-primary)]">
+                    你想怎么开场
+                    <span className="ml-2 font-normal text-[var(--nv-text-muted)]">可留空</span>
+                  </label>
+                  <textarea
+                    id="opening-idea"
+                    value={openingIdea}
+                    onChange={(e) => setOpeningIdea(e.target.value)}
+                    rows={3}
+                    maxLength={200}
+                    placeholder="例如：从打烊后在后厨翻出半截带血的袖子写起。留空就按章纲和已有正文自己开。"
+                    className="input-glass mt-2 w-full resize-none px-3 py-2.5 text-[14px] leading-relaxed text-[var(--nv-text-primary)] placeholder:text-[var(--nv-text-muted)]"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-[11px] text-[var(--nv-text-muted)]">
+                      写一句会改变开场取哪几条世界设定
+                    </p>
+                    <div className="flex items-center gap-2">
                       <button
                         onClick={handleConcept}
                         disabled={conceptLoading}
-                        className="rounded-lg border border-[var(--nv-border-2)] px-4 py-1.5 text-xs font-medium text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:opacity-50"
+                        className="flex items-center gap-1.5 border border-[var(--nv-border-2)] px-4 py-2 text-[13px] font-medium text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        重新构思
+                        <Icon name="lightbulb" size={14} />
+                        {conceptLoading ? "构思中…" : concept ? "换一个" : "让 AI 想一个"}
                       </button>
                       <button
-                        onClick={() => { setConcept(null); handleStart(); }}
-                        className="rounded-lg border border-[var(--nv-border-2)] px-4 py-1.5 text-xs font-medium text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] active:scale-95"
+                        onClick={() => handleStart(openingIdea.trim() || undefined)}
+                        className="btn-creative px-8 py-2 text-[15px] font-medium"
                       >
-                        不用，直接开始
+                        开写
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {concept && (
+                  <div className="mt-5 border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-4">
+                    <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-[var(--nv-text-primary)]">
+                      <Icon name="sparkles" size={12} className="text-[var(--nv-creative)]" /> AI 想好的开场
+                    </p>
+                    <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--nv-text-secondary)]">{concept}</p>
+                    <div className="mt-3 flex gap-2">
+                      <button
+                        onClick={() => handleStart(concept)}
+                        className="btn-creative px-4 py-1.5 text-xs font-medium"
+                      >
+                        用这段开场
+                      </button>
+                      <button
+                        onClick={() => setConcept(null)}
+                        className="border border-[var(--nv-border-2)] px-4 py-1.5 text-xs font-medium text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
+                      >
+                        不要这段
                       </button>
                     </div>
                   </div>
@@ -505,10 +636,11 @@ export default function GamePage() {
                   <p className="mt-3 text-sm text-[var(--nv-danger)]">{conceptError}</p>
                 )}
                 {state.status === "ended" && (
-                  <div className="mt-4">
+                  <div className="mt-5 border-t border-[var(--nv-border-2)] pt-4">
+                    <p className="mb-2 text-[12px] text-[var(--nv-text-muted)]">这一程已收尾，正文已写进本章。</p>
                     <button
                       onClick={handleBack}
-                      className="rounded-lg border border-[var(--nv-border-3)] px-6 py-2 font-medium text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-creative)] hover:text-[var(--nv-creative)]"
+                      className="border border-[var(--nv-border-3)] px-6 py-2 text-sm font-medium text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-creative)] hover:text-[var(--nv-creative)]"
                     >
                       返回工作区查看正文
                     </button>
@@ -535,7 +667,14 @@ export default function GamePage() {
               {/* 选项区 */}
               {state.options.length > 0 && state.status === "playing" && (
                 <div className="px-6 pb-3">
-                <div className="mx-auto grid max-w-3xl grid-cols-2 gap-3">
+                {/* 第一轮给一句「怎么动手」：准备页写过一次，但很多人直接点开写，
+                    进来面对四个选项 + 六张牌 + 输入框容易愣住。只在这一轮出现。 */}
+                {state.currentRound === 1 && (
+                  <p className="mx-auto mb-2 max-w-[42rem] text-[11px] text-[var(--nv-text-muted)]">
+                    点一个选项，或在下面直接写你想做的事——两种都算你的行动。
+                  </p>
+                )}
+                <div className="mx-auto grid max-w-[42rem] grid-cols-2 gap-3">
                   {state.options.map((opt) => (
                     <PointerGlow key={opt.index} className="rounded-xl">
                       <button
@@ -543,10 +682,11 @@ export default function GamePage() {
                         onClick={() =>
                           handleAction("option", `选择：${opt.text}`, opt.index, actionTarget || undefined)
                         }
-                        className="group flex w-full items-start gap-2 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3 text-left text-sm text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-creative-soft)] hover:bg-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)] active:scale-[0.98]"
+                        className="group flex h-full w-full items-start gap-2.5 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3 text-left text-sm text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-creative-soft)] hover:bg-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)] active:scale-[0.98]"
                       >
-                        <span className="font-mono text-[var(--nv-creative)]">
-                          {opt.index}.
+                        {/* 汉字序号（纸本定稿：编号是"一、二、三"，不是"1."）——等宽栈在宋体旁太机械 */}
+                        <span className="shrink-0 text-[var(--nv-creative)] [font-family:var(--zm-kai,var(--nv-prose-font))]">
+                          {["一", "二", "三", "四", "五", "六"][opt.index - 1] ?? opt.index}
                         </span>
                         <span>{opt.text}</span>
                       </button>
@@ -580,32 +720,60 @@ export default function GamePage() {
                     : "border-b-2 border-transparent text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-primary)]"
                 }`}
               >
-                <Icon name={icon} size={13} /> {label}
+                <Icon name={icon} size={13} /> {key === "text" ? "概览" : label}
               </button>
             ))}
           </div>
           <div className="custom-scrollbar flex-1 overflow-y-auto p-3 text-xs">
             {rightTab === "text" && (
+              /* 概览（2026-11-27）：这里原来把正文整篇又贴了一遍——主画布就在左边，
+                 右栏重复一份只挤掉真正该在这儿的「报数」。改成只报数，不重复正文。 */
               <div>
-                <p className="mb-2 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]">
-                  <Icon name="file" size={14} className="text-[var(--nv-creative)]" /> 正文进度
+                <p className="mb-2.5 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]">
+                  <Icon name="clipboard" size={14} className="text-[var(--nv-creative)]" /> 这一程
                 </p>
-                <div className="mb-2 h-2 w-full overflow-hidden rounded-full bg-[var(--nv-surface-2)]">
+                <div className="mb-1.5 h-1.5 w-full overflow-hidden bg-[var(--nv-surface-2)]">
                   <div
-                    className="h-full rounded-full bg-[var(--nv-creative)] transition-all duration-700"
-                    style={{
-                      width: `${Math.min(100, (state.totalWords / 3000) * 100)}%`,
-                    }}
+                    className="h-full bg-[var(--nv-creative)] transition-all duration-700"
+                    style={{ width: `${Math.min(100, (shownWords / 3000) * 100)}%` }}
                   />
                 </div>
-                <p className="text-right text-[var(--nv-text-tertiary)]">
-                  总字数：{state.totalWords}
+                <p className="mb-3 text-right text-[10px] text-[var(--nv-text-muted)]">
+                  {Math.min(100, Math.round((shownWords / 3000) * 100))}% · 目标 3000
                 </p>
-                <div className="custom-scrollbar mt-4 max-h-[calc(100vh-280px)] overflow-y-auto">
-                  <div className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--nv-text-secondary)] opacity-80">
-                    {state.narrative || "正文将在游戏互动过程中实时生成..."}
+                <dl className="space-y-1.5 text-[11px] leading-relaxed text-[var(--nv-text-secondary)]">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--nv-text-muted)]">轮次</dt>
+                    <dd>{state.currentRound || "未开局"}</dd>
                   </div>
-                </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--nv-text-muted)]">本程字数</dt>
+                    <dd>{state.currentRound === 0 ? 0 : state.totalWords}</dd>
+                  </div>
+                  {chapterBrief.existingWords > 0 && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-[var(--nv-text-muted)]">本章已有</dt>
+                      <dd>{chapterBrief.existingWords} 字</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--nv-text-muted)]">背包</dt>
+                    <dd>{asArray<GameItem>(state.items).length} 件</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[var(--nv-text-muted)]">登场</dt>
+                    <dd>{asArray<GameEntity>(state.entities).length} 条</dd>
+                  </div>
+                </dl>
+                {chapterBrief.existingTail && state.currentRound === 0 && (
+                  <div className="mt-4 border-t border-[var(--nv-border-2)] pt-3">
+                    <p className="mb-1.5 text-[10px] tracking-wider text-[var(--nv-text-muted)]">本章已有正文 · 末尾</p>
+                    <div className="whitespace-pre-wrap border-l-2 border-[var(--nv-border-2)] pl-2 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                      {chapterBrief.existingTail}
+                    </div>
+                    <p className="mt-2 text-[10px] text-[var(--nv-text-muted)]">这一程从这段之后接着写</p>
+                  </div>
+                )}
               </div>
             )}
             {rightTab === "backpack" && (
@@ -829,17 +997,11 @@ export default function GamePage() {
               </div>
             )}
           </div>
-          {/* 右侧底部按钮 */}
-          <div className="border-t border-[var(--nv-border-2)] p-3">
-            {state.narrative && (
-              <button
-                onClick={() => setShowEndConfirm(true)}
-                disabled={state.status !== "playing"}
-                className="nv-glow-strong btn-creative w-full rounded-lg py-2.5 text-sm font-medium text-[var(--nv-text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                结束并导出
-              </button>
-            )}
+          {/* 右侧底部：原来这里再放一个「结束并导出」，与顶栏同一个动作重复，
+              且比顶栏更醒目（朱色整条），一屏两个同名主按钮反而让人犹豫。
+              动作收归顶栏，右栏这条留给「这一程的进度」一句话。 */}
+          <div className="border-t border-[var(--nv-border-2)] px-3 py-2 text-[11px] text-[var(--nv-text-muted)]">
+            第 {state.currentRound} 轮 · 共 {shownWords} 字
           </div>
         </aside>
         {/* 窄屏抽屉遮罩 */}
@@ -895,10 +1057,22 @@ export default function GamePage() {
             </div>
             <div className="space-y-3 text-sm leading-relaxed text-[var(--nv-text-secondary)]">
               <p>
-                本章已累积 <span className="font-medium text-[var(--nv-creative)]">{state.totalWords}</span> 字、
+                这一程 <span className="font-medium text-[var(--nv-creative)]">{state.totalWords}</span> 字、
                 <span className="font-medium text-[var(--nv-creative)]">{state.currentRound}</span> 轮互动叙事。
-                确认后，游戏叙事将拼接章尾收束段，<span className="text-[var(--nv-text-primary)]">写入本章正文</span>（保留原有正文前置，不覆盖已写内容）。
+                确认后，整程会拼上收束段，<span className="text-[var(--nv-text-primary)]">写进本章正文</span>。
               </p>
+              {/* 口径要说准：这里的数字是本程字数（不含本章原有），而导出对已有正文走的是
+                  「左右对比、由作者选留哪一边」，不是「保留原有前置」——两句话说反了会让人误判。 */}
+              {chapterBrief.existingWords > 0 ? (
+                <p className="text-xs text-[var(--nv-text-tertiary)]">
+                  本章原有 <span className="font-medium text-[var(--nv-text-secondary)]">{chapterBrief.existingWords}</span> 字：
+                  导出后会打开左右对比，由你选择保留原文还是这一程。
+                </p>
+              ) : (
+                <p className="text-xs text-[var(--nv-text-tertiary)]">
+                  本章还没有正文，这一程将直接成为本章内容。
+                </p>
+              )}
               <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
                 <p className="text-xs font-medium text-[var(--nv-text-primary)]">导出设置（游戏模式）</p>
                 <p className="flex items-center justify-between text-xs">
@@ -939,7 +1113,7 @@ export default function GamePage() {
       {(state.status === "playing" || state.status === "generating") && (
         <footer className="relative z-10 border-t border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/80 px-4 py-3 backdrop-blur-sm">
           {/* 目标指定条（阿游 R-目标）：为快捷动作/自定义输入/选项附加交互对象 */}
-          <div className="mx-auto mb-2 flex max-w-3xl items-center gap-2">
+          <div className="mx-auto mb-2 flex max-w-[42rem] items-center gap-2">
             <div className="relative">
               {actionTarget ? (
                 <span className="flex items-center gap-1.5 rounded-lg border border-[var(--nv-creative-soft)] bg-[var(--nv-creative-soft)] px-2.5 py-1 text-xs text-[var(--nv-text-primary)]">
@@ -985,18 +1159,19 @@ export default function GamePage() {
             )}
           </div>
 
-          {/* 快捷动作按钮 */}
-          <div className="mx-auto flex max-w-3xl gap-2">
+          {/* 快捷动作按钮（2026-11-27 压扁）：原来是竖排图标 + 文字、每个 ~60px 高，
+              六个占掉整行 60px，正文只剩五行就够不着了。改成横排小 chip，正文多出两行。 */}
+          <div className="mx-auto flex max-w-[42rem] gap-1.5">
             {QUICK_ACTIONS.map((action) => (
-              <PointerGlow key={action.type} className="flex-1 rounded-xl">
+              <PointerGlow key={action.type} className="flex-1 rounded-lg">
                 <button
                   key={action.type}
                   onClick={() => handleAction(action.type, action.label, undefined, actionTarget || undefined)}
                   disabled={state.status !== "playing"}
                   title={action.desc}
-                  className="group flex w-full flex-col items-center gap-1 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1 py-2.5 text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-creative-soft)] hover:bg-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="group flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1 py-1.5 text-[var(--nv-text-secondary)] transition-all hover:border-[var(--nv-creative-soft)] hover:bg-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <Icon name={action.icon as IconName} size={16} className="transition-colors group-hover:text-[var(--nv-creative)]" />
+                  <Icon name={action.icon as IconName} size={13} className="transition-colors group-hover:text-[var(--nv-creative)]" />
                   <span className="text-[11px]">{action.label}</span>
                 </button>
               </PointerGlow>
@@ -1005,7 +1180,7 @@ export default function GamePage() {
 
           {/* 自定义语义 chips（跑团化）：玩家自己的快捷动作，点击即作为自定义行动发送 */}
           {(customActions.length > 0 || showCustomActionInput) && (
-            <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5">
+            <div className="mx-auto mt-2 flex max-w-[42rem] flex-wrap items-center gap-1.5">
               {customActions.map((ca) => (
                 <span key={ca} className="group flex items-center gap-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] py-1 pl-2.5 pr-1 text-xs text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-creative-soft)]">
                   <button
@@ -1058,7 +1233,7 @@ export default function GamePage() {
             </div>
           )}
           {customActions.length === 0 && !showCustomActionInput && (
-            <div className="mx-auto mt-2 flex max-w-3xl">
+            <div className="mx-auto mt-2 flex max-w-[42rem]">
               <button
                 onClick={() => setShowCustomActionInput(true)}
                 disabled={state.status !== "playing"}
@@ -1070,8 +1245,29 @@ export default function GamePage() {
             </div>
           )}
 
+          {/* 六张牌（2026-11-27 从游戏本抄来）：此刻能做什么，点一下就发。
+              只用确定存在的东西出牌（背包物件 / 正文出现过的地名与人），盘不会空——buildIntentDeck 有兜底牌。 */}
+          {state.status === "playing" && intentCards.length > 0 && (
+            <div className="mx-auto mt-3 flex max-w-[42rem] flex-wrap gap-1.5">
+              {intentCards.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => handleAction(c.actionType, c.actionText, undefined, c.target, c.targetItem)}
+                  disabled={state.status !== "playing"}
+                  title={`${c.actionText}${c.hint ? ` · ${c.hint}` : ""}${c.cost ? ` · ${c.cost}` : ""}`}
+                  className="flex items-baseline gap-1.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-xs transition-colors hover:border-[var(--nv-creative-soft)] hover:bg-[var(--nv-surface-3)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span className="text-[var(--nv-creative)]">{c.verb}</span>
+                  <span className="text-[var(--nv-text-primary)]">{c.object}</span>
+                  {c.cost && <span className="text-[10px] text-[var(--nv-text-muted)]">{c.cost}</span>}
+                  {c.risk && <span className="text-[10px] text-[var(--nv-accent)]">险</span>}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* 文本输入框 */}
-          <div className="mx-auto mt-3 flex max-w-3xl gap-3">
+          <div className="mx-auto mt-3 flex max-w-[42rem] gap-3">
             <input
               type="text"
               value={customInput}

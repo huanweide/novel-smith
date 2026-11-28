@@ -586,6 +586,10 @@ model GameSaga {
   // 与 GameState.entities 的分工：entities 是引擎每轮自动识别出的「谁在场」，这里是玩家/AI 可编辑的完整档案。
   characterSheets   Json?
   gameTime          String? // 游戏内时间
+  // 世界开关（2026-11-27）：{ allLive: boolean, chaptersPerRound: number }
+  // allLive —— 所有角色卡上的人都自己过日子（零模型每轮推进 + 够格的人写章）；
+  //            关着 = 只有卡上 live=true 的人动。
+  worldSettings     Json?
   longTermGoals     Json? // 长期目标（跨章主线）
   causality         Json? // R9 跨章因果种子库（游戏本持久）：[{ id, type, subject, description, plantedRound, triggered }]
   createdAt         DateTime @default(now())
@@ -683,6 +687,9 @@ model AppSettings {
   imageBaseUrl    String   @default("") // 生图 API Base URL（留空=https://api.siliconflow.cn/v1）
   imageApiKey     String   @default("") // 生图 API Key（留空=跟随 llmApiKey）
   imageModel      String   @default("") // 生图模型（留空=Kwai-Kolors/Kolors）
+  // 新角色自动画头像（2026-11-27）：正文里冒出来一个人，建卡时顺手按他的档案画一张。
+  // 默认关——生图要花钱，不该在玩家不知情的时候扣。开关在设置里，玩家自己点开。
+  autoAvatar      Boolean  @default(false)
   updatedAt       DateTime @updatedAt
 }
 

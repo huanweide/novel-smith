@@ -18,7 +18,7 @@
 import { WORLD_CATEGORY_LABELS } from "@/lib/world-category-classifier";
 import { formatStage, stageOf } from "./worldline";
 import { activeCommitments, computePayoffStats } from "./foreshadow";
-import { approvedCards } from "./worldcard";
+import { selectCardsForContext } from "./worldcard";
 import { aggregatedClues, computeStorylineProgress, timelineOf } from "./storyline";
 import type { NarrativeLedger, SagaStoryline } from "./types";
 
@@ -64,7 +64,20 @@ function fmtLine(line: SagaStoryline, storylines: SagaStoryline[]): string {
 /** 完整上下文；账本为空时返回空串（调用方据此跳过注入，不污染 prompt） */
 export function buildNarrativeContext(
   ledger: NarrativeLedger | null | undefined,
-  opts: { chapterIndex?: number; totalChapters?: number } = {},
+  opts: {
+    chapterIndex?: number;
+    totalChapters?: number;
+    /** 本轮文本（玩家行动 + 最近正文）：depth≥3 的卡要在里面被提到才会注入 */
+    text?: string;
+    /** 世界卡注入上限（默认 14） */
+    maxCards?: number;
+    /**
+     * 跳过世界设定段（2026-11-28）。
+     * 游戏本路径已由 `worldLore` 单独注入同一批卡（见 core/game/lore-source），
+     * 这里再灌一遍就是同一段设定写两次——白烧 token，还可能两处口径不一致。
+     */
+    skipWorldCards?: boolean;
+  } = {},
 ): string {
   if (!ledger) return "";
   const sections: string[] = [];
@@ -85,7 +98,17 @@ export function buildNarrativeContext(
     sections.push("以上「因」尚未兑现，请在合适的剧情时机让其自然结果；不必本轮，可延后。不要生硬点破。");
   }
 
-  const cards = approvedCards(ledger.worldCards).slice(0, 20);
+  // 2026-11-26：不再全量灌 20 张——常驻（depth≤2）每轮都带，
+  // 触发（depth≥3）只有本轮文本提到才带。选卡逻辑见 selectCardsForContext。
+  // 2026-11-28：素材池整库继承后常驻条目变多（地理/势力/种族各几十条），
+  // 常驻自己也要留出触发位，否则"这轮真提到的那条"永远挤不进来。
+  const maxCards = opts.maxCards ?? 14;
+  const cards = opts.skipWorldCards
+    ? []
+    : selectCardsForContext(ledger.worldCards, opts.text || "", {
+        max: maxCards,
+        residentMax: Math.max(3, Math.floor(maxCards * 0.65)), // 14 → 9
+      });
   if (cards.length > 0) {
     // 按 15 类分组，抄 sync-global-prompt 的注入口径
     const grouped = new Map<string, string[]>();
@@ -95,7 +118,7 @@ export function buildNarrativeContext(
       list.push(`${c.title}${c.content ? `：${c.content.slice(0, 80)}` : ""}`);
       grouped.set(k, list);
     }
-    sections.push("## 世界设定（玩家已确认）");
+    sections.push(`## 世界设定（玩家已确认 · 本轮相关 ${cards.length} 条）`);
     for (const [k, list] of grouped) sections.push(`### ${k}（${list.length}条）\n${list.join("\n")}`);
   }
 

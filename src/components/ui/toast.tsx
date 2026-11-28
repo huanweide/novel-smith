@@ -258,7 +258,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="dialog"
             aria-modal="true"
             aria-labelledby={confirmTitleId}
-            className="surface-floating w-full max-w-sm animate-spring rounded-2xl p-6"
+            className="surface-floating w-full max-w-md animate-spring rounded-2xl p-6"
           >
             <div className="flex items-start gap-3">
               <Icon
@@ -269,7 +269,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <div className="min-w-0">
                 <h3 id={confirmTitleId} className="text-base font-semibold text-[var(--nv-text-primary)]">{confirmState.opts.title}</h3>
                 {confirmState.opts.description ? (
-                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--nv-text-tertiary)]">{confirmState.opts.description}</p>
+                  // 说明文字别用三级灰：纸面上一淡就成"免责声明"，而这段恰恰是要读的那句
+                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--nv-text-secondary)]">{confirmState.opts.description}</p>
                 ) : null}
               </div>
             </div>
@@ -302,7 +303,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="dialog"
             aria-modal="true"
             aria-labelledby={promptTitleId}
-            className="surface-floating w-full max-w-sm animate-spring rounded-2xl p-6"
+            className="surface-floating w-full max-w-md animate-spring rounded-2xl p-6"
           >
             <div className="flex items-start gap-3">
               <Icon name="sparkles" size={20} className="mt-0.5 shrink-0 text-[var(--nv-primary)]" />

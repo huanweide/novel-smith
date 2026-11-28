@@ -978,8 +978,8 @@ export function CenterPanel({
                     {!isGenerating && (
                       <button onClick={onOpenGame}
                         className="flex items-center gap-1 h-8 px-2.5 text-xs rounded-lg border border-[var(--nv-border-2)] text-[var(--nv-text-secondary)] hover:text-[var(--nv-text-primary)] hover:border-[var(--nv-border-3)] hover:bg-[var(--nv-surface-1)] transition-colors"
-                        title="进入游戏模式：以互动叙事方式探索本章">
-                        <Icon name="gamepad" size={12} /> 游戏模式
+                        title="玩着写这一章：以互动叙事方式边玩边把本章写出来，退出时自动收尾成正文（已有正文会进左右对比，由你选留哪边）">
+                        <Icon name="gamepad" size={12} /> 玩着写
                       </button>
                     )}
                     {!isGenerating && !inlineEditing && (
@@ -1165,7 +1165,7 @@ export function CenterPanel({
                     contentEditable
                     suppressContentEditableWarning
                     spellCheck={false}
-                    className="text-[18.5px] leading-[1.95] tracking-[0.015em] [font-family:var(--nv-prose-font)] text-[var(--nv-prose)] whitespace-pre-wrap break-words outline-none rounded-lg px-2 -mx-2 min-h-[60vh] focus:bg-[var(--nv-surface-2)]/40"
+                    className="nv-prose-edit text-[18.5px] leading-[1.95] tracking-[0.015em] [font-family:var(--nv-prose-font)] text-[var(--nv-prose)] whitespace-pre-wrap break-words outline-none rounded-lg px-2 -mx-2 min-h-[60vh] focus:bg-[var(--nv-surface-2)]/40"
                   />
                 ) : (
                 <StreamingBody

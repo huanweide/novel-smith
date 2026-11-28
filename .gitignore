@@ -161,3 +161,10 @@ node_modules/
 
 # 赞助清理临时备份（勿入库）
 *.sponsorbak
+
+# ── 2026-11-28：根目录调试残留（提示词草稿 / 走查截图 / 扩展备份）──
+# 走查时把提示词和 JSON 随手 dump 到根目录，一律不入库；写进 docs/ 才是有意留档。
+/*.yaml
+/*.yml
+/*.png
+/.ext-backup.json

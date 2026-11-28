@@ -8,10 +8,12 @@ interface Props {
   /** 已采纳列表——按真实采纳数判定"完成"，不再仅靠 currentIdx */
   adopted: AdoptedItem[];
   onStepChange: (step: ExploreStep) => void;
+  /** 模式专属步骤名（游戏模式用游戏口径；默认小说口径） */
+  labels?: Record<ExploreStep, string>;
+  /** 模式专属步骤表（游戏世界设定没有「货币体系」） */
+  steps?: readonly ExploreStep[];
 }
 
-/** 10 步正式流程（不含 free_talk）—— done 链跳的依据 */
-const ORDERED_STEPS = EXPLORE_STEPS.filter((s) => s !== "free_talk") as readonly ExploreStep[];
 const FREE_TALK: ExploreStep = "free_talk";
 
 /**
@@ -22,7 +24,10 @@ const FREE_TALK: ExploreStep = "free_talk";
  * - 自由讨论步骤始终创意色（独立终点，欢迎随时进）
  * - 当 10 步全完成时，自由讨论步骤变"🎉 全部完成"创意完成态
  */
-export function StepProgress({ currentStep, adopted, onStepChange }: Props) {
+export function StepProgress({ currentStep, adopted, onStepChange, labels, steps }: Props) {
+  const L = labels ?? STEP_LABELS;
+  const ALL_STEPS = steps ?? EXPLORE_STEPS;
+  const ORDERED_STEPS = ALL_STEPS.filter((s) => s !== "free_talk") as readonly ExploreStep[];
   // 每步已采纳数（防御：localStorage 可能恢复破损数据 → 非 array）
   const counts: Record<string, number> = {};
   const adoptedList = Array.isArray(adopted) ? adopted : [];
@@ -40,7 +45,7 @@ export function StepProgress({ currentStep, adopted, onStepChange }: Props) {
   return (
     <div className="border-b border-[var(--nv-border-2)] bg-[var(--nv-void)]/50 backdrop-blur-sm px-4 py-2.5 shrink-0">
       <div className="no-scrollbar flex items-center justify-start gap-0.5 overflow-x-auto">
-        {EXPLORE_STEPS.map((step, i) => {
+        {ALL_STEPS.map((step, i) => {
           const count = counts[step] || 0;
           const done = count > 0;
           const active = currentStep === step;
@@ -52,8 +57,8 @@ export function StepProgress({ currentStep, adopted, onStepChange }: Props) {
             if (isFree) return "什么都能聊的自由讨论";
             const count2 = counts[step] || 0;
             return count2 > 0
-              ? `已完成 ${count2} 条 · 点击回跳继续讨论「${STEP_LABELS[step]}」`
-              : `点击开始讨论「${STEP_LABELS[step]}」`;
+              ? `已完成 ${count2} 条 · 点击回跳继续讨论「${L[step]}」`
+              : `点击开始讨论「${L[step]}」`;
           })();
 
           // 样式分支（active / allDone / done / free / pending）
@@ -93,7 +98,7 @@ export function StepProgress({ currentStep, adopted, onStepChange }: Props) {
                 >
                   {allDone ? "🎉" : done ? "✓" : i + 1}
                 </span>
-                <span className="hidden sm:inline whitespace-nowrap">{STEP_LABELS[step]}</span>
+                <span className="hidden sm:inline whitespace-nowrap">{L[step]}</span>
                 {count > 0 && (
                   <span
                     className={`text-[9px] font-bold px-1 py-px rounded-full leading-tight ${

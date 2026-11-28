@@ -13,6 +13,11 @@ import { buildScene, isGenericName, namesOf, type SceneBundle, type SceneThread 
 import { buildSagaMap, type SagaMap } from "@/core/game/saga-map";
 import { parseExtensions } from "@/core/game/session-extensions";
 import type { NarrativeMode } from "@/core/game/jev";
+/**
+ * 书名 / 卷名不是地方——判据的正本在 core/game/place-ledger（所有地名写入都要过那道闸），
+ * 这里只是转出来给本文件用。
+ */
+import { BOOKISH_PLACE_NAME as BOOKISH_NAME } from "@/core/game/place-ledger";
 
 export interface LoadedScene {
   scene: SceneBundle;
@@ -42,7 +47,12 @@ const EMPTY: LoadedScene = {
   playerName: null,
 };
 
-export async function loadScene(sessionId: string): Promise<LoadedScene> {
+export async function loadScene(sessionId: string, opts: { focus?: string } = {}): Promise<LoadedScene> {
+  /**
+   * 浏览焦点（2026-11-28）：`undefined` = 没指定（地图自己落在当前所在那一层）；
+   * `""` = 玩家明确要看最外面那一层。两者不能合成一个值——合了就没法"点世界名回外层"。
+   */
+  const focus = typeof opts.focus === "string" ? opts.focus.trim() : undefined;
   if (!sessionId) return EMPTY;
   try {
     const session = await prisma.gameSession.findUnique({
@@ -79,52 +89,104 @@ export async function loadScene(sessionId: string): Promise<LoadedScene> {
 
     const saga = session.saga;
     const ext = parseExtensions(session.extensions);
+    /**
+     * 前传快照只解析**一次**（2026-11-28 自查）。
+     *
+     * 派生本的快照里装着全部章节正文（几 MB）。这里原来有三处各自 `JSON.parse`
+     * ——地名库一次、人名一次、世界名一次——同一份大字符串一局解析三遍。
+     * 这里只留一个入口，任何新加的字段都从 `snap` 上取。
+     */
+    let snap: any = null;
+    try {
+      snap = saga?.sourceSnapshot ? JSON.parse(saga.sourceSnapshot) : null;
+    } catch {
+      snap = null; // 坏快照当空，不影响其它数据
+    }
 
     // 人名库 / 地名库：模型不肯吐 NE| 时，这是唯一可靠的来源。
     // 人物卡与世界书（category=geography）都是玩家自己写下的世界，用它们不叫"编"。
     const projectId = session.projectId || saga?.projectId || null;
     let cardNames: string[] = [];
     let lorePlaces: string[] = [];
+    /**
+     * 地方的分量（2026-11-28）：地图只画"有分量"的地方，判据要用到「这条世界书写了多少字」。
+     * 标题一样、正文空着的条目＝玩家只起了个名，不该占地图一格（"小医馆、小家不统计"）。
+     * 正文本身也留着：嵌套地图靠它判归属（"临江渡在天临城北门外"→ 渡口挂在城下）。
+     */
+    const placeMeta: Record<string, { loreChars: number; content?: string }> = {};
     if (projectId) {
       try {
         const [cards, lore] = await Promise.all([
           prisma.characterCard.findMany({ where: { projectId }, select: { name: true }, take: 40 }),
           prisma.lorebookEntry.findMany({
             where: { projectId, category: "geography" },
-            select: { title: true },
-            take: 40,
+            select: { title: true, content: true },
+            take: 60,
           }),
         ]);
         cardNames = namesOf(cards);
-        lorePlaces = namesOf(lore.map((l) => ({ name: l.title })));
+        lorePlaces = namesOf(lore.map((l) => ({ name: l.title }))).filter((t) => !BOOKISH_NAME.test(t));
+        for (const l of lore) {
+          const t = String(l.title || "").trim();
+          if (!t) continue;
+          placeMeta[t] = {
+            loreChars: String(l.content || "").length,
+            // 截 300 字够判"提到了哪个更大的地方"，再多是浪费内存
+            content: String(l.content || "").slice(0, 300),
+          };
+        }
       } catch {
         // 查不到就当没有——不能因为素材缺失让整局点不动
       }
+    }
+    // 派生本的地方常写在前传快照里（没有 projectId 也一样要用）
+    try {
+      for (const l of Array.isArray(snap?.lore) ? snap.lore : []) {
+        const t = String(l?.title || "").trim();
+        if (!t) continue;
+        const chars = String(l?.content || "").length;
+        placeMeta[t] = {
+          loreChars: Math.max(chars, placeMeta[t]?.loreChars ?? 0),
+          content: placeMeta[t]?.content || String(l?.content || "").slice(0, 300),
+        };
+        if (String(l?.category || "") === "geography" && !BOOKISH_NAME.test(t) && !lorePlaces.includes(t)) lorePlaces.push(t);
+      }
+    } catch {
+      // 快照坏了就算了，不影响其它数据
     }
 
     const sheetNames =
       saga?.characterSheets && typeof saga.characterSheets === "object"
         ? Object.keys(saga.characterSheets as Record<string, unknown>)
         : [];
-    let snapNames: string[] = [];
-    try {
-      const snap = saga?.sourceSnapshot ? JSON.parse(saga.sourceSnapshot) : null;
-      snapNames = namesOf(snap?.characters);
-    } catch {
-      snapNames = [];
-    }
+    const snapNames: string[] = namesOf(snap?.characters);
 
     const threads: SceneThread[] = [
       ...ext.causality.filter((s) => !s.triggered).map((s) => ({ text: s.description || s.subject, subject: s.subject, risk: true })),
       ...ext.goals.filter((g) => !g.done).map((g) => ({ text: g.text, risk: false })),
     ];
 
-    const knownPlaces = Array.from(new Set([...placeNames(saga?.knownLocations), ...lorePlaces]));
+    /**
+     * 书名 / 卷名不是地方（2026-11-28 真机）：世界书里写着「九域三十六州地理」，
+     * 它被引擎当成地点写进了 extensions.places，于是地图第一格成了"一本书"，
+     * 在场四个人全挤在书里。以这些字结尾的一律不当地点。
+     */
+    const BOOKISH = BOOKISH_NAME;
 
-    // 地点回溯：从最近一轮往前找，谁最后被提到就是"我现在在哪"。
-    // 玩家的行动文本优先于正文——"前往林氏旧宅"比叙述里的一句描写更明确。
-    let placeHint = "";
-    for (const st of states) {
+    // 玩家点地图格子 / 随口说过的地方，都记在 extensions.places 里。
+    // 合并进地名库，下一轮地图就会长出这个格子（G6「你说出的地方会留下来」）。
+    const knownPlaces = Array.from(new Set([
+      ...placeNames(saga?.knownLocations),
+      ...lorePlaces,
+      ...(ext.places?.known || []),
+    ])).filter((t) => t && !BOOKISH.test(t));
+
+    // 地点唯一化：**结构化位置优先**。否则玩家点格子真的去了鬼市，
+    // 地图却按正文回溯还画在东市，左栏和右栏会当着玩家的面打架。
+    // 没有结构化位置时，才退回「从最近八轮正文/行动里回溯」这条老路。
+    let placeHint = (ext.places?.current || "").trim();
+    if (placeHint && BOOKISH.test(placeHint)) placeHint = "";
+    for (const st of placeHint ? [] : states) {
       const act = st.playerAction || "";
       const actHit = knownPlaces.find((p) => p && act.includes(p));
       if (actHit) {
@@ -190,8 +252,18 @@ export async function loadScene(sessionId: string): Promise<LoadedScene> {
       playerName: saga?.playAsName || "",
       people: [...peopleFromSheets, ...peopleFromCards],
       relations,
+      /* 传了就按"分量"过滤：只写过一行、又没人待、又不是当前所在的地方不上图。
+         被挡下的进 map.unshown，面板底下列一行备查，不静默消失。 */
+      placeMeta,
+      // 嵌套（2026-11-28）：显式归属 → 字面包含 → 世界书正文里提到，三层证据都在 buildSagaMap 里
+      placeParents: ext.places?.parents || null,
+      focus: focus,
+      // 面包屑最外面那层：世界的名字（书名），让人能从"天临城"一路点到"这本书"
+      worldName: String(snap?.bookName || "").trim(),
       maxCols: 2,
-      maxCells: 6,
+      /* 一层里的地方可能超过六处（一座城里十几家店很正常）；
+         嵌套视图靠滚动，不再靠"只画六格" */
+      maxCells: 12,
     });
 
     return {

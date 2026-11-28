@@ -21,7 +21,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { addDeclaredFact, removeDeclaredFact } from "@/core/game/declare-fact";
 import { addGoal, removeGoal, toggleGoalDone } from "@/core/game/goals";
-import { parseExtensions, serializeExtensions } from "@/core/game/session-extensions";
+import { parseExtensions, serializeExtensions, mergeExtensions } from "@/core/game/session-extensions";
 import { classifyError } from "@/lib/api-error";
 
 async function loadSession(sessionId: string) {
@@ -66,32 +66,40 @@ export async function POST(req: NextRequest) {
 
     const ext = parseExtensions(session.extensions);
     const round = session.currentRound;
-    let next = ext;
+    // 只收集本次真的改了的键（declaredFacts / goals），不构造整份 next——
+    // 整份 {...ext, ...} 写回会把这期间别人写进 extensions 的东西吞掉。
+    let patch: Partial<typeof ext> = {};
     let error: string | undefined;
 
     switch (op) {
+      case "setVoicePrompt": {
+        // 玩家自定义的说话方式/叙事语气提示词；空串＝清掉、回落默认。
+        // 空串也要传（mergeExtensions 会覆盖成 ""，serialize 阶段丢掉＝清回落默认）
+        patch = { voicePrompt: String(body?.text ?? "").trim().slice(0, 1200) };
+        break;
+      }
       case "addFact": {
         const res = addDeclaredFact(ext.declaredFacts, String(body?.text ?? ""), round);
-        next = { ...ext, declaredFacts: res.facts };
+        patch = { declaredFacts: res.facts };
         error = res.error;
         break;
       }
       case "removeFact": {
         const id = String(body?.id ?? "");
         if (!id) error = "缺少 id";
-        else next = { ...ext, declaredFacts: removeDeclaredFact(ext.declaredFacts, id) };
+        else patch = { declaredFacts: removeDeclaredFact(ext.declaredFacts, id) };
         break;
       }
       case "addGoal": {
         const res = addGoal(ext.goals, String(body?.text ?? ""), round);
-        next = { ...ext, goals: res.goals };
+        patch = { goals: res.goals };
         error = res.error;
         break;
       }
       case "removeGoal": {
         const id = String(body?.id ?? "");
         if (!id) error = "缺少 id";
-        else next = { ...ext, goals: removeGoal(ext.goals, id) };
+        else patch = { goals: removeGoal(ext.goals, id) };
         break;
       }
       case "toggleGoal": {
@@ -99,7 +107,7 @@ export async function POST(req: NextRequest) {
         if (!id) error = "缺少 id";
         else {
           const done = typeof body?.done === "boolean" ? body.done : undefined;
-          next = { ...ext, goals: toggleGoalDone(ext.goals, id, done) };
+          patch = { goals: toggleGoalDone(ext.goals, id, done) };
         }
         break;
       }
@@ -112,7 +120,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error, extensions: ext }, { status: 400 });
     }
 
-    const payload = serializeExtensions(next);
+    // 写前重读：声明事实/目标与正文推进并发，只覆盖本次改的那一个键。
+    const fresh = await prisma.gameSession.findUnique({
+      where: { id: sessionId }, select: { extensions: true },
+    });
+    const payload = mergeExtensions(fresh?.extensions ?? session.extensions, patch);
     await prisma.gameSession.update({
       where: { id: sessionId },
       data: { extensions: payload as any },

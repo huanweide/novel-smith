@@ -17,18 +17,51 @@ import { getEffectiveConfig, createLLMClient } from "@/core/llm/client";
 import { evaluateConfirmEligibility, applyConfirm } from "@/core/confirm-guard";
 import { STATUS_COMPLETED, STATUS_CONFIRMED, STATUS_DRAFTING } from "@/core/story-status";
 import { buildGameSystemPrompt, buildActionPrompt, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
+import { combatConstraint } from "./combat";
 import { arbitrateRoll, computeAdjustments, nextRollStats, judgeRoll, rateLabel, type RollStats } from "./roll-arbiter";
 import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary } from "./types";
 import { validateStateProposal } from "./state-proposal";
 // R9 自由度扩展：因果链 / 声明事实 / 目标 / 扩展态容器
 import { extractCausalitySeeds, markSeedTriggered, mergeSeeds } from "./causality-ledger";
 import { addDeclaredFact } from "./declare-fact";
-import { causalityOnly, parseExtensions, serializeExtensions } from "./session-extensions";
+import { causalityOnly, parseExtensions, serializeExtensions, mergeExtensions, inheritCrossChapterMemory } from "./session-extensions";
 // 自由模式三件套：动词表 / 好感账 / 拾取门槛
-import { inferVerb } from "./verbs";
+import { BASE_VERBS, inferVerb } from "./verbs";
+// 世界层（2026-11-15）：真实时钟 / 地点账 / 后果三行。三件都是逻辑事，不含世界常识。
+import { advanceClock, describeClock, normalizeClock, type WorldClock } from "./world-clock";
+import {
+  normalizePlaces, registerPlace, travelTo, detectTravelIntent, type PlaceState,
+} from "./place-ledger";
+import { buildConsequenceLines } from "./world-tick";
+// 世界事件簿（2026-11-17）：推演出来的不是预言，是既成事实——玩家到了那儿，正文必须知道。
+// 信息差在这里算：谁知道、知道多少，不是所有人共享。
+import {
+  appendEvents, buildAssetIndex, normalizeWorldEvents, planWorldTick, renderWorldFacts, selectKnownEvents,
+  EMPTY_ASSETS, type WorldEvent,
+} from "./world-events";
+// 「与此同时」（2026-11-27）：把每拍世界自己长出来的事挑一条给玩家看见，
+// 否则即时演算只发生在后台——事件簿里有，正文里没有，玩家感觉世界是静止的。
+import { describeWorldBeat } from "./world-beat";
+import { describeMarkHint, normalizeMarks, unseenMarksHere } from "./npc-marks";
+import { EMPTY_SIM, setRelation } from "./world-sim";
+// 社会交互（2026-11-17 夜）：玩家与 NPC 共用一批交互函数——引擎每轮让 NPC 自己动。
+import { bondsFromSheets, detectBond, seedBondLinks } from "./world-social";
+import type { BondKind } from "./world-contacts";
+import { runSocialRound } from "./world-social-round";
+import { detectPlayerIntent, settledSince } from "./world-actions";
+import { buildNarrationVoiceBlock } from "./role-voice";
+import { extractDestination } from "./jev";
 import { applyRelations, describeChange, type RelationChange, type RelationMap } from "./relation-ledger";
-import { gateLoot, lootNotice } from "./item-gate";
+import { gateLoot, lootNotice, classifyItemCategory, dropDisposalDuplicates } from "./item-gate";
 import { markDead } from "./character-admission";
+import { advancePursuit, normalizePursuit, normalizeWorldSettings, pursuitItem, seedPursuit, shouldLive } from "./npc-line";
+import { focusCandidateFromPursuit, pickFocusCandidates } from "./npc-scene";
+import { deriveMood, judgeDeed, moodToPromptLine, normalizeMood } from "./npc-mind";
+import { unseenHiddenPicks } from "./item-visibility";
+import {
+  buildBatchPrompt, emptyFields, indexBatch, mergeFilled, peopleFromNarrative, pickFilled,
+} from "./sheet-autofill";
+import { autoAvatarEnabled, generateAvatarFor } from "./avatar-service";
 // 探查分层：看一眼不是全知道；观察为默认，修为/背景都按确定性事实判
 import {
   isInspectChannel, inspectPower, inspectVerdict, buildInspectDirective,
@@ -42,6 +75,18 @@ import {
 // 叙事系统移植：账本信封 / 提示词上下文 / 每轮协同推进
 import { readNarrative, writeEnvelope } from "./narrative/ledger";
 import { buildNarrativeContext } from "./narrative/context";
+import { selectByDepthKeys, type DepthKeyItem } from "./narrative/worldcard";
+import { buildLoreTicketText, type LoreTicketState } from "./narrative/lore-ticket";
+// 世界素材池（2026-11-28）：账本里的世界卡是唯一来源，账本空才现场从素材构造
+import { cardsFromMaterials, mergeMaterials } from "./materials";
+import { pickSagaLore } from "./lore-source";
+import { buildPlaceTree } from "./place-tree";
+import { estimateTravel, travelDirective } from "./travel";
+import { parseGeoChain } from "./geo-chain";
+import type { SagaWorldCard } from "./narrative/types";
+import { materialsForSaga } from "@/lib/materials";
+import { ensureEntityCards } from "./entity-cards";
+import { rescueEntitiesFromNarrative, rescuePlaceFromNarrative } from "./entity-rescue";
 import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } from "./narrative/sync";
 import type { DiscoveryKind } from "./discovery-view";
 
@@ -70,10 +115,24 @@ async function buildInspectTurnContext(
     saga.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets)
       ? (saga.characterSheets as Record<string, any>)
       : {};
+  /**
+   * 观察对象（2026-11-27 真机第二层）：原来只从 **actionText** 里找人名——
+   * 而快捷动作「观察」的文本就是「观察」两个字，正文里站着苏问渠也不算，
+   * 于是探查分层永远不触发（传了 inspectChannel 也没用）。
+   * 现在补一条：从**上一轮正文**里找出现的角色卡名（排除玩家自己）。
+   * 仍然只在"有条目、且正文真提到"时才认，不从泛称猜。
+   */
+  const lastNarrative = (ctx.previousTurns || [])
+    .slice(-1)
+    .map((t) => (t as { narrative?: string })?.narrative || "")
+    .join("");
   const targetName =
     (input.target || "").trim() ||
     ctx.characters.find(
       (c) => c.name && c.name !== saga.playAsName && (input.actionText || "").includes(c.name)
+    )?.name ||
+    ctx.characters.find(
+      (c) => c.name && c.name !== saga.playAsName && lastNarrative.includes(c.name)
     )?.name ||
     "";
   if (!targetName) return null;
@@ -121,9 +180,60 @@ interface ItemChangeRequest {
   name: string;
   quantity?: number;
   owner?: string;
+  /** 模型若显式给了分类就用它；没给由 classifyItemCategory 按名字判（见 applyItemChanges） */
+  category?: string;
 }
 
 const DEFAULT_OWNER = "主角";
+
+/**
+ * 自动推演节奏：**每轮走一拍**（2026-11-27 从 3 改成 1）。
+ *
+ * 用户定调「开放世界文字冒险游戏 · **即时演算**」——世界不是隔几轮才响应一次的东西，
+ * 它跟时钟一样，你说一句话它就往前走一步。
+ * 之前 3 轮一拍的顾虑是"刷屏"，但那是**面板问题不是算力问题**：
+ *   · 这一整条链是纯函数、零模型调用（deriveIntents → tickWorld → 分级 → 入簿），成本可忽略；
+ *   · 真正会上屏的只有 describeWorldBeat 挑出来的 1 条（同地/熟人/天下事才出），
+ *     其余只进右栏「推演」，没有刷屏风险；
+ *   · 事件簿有 MAX_EVENTS=200 与分级兜底，越跑越不会失控。
+ * 面板仍可改（extensions.tickEveryRounds，0 = 关）。
+ */
+const DEFAULT_TICK_EVERY = 1;
+
+/**
+ * 章末收束那一轮的 `playerAction` 标记（2026-11-28）。
+ *
+ * 它是**一轮真正的正文**，不是旁注：收尾要能刷新后仍在、回看时看得见。
+ * 用固定串而不是"第十四轮"之类，是为了让重复收束能就地更新而不是叠轮次。
+ * 前端 `ENDED_TURN_LABEL` 与它必须一字不差（有单测钉住）。
+ */
+export const ENDING_TURN_LABEL = "本章收束";
+
+/** 确定性种子（FNV-1a）：同一存档 → 同一推演序列，撤回/回放都能对上。禁 Date.now。 */
+function stableSeed(s: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/**
+ * 这件东西是不是**玩家自己的**（2026-11-27 夜）。
+ *
+ * 为什么需要：`items` 里现在也装 NPC 的东西（他自己那条线办完事会落到他手上）。
+ * 一旦混在一起，「随身物品总账」和"他手上有没有东西"就会把别人的刀算成你的，
+ * 检定会偏强、送礼会误判。所以凡是"按玩家口径"读物品，都必须过这一道。
+ *
+ * 历史口径：早期条目没有 owner，或写成「主角」——都算玩家的。
+ */
+export function isPlayerOwnedItem(it: GameItem, playerName: string): boolean {
+  const o = String(it?.owner || "").trim();
+  const me = String(playerName || "").trim();
+  if (!o || o === "主角") return true;
+  return !!me && o === me;
+}
 
 // 按 (name, owner) 二元组应用背包变动，保证主角与 NPC 同名物品互不干扰（阿游 P1）。
 // 纯函数：深拷贝每一项再修改，绝不改动入参（便于单测与并发安全）。
@@ -150,7 +260,9 @@ export function applyItemChanges(
         updatedItems.push({
           name: change.name,
           quantity: change.quantity || 1,
-          category: "other",
+          // 2026-11-27：以前硬编码 "other"，于是背包里所有东西都归"其他"，
+          // 网格的类别色边与筛选全成摆设。模型给了分类就用，没给按名字判（确定性）。
+          category: change.category || classifyItemCategory(change.name),
           source: `第${round}轮获得`,
           acquiredRound: round,
           owner,
@@ -325,11 +437,58 @@ export async function ensureSagaSession(sagaId: string, sagaChapterId: string) {
     where: { sagaChapterId },
     include: { states: { orderBy: { round: "asc" } } },
   });
+  // 世界档案：新建要用它落骨架，复用也要（老存档可能还没落过）
+  const saga = await prisma.gameSaga.findUnique({
+    where: { id: sagaId },
+    select: { projectId: true, sourceSnapshot: true },
+  });
+  if (!saga) throw new Error(`游戏本 ${sagaId} 不存在`);
   if (!session) {
     const chapter = await prisma.gameSagaChapter.findUnique({ where: { id: sagaChapterId } });
     if (!chapter || chapter.sagaId !== sagaId) throw new Error(`游戏本章节 ${sagaChapterId} 不存在`);
-    const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { projectId: true } });
-    if (!saga) throw new Error(`游戏本 ${sagaId} 不存在`);
+    /**
+     * 跨章记忆继承（2026-11-26）：一章一个新会话，此前 extensions 从零开始——
+     * 换章后老黄像刚认识你、说好的话不算数、传音关系也没了。
+     * 从同游戏本**上一个会话**搬「属于人的那部分」，地点/局势/因果种子留旧章。
+     */
+    const prevs = await prisma.gameSession.findMany({
+      where: { sagaId },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { extensions: true },
+    }).catch(() => []);
+    const prev = (prevs as Array<{ extensions: unknown }>).find((s) => s.extensions);
+    const base = prev?.extensions
+      ? { ...parseExtensions(null), ...inheritCrossChapterMemory(prev.extensions) }
+      : parseExtensions(null);
+
+    /**
+     * 前置地理骨架落地（2026-11-28）。
+     *
+     * 建本时写下的「东荒 › 天神州 › 天临城」在这里第一次变成真实的地点关系——
+     * 开局第一次打开地图就是三层，不用等玩家走到、也不用等正文恰好提到上一层。
+     * 只登记**骨架**，不设 `current`：人还没动，"此刻在哪"该由第一轮正文决定。
+     */
+    let seededPlaces = false;
+    try {
+      const snap = saga.sourceSnapshot ? JSON.parse(saga.sourceSnapshot) : null;
+      const geo = parseGeoChain(snap?.geoChain);
+      if (geo.names.length) {
+        const inherit = normalizePlaces(base.places);
+        base.places = normalizePlaces({
+          current: inherit.current,
+          // 骨架地名排在已知清单前面：它们是"这个世界本来就有"的地方，不是听说的
+          known: [...geo.names, ...inherit.known],
+          visits: inherit.visits,
+          parents: { ...geo.parents, ...(inherit.parents || {}) },
+        });
+        seededPlaces = true;
+      }
+    } catch {
+      // 快照坏了就当前置设定没写——地图退回"走到才长"，不影响开局
+    }
+
+    const carried = prev?.extensions || seededPlaces ? serializeExtensions(base as any) : undefined;
     session = await prisma.gameSession.create({
       data: {
         projectId: saga.projectId,
@@ -342,11 +501,53 @@ export async function ensureSagaSession(sagaId: string, sagaChapterId: string) {
         maxWords: 3000,
         plotProgress: 0,
         originalContentSnapshot: chapter.content || "",
+        ...(carried ? { extensions: carried as any } : {}),
       },
       include: { states: { orderBy: { round: "asc" } } },
     });
   }
+  /**
+   * 前置骨架补齐（2026-11-28）：不只是"新建那一刻"要落。
+   *
+   * 真机踩到：建本时写了 geoChain，可这一局是我在改造前开的——places 里永远没有那三层，
+   * 后面怎么刷都不会补。判据改成"**还没有骨架就补**"（幂等），
+   * 老存档、建本时漏写、跨章新会话，三种情况都能自己长回来。
+   */
+  session = await ensureGeoSeeded(session, saga.sourceSnapshot);
   return session;
+}
+
+/**
+ * 把 `sourceSnapshot.geoChain` 落成 places 里的父子关系（幂等）。
+ *
+ * 有骨架就不动：玩家后来拆过、改过的地方，不该被每次开局重置回原样。
+ * 只补骨架，不动 current——"此刻在哪"由正文决定，不由设定决定。
+ */
+async function ensureGeoSeeded<T extends { id: string; extensions: unknown }>(
+  session: T,
+  sourceSnapshot: string | null | undefined,
+): Promise<T> {
+  const places = normalizePlaces(parseExtensions(session.extensions).places);
+  if (Object.keys(places.parents || {}).length > 0) return session;
+  let geo;
+  try {
+    const snap = sourceSnapshot ? JSON.parse(sourceSnapshot) : null;
+    geo = parseGeoChain(snap?.geoChain);
+  } catch {
+    return session;
+  }
+  if (!geo.names.length) return session;
+
+  const next = normalizePlaces({
+    current: places.current,
+    // 骨架地名排在前面：它们是"这个世界本来就有"的地方，不是听说的
+    known: [...geo.names, ...places.known],
+    visits: places.visits,
+    parents: { ...geo.parents, ...(places.parents || {}) },
+  });
+  const extensions = mergeExtensions(session.extensions, { places: next });
+  await prisma.gameSession.update({ where: { id: session.id }, data: { extensions: extensions as any } });
+  return { ...session, extensions } as T;
 }
 
 /** 游戏本：重开某章（清轮次重建会话，与 resetGameSession 语义对齐） */
@@ -403,6 +604,9 @@ export async function getSessionSummary(sessionId: string): Promise<GameSessionS
     items,
     lastOptions,
     allNarrative,
+    // 世界层：真实时钟与地点账随摘要回传，刷新后不用再从轮次取模猜时辰
+    clock: normalizeClock(rawExt.clock),
+    places: normalizePlaces(rawExt.places),
     turns: session.states.map((s) => ({
       round: s.round,
       playerAction: s.playerAction,
@@ -449,6 +653,54 @@ function attachRelations<T extends { name: string }>(
   });
 }
 
+/**
+ * 游戏本的世界卡池 —— **唯一**的世界设定来源（2026-11-28）。
+ *
+ * 判据不是"账本里有几张卡"，而是"素材搬过没有"（有没有 `source: "import"` 的卡）。
+ * 真机踩到过：老存档账本里有 7 张游玩中自动登记的卡，若按"非空就只认账本"，
+ * 这个本子会从"12 条世界书"直接掉成"7 张空壳"——设定全没了还不报错。
+ *
+ * 所以：搬过 → 只认账本；没搬过 → 素材与账本**合并**（账本里玩家手改的优先，素材补空缺）。
+ * 合并不写库：老本子不会因为这次改造掉设定，"要不要固化"留给玩家点「再导一次」。
+ */
+async function sagaCardPool(
+  saga: { projectId?: string | null; causality?: unknown } | null | undefined,
+  snap: unknown,
+): Promise<{ cards: SagaWorldCard[]; from: "ledger" | "materials" }> {
+  const ledger = readNarrative(saga?.causality);
+  const cards = ledger.worldCards || [];
+  const hasImported = cards.some((c) => c.source === "import");
+  if (hasImported) return { cards, from: "ledger" };
+
+  const bundle = await materialsForSaga({ projectId: saga?.projectId ?? null, snapshot: snap });
+  const incoming = cardsFromMaterials(bundle).cards;
+  if (!cards.length) return { cards: incoming, from: "materials" };
+  const merged = mergeMaterials(cards, incoming);
+  return { cards: merged.cards, from: "materials" };
+}
+
+/**
+ * 世界书 geography 条目里作者亲手写的地名（keys）。
+ *
+ * 同一处只留最长写法：「三更茶楼 / 茶楼」两个都进池，世界事件就会一会儿写全名
+ * 一会儿写简称（真机：「陆沉舟在茶楼收拾行李」和「在临江渡」混在同一本簿子里）。
+ * 简称仍可用于**识别**（detectTravelIntent 用全表），只是不用于**命名**。
+ *
+ * 抽成函数是因为它现在有两处要用（2026-11-28）：判定"走不走得动"，
+ * 以及组提示词前算"这一趟有多远"。两处各写一份，迟早一处多一条、一处少一条。
+ */
+function geoWordsOf(worldLore: Array<{ category?: string; keys?: unknown }> | null | undefined): string[] {
+  const raw = Array.from(
+    new Set(
+      (worldLore || [])
+        .filter((l) => l?.category === "geography")
+        .flatMap((l) => (Array.isArray(l.keys) ? (l.keys as unknown[]) : []))
+        .filter((k): k is string => typeof k === "string" && k.trim().length >= 2)
+    )
+  );
+  return raw.filter((w) => !raw.some((o) => o !== w && o.endsWith(w)));
+}
+
 async function loadGameContext(session: any): Promise<GameSessionContext> {
   // ── 游戏本（Saga）路径：不绑小说章节，章纲/正文来自 GameSagaChapter，
   //    角色/世界书等长期资产在派生本下实时取项目现值（跨模式共享），从零新建用前传快照。──
@@ -473,20 +725,38 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
       totalChapters: Math.max(1, chapterCount),
       ...(saga.gameTime ? { worldTime: saga.gameTime } : {}),
     };
-    const narrativeContext = buildNarrativeContext(readNarrative(saga.causality), sagaMeta);
+    /**
+     * 触发票据（2026-11-26，2026-11-27 补处境）：depth≥3 的世界卡只有关键词命中才注入。
+     * load 阶段还拿不到"玩家这轮要做什么"，所以用「当前处境 + 最近两轮的正文与行动」当票据——
+     * 处境（在哪/身边有谁/身上有什么）保证玩家说「往东走」时，脚下的地方与眼前的人仍被注入。
+     */
+    const sagaPlace = parseExtensions(session.extensions).places?.current || "";
+    const recentText = buildLoreTicketText(states as unknown as LoreTicketState[], { place: sagaPlace });
+    const ledgerSaga = readNarrative(saga.causality);
+    const narrativeContext = buildNarrativeContext(ledgerSaga, {
+      ...sagaMeta,
+      text: recentText,
+      // 世界设定统一由下面的 worldLore 注入（同一批卡），这里不再写第二遍
+      skipWorldCards: true,
+    });
 
     let snap: any = {};
     try { snap = saga.sourceSnapshot ? JSON.parse(saga.sourceSnapshot) : {}; } catch { /* 坏快照当空 */ }
 
-    const [characters, loreEntries] = saga.projectId
-      ? await Promise.all([
-          getApprovedCharacters(prisma, saga.projectId, { take: 20 }),
-          getApprovedLore(prisma, saga.projectId, { take: 15 }),
-        ])
-      : [
-          (snap.characters || []) as any[],
-          (snap.lore || []) as any[],
-        ];
+    // 人物：派生本取项目现值，独立本用前传快照
+    const characters = saga.projectId
+      ? await getApprovedCharacters(prisma, saga.projectId, { take: 20 })
+      : ((snap.characters || []) as any[]);
+
+    /**
+     * 世界设定只有**一条**来源：账本里的世界卡（玩家在「世界」面板看到、能改的那批）。
+     *
+     * 2026-11-28 之前这里是「项目世界书 + 账本世界卡」两路同时灌：玩家在面板上改一张卡，
+     * AI 用的还是项目里那条旧的；同一段设定还可能被写两遍。改造后派生本彻底自足——
+     * 小说项目后来改了，也不会隔着屏幕把玩家正在玩的世界改掉（快照冻结的语义）。
+     */
+    const pool = await sagaCardPool(saga, snap);
+    const loreSagaAll = pickSagaLore(pool.cards, [], recentText).cards;
 
     // 合并实体（去重）
     const entityMap = new Map<string, GameEntity>();
@@ -514,7 +784,7 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
         saga.relations,
         saga.characterSheets,
       ),
-      worldLore: loreEntries.map((l: { title: string; content: string }) => ({ title: l.title, content: l.content })),
+      worldLore: loreSagaAll.map((l: { title: string; content: string; keys?: unknown; category?: string }) => ({ title: l.title, content: l.content, keys: l.keys, category: l.category })),
       previousTurns: states.map((s: { round: number; playerAction: string; narrative: string }) => ({
         round: s.round,
         playerAction: s.playerAction,
@@ -551,11 +821,24 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
   // ── 章节节点路径（小说项目内开游戏，原逻辑）──
   const projectId = session.projectId as string;
   const nodeId = session.nodeId as string;
-  const [project, node, characters, loreEntries, states] = await Promise.all([
+  const [project, node, characters, loreAll, states] = await Promise.all([
     prisma.project.findUnique({ where: { id: projectId } }),
     prisma.storyNode.findUnique({ where: { id: nodeId } }),
     getApprovedCharacters(prisma, projectId, { take: 20 }),
-    getApprovedLore(prisma, projectId, { take: 15 }),
+    /**
+     * 世界书全量取（上限 200 条防极端），**不用 take:15 直接截断**（2026-11-27）。
+     *
+     * 此前这里 `take: 15`：第 16 条起的世界设定无论本轮提没提到都进不了提示词，
+     * 而 depth 注释写着"≤2 常驻"，实际也没人按它筛 —— 于是"设定页写了，AI 用不上"。
+     * 现在与小说正文（babylore recall 的 forcedLore + 关键词绿灯）、游戏本
+     * （selectCardsForContext）三处共用同一套选法：常驻全带，其余命中才带。
+     */
+    getApprovedLore(prisma, projectId, {
+      take: 200,
+      // insertionOrder 语义是"越大越靠前"（0-100），必须降序——升序会把总纲（100）排到最后，
+      // 命中为空时的兜底就会补进一堆最不重要的条目。
+      orderBy: [{ insertionOrder: "desc" }, { title: "asc" }],
+    }),
     prisma.gameState.findMany({
       where: { sessionId: session.id },
       orderBy: { round: "asc" },
@@ -577,6 +860,17 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
     ? ((states[states.length - 1].items as unknown as any[]) || [])
     : [];
 
+  /**
+   * 世界书选卡（2026-11-27）：常驻条目（depth ≤ 2）每轮都带，
+   * 其余只有关键词命中才带——与游戏本、小说正文同口径。
+   * 关键词 = 当前处境（在哪/身边有谁/身上有什么）+ 最近两轮正文：
+   * 玩家说「往东走」时一个专有名词都没有，只靠正文会把设定全关在门外。
+   */
+  const loreNodePlace = parseExtensions(session.extensions).places?.current || "";
+  const loreTicket = buildLoreTicketText(states as unknown as LoreTicketState[], { place: loreNodePlace });
+  // fallback 3：一条都没命中时（玩家说「往东走」）按 insertionOrder 补总纲级底色，不给白板
+  const lorePicked = selectByDepthKeys(loreAll, loreTicket, { max: 15, fallback: 3 });
+
   return {
     bookName: project.name,
     chapterTitle: node.title,
@@ -588,7 +882,7 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
       currentStatus: c.currentStatus,
       briefDescription: c.background?.slice(0, 100) || "",
     })),
-    worldLore: loreEntries.map((l: { title: string; content: string }) => ({ title: l.title, content: l.content })),
+    worldLore: lorePicked.map((l: { title: string; content: string; keys?: unknown; category?: string }) => ({ title: l.title, content: l.content, keys: l.keys, category: l.category })),
     previousTurns: states.map((s: { round: number; playerAction: string; narrative: string }) => ({
       round: s.round,
       playerAction: s.playerAction,
@@ -640,12 +934,20 @@ export async function* processGameTurn(input: GameActionInput, signal?: AbortSig
   attemptLabel?: string;
   attemptNote?: string;
   attemptHint?: string;
+  /** 后果三行（你 / 世 / 时）与真实世界状态，跨刷新由 extensions 恢复 */
+  youLines?: string[];
+  worldLines?: string[];
+  /** 「与此同时」：本轮世界自己长出来的一件事（正文后一行旁白） */
+  worldBeat?: string[];
+  timeLine?: string;
+  clock?: WorldClock;
+  places?: PlaceState;
   /** 探查分层回执：探查力明细 + 「只看表象」口径 */
   inspectBrief?: string;
   error?: string;
 }> {
   // 1. 加载会话和上下文
-  const session = await prisma.gameSession.findUnique({
+  let session = await prisma.gameSession.findUnique({
     where: { id: input.sessionId },
     include: { states: { orderBy: { round: "asc" } } },
   });
@@ -656,6 +958,23 @@ export async function* processGameTurn(input: GameActionInput, signal?: AbortSig
   if (session.status !== "active") {
     yield { type: "error", error: "游戏已结束" };
     return;
+  }
+  /**
+   * 前置地理骨架补齐（2026-11-28）：**走一步就补**。
+   *
+   * 真机踩到：建本时写了 `geoChain`，可这一局是改造前开的——places 里永远没有那三层，
+   * 找遍 `ensureSagaSession` 也没用（那条路只有"建会话那一刻"走）。
+   * 判据改成幂等：没有骨架就补，有就不动。老存档走一步自己就长回来了。
+   */
+  if (session.sagaId) {
+    const placesNow = normalizePlaces(parseExtensions(session.extensions).places);
+    if (Object.keys(placesNow.parents || {}).length === 0) {
+      const world = await prisma.gameSaga.findUnique({
+        where: { id: session.sagaId },
+        select: { sourceSnapshot: true },
+      }).catch(() => null);
+      session = await ensureGeoSeeded(session, world?.sourceSnapshot);
+    }
   }
 
   // FIX-3：按 nodeId/saga 串行化同目标的并发回合，避免两个并发请求都读到旧状态、
@@ -698,6 +1017,14 @@ async function* runLockedTurn(
   attemptLabel?: string;
   attemptNote?: string;
   attemptHint?: string;
+  /** 后果三行（你 / 世 / 时）与真实世界状态，跨刷新由 extensions 恢复 */
+  youLines?: string[];
+  worldLines?: string[];
+  /** 「与此同时」：本轮世界自己长出来的一件事（正文后一行旁白） */
+  worldBeat?: string[];
+  timeLine?: string;
+  clock?: WorldClock;
+  places?: PlaceState;
   /** 探查分层回执：探查力明细 + 「只看表象」口径 */
   inspectBrief?: string;
   error?: string;
@@ -723,6 +1050,51 @@ async function* runLockedTurn(
   }
 
   const ctx = await loadGameContext(session);
+
+  // 世界层：把「此刻」作为**状态**注入提示词，而不是让模型凭感觉写时辰/地点。
+  // 不注入的话，玩家界面显示「第三日·暮 / 鬼市」，正文却写「清晨他还在东市」——
+  // 看得见的状态与读到的故事打架，比没有状态更伤。
+  // 老存档没有 clock/places 键时，normalize* 会给出开局值，不炸、不猜。
+  const extNow = (session.extensions && typeof session.extensions === "object" && !Array.isArray(session.extensions))
+    ? (session.extensions as Record<string, any>)
+    : {};
+  ctx.worldNow = {
+    clock: describeClock(normalizeClock(extNow.clock)),
+    place: normalizePlaces(extNow.places).current,
+    known: normalizePlaces(extNow.places).known,
+    usedItems: input.worldOp?.item ? [input.worldOp.item] : [],
+  };
+
+  /**
+   * 世界事实注入（2026-11-17）：用户原话——「推演一个宗门被毁灭了、屠光了，
+   * 那么真到了那地方，你不能正文 LLM 完全不知道」。
+   *
+   * 这里只注入**这个人该知道**的部分：
+   *  - 事件地点 = 此刻所在 → 此处所见（到了就知道，这是那条原话的实现）；
+   *  - 全局 / 有认识的人在事发地 → 听说（能让人提起，但不许写成亲眼见过）；
+   *  - 其余 → 一个字都不给。信息差是真的，不是给玩家全知的装饰。
+   */
+  {
+    const viewerName = (ctx.playAsName || "").trim();
+    const discoveredEvents = normalizeWorldEvents(extNow.worldEvents);
+    if (discoveredEvents.length > 0) {
+      const acquaintances = Array.from(new Set([
+        ...ctx.characters.map((c) => c.name),
+        ...ctx.entities.filter((e) => e.type === "character").map((e) => e.name),
+      ].filter((n): n is string => !!n && n !== viewerName)));
+      ctx.worldFacts = renderWorldFacts(selectKnownEvents(
+        discoveredEvents,
+        { name: viewerName, place: ctx.worldNow.place || "", acquaintances },
+        {
+          atRound: session.currentRound,
+          maxItems: 8,
+          budgetChars: 700,
+          // 「认识的人在事发地」是传闻渠道：knownBy 里得有玩家认识的人，才算他可能听说
+          witnessPlaces: discoveredEvents.map((e) => e.place).filter(Boolean),
+        }
+      ));
+    }
+  }
 
   // 2. 组装提示词
   // 视角契约（三档）：first/third 扮演镜头角色；god 不扮演任何人，注入导演契约（三重契约之①②）
@@ -753,7 +1125,11 @@ async function* runLockedTurn(
       }
     }
   }
-  const systemPrompt = personaBlock ? `${personaBlock}\n\n${buildGameSystemPrompt(ctx)}` : buildGameSystemPrompt(ctx);
+  const voiceBlock = buildNarrationVoiceBlock(
+    typeof extNow.voicePrompt === "string" ? extNow.voicePrompt : ""
+  );
+  const basePrompt = personaBlock ? `${personaBlock}\n\n${buildGameSystemPrompt(ctx)}` : buildGameSystemPrompt(ctx);
+  const systemPrompt = voiceBlock ? `${basePrompt}\n\n${voiceBlock}` : basePrompt;
   // 阿游 P1-1：从上一轮 states 取出所选选项文本，让 prompt 显式承接分支
   let selectedOptionText: string | undefined;
   if (input.selectedOption != null && session.states.length > 0) {
@@ -762,7 +1138,44 @@ async function* runLockedTurn(
     const hit = opts.find((o: any) => o?.index === input.selectedOption);
     if (hit) selectedOptionText = hit.text;
   }
-  let userPromptBase = buildActionPrompt({ ...input, selectedOptionText });
+  /**
+   * 这一趟有多远（2026-11-28）。
+   *
+   * 必须在**组 prompt 之前**算：模型要在这一轮就知道"这一路是上街还是出远门"，
+   * 否则它只会写"他去了青州"，把三日路程省成一行字。
+   *
+   * 两条路都要算，漏一条就等于漏了玩家最常用的那条：
+   *   ① 点地图格子 → `input.travelTo`（目标明确）
+   *   ② 自己打字「我去青州」→ 靠 detectTravelIntent 认（**这才是主要路径**）
+   * 只做 ① 的时候真机踩到过：点格子的远行会写路上，打字的远行一句"次日到了"就过去了。
+   */
+  const travelNote = (() => {
+    const now = parseExtensions(session.extensions).places;
+    const poolNames = Array.from(new Set([...(now?.known || []), ...geoWordsOf(ctx.worldLore)]));
+    if (!poolNames.length) return { note: "", spokenTo: "" };
+    const explicit = input.travelTo?.trim() || "";
+    const spoken = explicit
+      ? ""
+      : detectTravelIntent(input.actionText || "", poolNames, now?.current || "");
+    const to = explicit || spoken;
+    if (!to) return { note: "", spokenTo: "" };
+    const noteTree = buildPlaceTree([...poolNames, to], now?.parents || null);
+    return { note: travelDirective(estimateTravel(noteTree, now?.current || "", to)), spokenTo: spoken };
+  })();
+  /**
+   * 口头出行也要有「已经动身」那句（2026-11-28）。
+   *
+   * 点地图格子时 `input.travelTo` 非空，提示词会自动带上「玩家已动身去X，不要写他还留在原地」。
+   * 但玩家**自己打字**说「我去青州」时这个字段是空的——引擎照样把 `places.current` 改了，
+   * 提示词却只说"这一路多远"，于是模型可能写成"他决定去青州，收拾行装"：
+   * 存档里人已经在青州了，正文里他还在收拾——下一轮开始就自相矛盾。
+   */
+  let userPromptBase = buildActionPrompt({
+    ...input,
+    selectedOptionText,
+    travelNote: travelNote.note,
+    ...(travelNote.spokenTo ? { travelTo: travelNote.spokenTo } : {}),
+  });
   // 上帝/GM：玩家输入是导演编排（而非某角色言行），显式标注，避免 AI 当成角色台词
   if (narrativeMode === "god") {
     userPromptBase = `【导演编排｜上帝视角】\n${userPromptBase}`;
@@ -775,8 +1188,30 @@ async function* runLockedTurn(
   if (session.sagaId) {
     const sagaRoll = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
-      select: { rollMode: true, rollStats: true, playAsName: true, projectId: true },
+      select: { rollMode: true, rollStats: true, playAsName: true, projectId: true, characterSheets: true },
     });
+
+    /**
+     * 实力悬殊的硬约束（2026-11-28）。
+     *
+     * 用户原话：「我发帖申请切磋，可能完全见不到，或者被拒绝的语义，或者被暴打」。
+     * 「被暴打」如果只写在提示词里，模型九成会写成苦战惨胜——那样更好看。
+     * 所以差到一定程度就上硬约束：只允许一档结果。
+     *
+     * 判据在 core/game/combat：**认不出境界就返回 null，一个字都不注入**。
+     * 作者自造的境界名（「域界巅峰」）不在通用表里，宁可放开让模型演，
+     * 也不能拿一张错的表把叙事锁死。
+     */
+    if (input.target && isConfrontationalAction(input.actionType, input.actionText)) {
+      const sheets = (sagaRoll?.characterSheets || {}) as Record<string, any>;
+      // 用 saga 上记的主角名，不用后面才声明的 playerName（作用域在更深处）
+      const me = String(sagaRoll?.playAsName || "").trim();
+      const mine = me ? sheets[me]?.realm || "" : "";
+      const theirs = sheets[input.target]?.realm || "";
+      const c = combatConstraint({ mine, theirs });
+      if (c?.line) userPromptBase += `\n\n${c.line}`;
+    }
+
     if (narrativeMode !== "god" && sagaRoll?.rollMode === "tabletop" && isConfrontationalAction(input.actionType, input.actionText)) {
       // 行动指纹（重复检测）
       const actionKey = `${input.actionType}|${(input.actionText || "").slice(0, 40)}|${input.target ?? ""}`;
@@ -799,7 +1234,10 @@ async function* runLockedTurn(
         const personaBrief = personaBlock
           ? personaBlock.slice(0, 400) // 契约块里已含扮演角色要点
           : (ctx.characters.find((c) => c.role === "protagonist")?.briefDescription ?? "");
-        const itemsBrief = ctx.items.map((i) => `${i.name}×${i.quantity}${i.equipped ? "（已装备）" : ""}`).join("、");
+        const itemsBrief = ctx.items
+          .filter((i) => isPlayerOwnedItem(i, playerName))
+          .map((i) => `${i.name}×${i.quantity}${i.equipped ? "（已装备）" : ""}`)
+          .join("、");
         const recentNarrative = ctx.previousTurns.slice(-2).map((t) => t.narrative).join("\n") || ctx.existingContent?.slice(-400) || "";
 
         const verdict = await arbitrateRoll({
@@ -845,7 +1283,32 @@ async function* runLockedTurn(
   }
   // 探查分层：只有该回合并没有别的事、且玩家明确选了通道时才注入可见性硬规则
   const inspectTurn = await buildInspectTurnContext(input, ctx, session);
-  const userPrompt = personaAnchor + userPromptBase + rollBlock + (inspectTurn?.block || "");
+
+  /**
+   * 世界标记的第一眼（2026-11-27）——整套「暗流」的落点。
+   *
+   * 有人给你挂了赏格，但**没人告诉你**。你只会在走进那座城时觉得有点不对：
+   * 告示墙今天围了几个人，看见你走近，话就停了。
+   * 用**这一轮开始时所在的地方**判（告示贴在城里，你走进来才看得见）。
+   *
+   * 渐进揭示：先是环境异常；第二轮还在原地，才看清上面的字。
+   * 都不用玩家点——但要他待得住。走开了，就等于永远不知道。
+   */
+  const extSnapshot = (session.extensions && typeof session.extensions === "object" && !Array.isArray(session.extensions))
+    ? (session.extensions as Record<string, any>)
+    : {};
+  const marksHere = unseenMarksHere(normalizeMarks(extSnapshot.worldMarks), normalizePlaces(extSnapshot.places).current);
+  const markHere = marksHere[0];
+  const markHint = markHere
+    ? session.currentRound + 1 >= markHere.since + 1
+      ? `你又路过那张告示。这回看清了上面的字：${markHere.notice}`
+      : describeMarkHint(markHere, { place: normalizePlaces(extSnapshot.places).current })
+    : "";
+
+  const userPrompt = personaAnchor + userPromptBase + rollBlock + (inspectTurn?.block || "") +
+    (markHint
+      ? `\n\n【可观察事实｜只许这样写】${markHint}\n（不许写"你被通缉了""有人要害你""赏格"这类结论，也不要解释是谁干的。只写你看见的这几件事——要不要停下来看，是玩家自己的选择。）`
+      : "");
 
   // 3. 获取 LLM 配置并创建客户端
   const llmConfig = await getEffectiveConfig();
@@ -929,7 +1392,7 @@ async function* runLockedTurn(
   // 尝试律：本轮没落定（或这一步被拦下），就不许有东西「已经到手」。
   // 旧的写法只要模型打了 CI|获得 就入账，哪怕正文写「手刚伸过去就被喝止」——
   // 玩家选了「偷」就等于偷到，正是要修的黑箱。消耗/丢弃/损坏不受影响（不是获取）。
-  const storedItemChanges = acceptedItemChanges.filter(
+  let storedItemChanges = acceptedItemChanges.filter(
     (c) => keptSet.has(c) &&
       (itemSettlementAllowed(attempt.outcome) || (c.operation !== "gain" && c.operation !== "transfer"))
   );
@@ -945,6 +1408,124 @@ async function* runLockedTurn(
     ? markSeedTriggered(mergeSeeds(extBefore.causality, plantedSeeds), parsed.causalityDone, newRound)
     : extBefore.causality;
   const extNext = { ...extBefore, causality: settledSeeds };
+  const rawExt = (session.extensions && typeof session.extensions === "object" && !Array.isArray(session.extensions))
+    ? (session.extensions as Record<string, any>)
+    : {};
+
+  // ─── 世界层（2026-11-15）：三件逻辑事先算后写，零模型调用 ───
+  // ① 过了多久：任何行动至少推进一段；额外段数来自动作代价（数据），不是引擎对世界的假设。
+  const prevClock = normalizeClock(rawExt.clock);
+  const prevPlaces = normalizePlaces(rawExt.places);
+  const verbCost = BASE_VERBS[inferVerb(input.actionType, input.actionText || "")]?.costPeriods ?? 0;
+  const inputCost = Number(input.costPeriods);
+  const periods = 1 + (Number.isFinite(inputCost) ? Math.max(0, Math.trunc(inputCost)) : verbCost);
+  const nextClock = advanceClock(prevClock, periods);
+
+  // ② 在不在这：点地图格子是真移动，位置写进存档，不是只往输入框打一行字。
+  /**
+   * 世界书里写下的地名（geography 的 keys）——这一局从一开始就"认得"的地方。
+   *
+   * 它同时喂两处，缺一处都会掉档：
+   *   ① 走不走得动（detectTravelIntent：玩家写得出的地名就该到得了）；
+   *   ② **世界有没有舞台**（planWorldTick 的 assets.places）——
+   *      真机踩到：开局模型没打 `NE|location`、正文也没命中地名时 `places` 为空，
+   *      `deriveIntents` 直接 `if (!places.length) return []`，于是四轮世界一件事都没发生，
+   *      「即时演算」变成一句空话。世界书里写过的地方，世界本来就知道。
+   */
+  const geoWords = geoWordsOf(ctx.worldLore);
+  const travel = input.travelTo?.trim() ? travelTo(prevPlaces, input.travelTo, newRound) : null;
+  let nextPlaces = travel ? travel.next : prevPlaces;
+  // 玩家随口提到的地名也留下（确定性抽取，只认「去/前往 X」这类明确说法，不从正文猜）
+  const heard = extractDestination(input.actionText || "", nextPlaces.known);
+  if (heard) nextPlaces = registerPlace(nextPlaces, heard);
+  /**
+   * 「往 X 走」也算出发（2026-11-27）。
+   *
+   * 上面那条只认「去 / 前往 / 赶往」，玩家写「我出门往三更茶楼走」时地点一动不动，
+   * 账上一直停在上一处——开放世界的"我在哪"不跟随，后面的同地事件、探索、据点全错位。
+   * 候选不只 known：世界书里 geography 的 keys 一并算（**写得出来就该认得**）。
+   * 仅当本轮没有显式 travelTo 时才自动走。
+   */
+  if (!travel) {
+    const saidTo = detectTravelIntent(
+      input.actionText || "",
+      [...nextPlaces.known, ...geoWords],
+      nextPlaces.current
+    );
+    if (saidTo) {
+      const walked = travelTo(nextPlaces, saidTo, newRound);
+      if (walked.moved) nextPlaces = walked.next;
+    }
+  }
+  for (const ne of acceptedNewEntities) {
+    if (ne.type === "location" && ne.name) nextPlaces = registerPlace(nextPlaces, ne.name);
+  }
+  /**
+   * 地点兜底（2026-11-27）：此前只认「去/前往 X」与模型打的 `NE|location`，
+   * 玩家点「看四周」永远建立不了位置（真机实证：跑到第 3 轮，places.current 还是空）。
+   * 从正文里认**作者写进世界书 geography 的 keys**；当前位置空着才设，已有就只登记不瞬移。
+   */
+  const placeRescue = rescuePlaceFromNarrative({
+    narrative: parsed.narrative,
+    lore: ctx.worldLore,
+    current: nextPlaces.current,
+    known: nextPlaces.known,
+  });
+  if (placeRescue.current) {
+    nextPlaces = travelTo(nextPlaces, placeRescue.current, newRound).next;
+  }
+  for (const w of placeRescue.register) {
+    if (w !== nextPlaces.current) nextPlaces = registerPlace(nextPlaces, w);
+  }
+
+  // ③ 有没有：玩家对**自己背包**的处置权是「承认」，不是「向世界索要结果」，
+  // 所以不受尝试律管，引擎先扣；模型只写后果。防双扣：模型若也打了同名的 CI|消耗/丢弃，去掉那条。
+  const usedItemNames: string[] = [];
+  if (input.worldOp?.item) {
+    const name = String(input.worldOp.item).trim().slice(0, 40);
+    if (name) {
+      const deterministic = {
+        operation: input.worldOp.kind === "discard" ? "discard" : "consume",
+        name,
+        quantity: 1,
+        ...(input.worldOp.owner ? { owner: input.worldOp.owner } : {}),
+      };
+      storedItemChanges = [
+        // 玩家亲手「用掉/扔掉」时，模型对同一件东西的处置回执全是噪音：
+        // 扣减已经由引擎做了，再留一条 equip（先装备再消耗）只会让玩家看到「装备/消耗」两行。
+        ...dropDisposalDuplicates(storedItemChanges, name),
+        deterministic,
+      ];
+      usedItemNames.push(name);
+    }
+  }
+
+  // 后果三行：你 / 世 / 时。「世」只从结构化差异推导，不编剧情；没变化就不写那一行。
+  const consequences = buildConsequenceLines({
+    prevClock,
+    nextClock,
+    periods,
+    prevPlaces,
+    nextPlaces,
+    round: newRound,
+    itemChanges: storedItemChanges,
+    usedItemNames,
+    seeds: settledSeeds.map((s) => ({
+      description: s.description,
+      plantedRound: s.plantedRound,
+      triggered: s.triggered,
+      triggeredRound: s.triggeredRound,
+    })),
+    travel: travel
+      ? { from: travel.from, to: travel.to, isNew: travel.isNew, moved: travel.moved }
+      : undefined,
+    attempt: {
+      outcome: attempt.outcome,
+      label: attemptLabel(attempt.outcome),
+      note: attempt.note,
+      hint: attemptHint(attempt.outcome),
+    },
+  });
 
   // 尝试律：本轮回执必须跨刷新还在。否则前端 load() 用摘要重建 turns 时会把它丢掉，
   // 玩家一刷新就看不见「本轮未落定」，结算又变回黑箱（真机实测踩到）。
@@ -954,21 +1535,586 @@ async function* runLockedTurn(
     attemptNote: attempt.note,
     attemptHint: attemptHint(attempt.outcome),
     inspectBrief: inspectTurn?.brief,
+    youLines: consequences.you,
+    worldLines: consequences.world,
+    timeLine: consequences.time,
+    /** 本轮「与此同时」那一条（tick 之后才填，见下方 describeWorldBeat） */
+    worldBeat: [] as string[],
   };
-  const rawExt = (session.extensions && typeof session.extensions === "object" && !Array.isArray(session.extensions))
-    ? (session.extensions as Record<string, any>)
+  const worldLog = Array.isArray(rawExt.worldLog)
+    ? [...rawExt.worldLog.filter((x: unknown) => typeof x === "string"), ...consequences.world].slice(-20)
+    : consequences.world;
+
+  /**
+   * 世界自动推演（2026-11-17）：**不看玩家也在往前走**。
+   *
+   * 为什么必须有这一步：上一轮的推演结果只活在面板的 useState 里（面板上写着「刷新即逝」），
+   * 等于世界根本没发生过任何事——玩家走到那儿，正文一无所知。用户要的「具备现实影响」，
+   * 前提是它得先落进存档。
+   *
+   * 三条硬约束：
+   *  ① 零模型调用：全是确定性纯函数，同一存档同一轮 → 同一结果，可回放核对；
+   *  ② 意图池只从**已声明的势力/地点**派生（deriveIntents），不凭空捏一个宗门然后灭掉它；
+   *  ③ 分级由证据决定：村口老人死了不记，势力/地点 + 终结义才记 major。
+   */
+  const worldAssets = buildAssetIndex({
+    entities: ctx.entities,
+    people: ctx.characters.map((c) => c.name),
+    // 地点舞台：去过/听说的 + 世界书写下的地理。少了后一半，开局没打位置时世界就整天不推演。
+    places: Array.from(new Set([...nextPlaces.known, nextPlaces.current, ...geoWords])).filter(Boolean),
+  });
+  const tickEvery = Number.isFinite(Number(rawExt.tickEveryRounds))
+    ? Math.max(0, Math.trunc(Number(rawExt.tickEveryRounds)))
+    : DEFAULT_TICK_EVERY;
+  const tick = planWorldTick({
+    prevSim: extBefore.sim || EMPTY_SIM,
+    prevEvents: extBefore.worldEvents ? normalizeWorldEvents(extBefore.worldEvents) : [],
+    assets: worldAssets.factions.length || worldAssets.places.length ? worldAssets : EMPTY_ASSETS,
+    round: newRound,
+    seed: stableSeed(session.id || session.sagaId || "saga"),
+    every: tickEvery,
+    // 势力缺席时由有名有姓的人兜底（开局模型常不输出实体，只认势力世界就永远不动）
+    people: ctx.characters
+      .map((c) => c.name)
+      .filter((n) => !!n && n !== ctx.playAsName && n !== "主角"),
+    // 敌对关系来自好感账本：欠到 -30 以下，世界才可能把它演成"找上门"。
+    hostile: ctx.characters
+      .filter((c) => typeof c.relationLevel === "number" && c.relationLevel <= -30)
+      .slice(0, 3)
+      .map((c) => ({ a: c.name, b: ctx.playAsName || "你", level: c.relationLevel! })),
+  });
+
+  /**
+   * 「与此同时」（2026-11-27，配合「即时演算」定调）。
+   *
+   * tick 每轮都走（DEFAULT_TICK_EVERY=1），但算出来的事原本只进事件簿：
+   * 正文里模型未必引用，玩家跑五轮世界换了三次当家人他一次都不知道。
+   * 这里挑一条**跟他有关系**的（同地 / 熟人 / 天下事）跟在正文后，
+   * 其余仍只进右栏「推演」——只在面板里，不打扰读正文。
+   */
+  const worldBeat = describeWorldBeat(tick.fresh, {
+    place: nextPlaces.current,
+    people: [...ctx.characters.map((c) => c.name), ctx.playAsName || ""].filter(Boolean),
+    limit: 1,
+  });
+  if (worldBeat.length) {
+    // 显式三条都同步：不能依赖"consequences.world 与 attemptReceipt.worldLines 是同一引用"
+    // 这种隐式事实（worldLog 就因此拿的是副本，改一处漏两处）。
+    consequences.world = [...consequences.world, ...worldBeat];
+    attemptReceipt.worldLines = consequences.world;
+    attemptReceipt.worldBeat = worldBeat;
+  }
+
+  // 每轮一份快照：DELETE 撤回时能真回到上一轮的时钟与地点，而不是「正文退了、时间没退」。
+  const prevHistory = (rawExt.worldHistory && typeof rawExt.worldHistory === "object" && !Array.isArray(rawExt.worldHistory))
+    ? (rawExt.worldHistory as Record<string, unknown>)
     : {};
-  const extForWrite = {
-    ...serializeExtensions(extNext),
+  const historyEntries = Object.entries(prevHistory)
+    .filter(([k]) => /^\d+$/.test(k) && Number(k) < newRound)
+    .slice(-199);
+  const worldHistory = Object.fromEntries([
+    ...historyEntries,
+    [String(newRound), { clock: nextClock, places: nextPlaces }],
+  ]) as Record<string, { clock?: WorldClock; places?: PlaceState }>;
+
+  /**
+   * 社会交互（2026-11-17 夜）：**NPC 自己会动，而且走的是玩家那批函数**。
+   *
+   * 用户定调：「所有角色（含 NPC 与 NPC、NPC 与玩家）均通过同一交互页面和交互函数」。
+   * 所以这里不另写一套 NPC 行为，只把现场喂给 `runSocialRound`：
+   *   谁的动机够 → 先递帖（默认流程）→ 通了才传音 → 配额内一回合最多几件。
+   *
+   * 在场判定沿用场景层那条铁律：**上一段正文里出现过他的名字，才算在跟前**。
+   * 不猜坐标、不假设同城，所以在场的人才能切磋/送礼/动手，远处的人只能递帖传音。
+   */
+  const playerName = ctx.playAsName || "你";
+  const presentNames = ctx.characters
+    .map((c) => c.name)
+    .filter((n) => !!n && n !== playerName && String(parsed.narrative || "").includes(n));
+  const bondEdges = [
+    ...ctx.characters
+      .map((c) => ({
+        a: c.name,
+        b: playerName,
+        bond: detectBond(c.relationNote || c.relationReason || ""),
+      }))
+      .filter((x): x is { a: string; b: string; bond: BondKind } => !!x.bond),
+    ...(extBefore.links || [])
+      .filter((l) => !!l.bond)
+      .map((l) => ({ a: l.a, b: l.b, bond: l.bond as BondKind })),
+  ];
+  const seededLinks = seedBondLinks({
+    links: extBefore.links,
+    bonds: bondEdges,
+    round: newRound,
+  });
+  const social = runSocialRound({
+    round: newRound,
+    seed: stableSeed(`${session.id}-social`),
+    playerName,
+    here: nextPlaces.current || "",
+    people: Array.from(new Set([...ctx.characters.map((c) => c.name), ...presentNames])).filter(
+      (n) => !!n && n !== playerName
+    ),
+    placeOf: (name) =>
+      name === playerName || presentNames.includes(name) ? nextPlaces.current || "" : "",
+    bonds: bondEdges,
+    links: seededLinks.links,
+    threads: extBefore.threads,
+    actions: extBefore.actions,
+    relations: tick.sim.relations,
+    playerRelations: Object.fromEntries(
+      ctx.characters
+        .filter((c) => typeof c.relationLevel === "number")
+        .map((c) => [c.name, c.relationLevel as number])
+    ),
+    events: (tick.events || []).slice(-8).map((e) => ({ text: e.text, place: e.place, round: e.round })),
+    budget: extBefore.agentBudget,
+    // 「我手上有东西」——不能数到别人头上去（2026-11-27：items 里也有 NPC 的）
+    hasItem: ctx.items.some((i) => isPlayerOwnedItem(i, playerName)),
+  });
+
+  // 玩家自己起的「要花时间的事」（P0-c）：正文里说「我去杀苏绾」→ 落 PendingAction，
+  // 第一轮只摸时机，绝不写「他死了」。判据在 detectPlayerIntent 里（只认明确动词+已知人名）。
+  const playerIntent = detectPlayerIntent({
+    text: input.actionText || "",
+    known: ctx.characters.map((c) => c.name).filter(Boolean),
+    actor: playerName,
+    round: newRound,
+    seed: stableSeed(`${session.id}-player-intent`),
+    place: nextPlaces.current || "",
+  });
+  const mergedActions = playerIntent
+    ? [...(social.actions || []).filter((a) => a.id !== playerIntent.id), playerIntent]
+    : social.actions;
+
+  // 世界流水：玩家不看面板也知道"有人来找过我"（正文之外的世行）
+  /**
+   * 「起了头」的行动真到点了（2026-11-27）：送礼扣物、切磋/交手记情分。
+   *
+   * 真机踩到：送礼结算成 done，面板念「东西交到对方手上了」，包里那件东西却还在，
+   * 情分也没动——文字说成了、账没动，就是假分量。这里把结算后的机械后果补齐：
+   *   · 只认玩家自己起的（NPC 的账由 NPC 那条路记，别替他们结算两次）；
+   *   · 只认 waiting → done/failed 的变化（settledSince），历史里翻到的不重复扣。
+   */
+  const settledAll = settledSince(extBefore.actions || [], mergedActions || []);
+  const settledActs = settledAll.filter((e) => e.actor === playerName);
+  let socialRelations = social.relations || [];
+  const settledLines: string[] = [];
+  for (const e of settledActs) {
+    if (!e.ok) continue;
+    if (e.kind === "gift" && e.subject) {
+      storedItemChanges = [
+        ...dropDisposalDuplicates(storedItemChanges, e.subject),
+        { operation: "consume" as const, name: e.subject, quantity: 1, owner: "主角" },
+      ];
+      settledLines.push(`你把${e.subject}交给了${e.target || "他"}`);
+    } else if (e.kind === "spar" || e.kind === "fight") {
+      settledLines.push(`你跟${e.target || "他"}${e.kind === "spar" ? "切磋" : "交手"}完了${e.ok ? "，各自心里有了数" : "，没占到便宜"}`);
+    }
+    if (e.delta && e.target) {
+      const cur =
+        socialRelations.find(
+          (r) => (r.a === playerName && r.b === e.target) || (r.a === e.target && r.b === playerName)
+        )?.level ?? 0;
+      socialRelations = setRelation(
+        { ...tick.sim, relations: socialRelations },
+        playerName,
+        e.target,
+        cur + e.delta
+      ).relations;
+    }
+  }
+
+  /**
+   * NPC 的动作终于落地了（2026-11-27）。
+   *
+   * 上面那一行原来直接 `.filter((e) => e.actor === playerName)` —— NPC 起的跨轮动作
+   * **永远结算不到自己头上**：他下杀手、送礼、结交，全都停在计划里。
+   * 于是「NPC 和玩家用同一套接口」只是句口号：同一个 PendingAction 表，
+   * 玩家的能兑现，NPC 的不能。
+   *
+   * 现在拆两路，**用同一张表、同一套判据**，只是后果的去处不同：
+   *   · 玩家那路：扣物、写「你」的行、涨情分（照旧）；
+   *   · NPC 那路：只改世界——生死、情分、事件簿。不进正文，不通知玩家。
+   *     他杀了谁，你可能二十回合后才知道，也可能永远不知道。
+   */
+  const npcKilled: Array<{ by: string; victim: string; place: string }> = [];
+  /** 他这条线这一轮落下来的东西（进正文侧不写，只给回执/日志） */
+  const npcLineLines: string[] = [];
+  /**
+   * 他自己办成的事（2026-11-27）：冲谁办的，办成就是一条世界事实。
+   * `knownBy` 只有他——玩家不在其中，所以他摸你的底，你可能一辈子不知道。
+   */
+  const npcDeedEvents: WorldEvent[] = [];
+  for (const e of settledAll) {
+    if (e.actor === playerName) continue;
+    if (!e.ok) continue;
+    if (e.kind === "kill" && e.target) {
+      npcKilled.push({ by: e.actor, victim: e.target, place: nextPlaces.current || "" });
+    }
+    if (e.delta && e.target) {
+      const cur =
+        socialRelations.find(
+          (r) => (r.a === e.actor && r.b === e.target) || (r.a === e.target && r.b === e.actor)
+        )?.level ?? 0;
+      socialRelations = setRelation(
+        { ...tick.sim, relations: socialRelations },
+        e.actor,
+        e.target,
+        cur + e.delta
+      ).relations;
+    }
+  }
+
+  /**
+   * 死了就是死了：和玩家杀人走同一个 markDead（幂等，第一次死在第几轮就永远第几轮）。
+   * 事件 scope=local、knownBy 只写当事人——**不含玩家**，
+   * 于是 `awarenessOf` 自然给 unknown：没人告诉他，他就不知道。
+   */
+  /**
+   * 角色卡：一次读、一次写（2026-11-27 夜）
+   *
+   * 原来只有"有人被 NPC 杀了"才写卡。现在多了一样**每轮都要写**的东西：
+   * 他自己那条线（`npc-line.ts`）。
+   *
+   * 判据：零模型、每轮推进、**不管玩家在不在场**。他手上那件事办成时，
+   * 东西直接进 `storedItemChanges`（owner = 他），于是角色卡的「个人背包」
+   * 里就真有了——不是记一句"他拿到了一把刀"。
+   */
+  let sheetsDirty = false;
+  if (session.sagaId) {
+    const sagaRow = await prisma.gameSaga.findUnique({
+      where: { id: session.sagaId },
+      select: { characterSheets: true, sourceSnapshot: true, worldSettings: true },
+    });
+    /* 世界开关（2026-11-27）：全开 = 角色卡上的每个人都过日子；关掉 = 只有自己开了 live 的人动 */
+    const worldSettings = normalizeWorldSettings(sagaRow?.worldSettings);
+    const sheetsMap: Record<string, any> =
+      sagaRow?.characterSheets && typeof sagaRow.characterSheets === "object"
+        ? { ...(sagaRow.characterSheets as Record<string, any>) }
+        : {};
+
+    // 名单不能只看 characterSheets（真机踩到）：角色卡接口 GET 会把「建本时的角色」
+    // 和「项目角色卡」**当场合成**成初始壳返回，但从不写库——所以库里常常只有玩家本人一张。
+    // 只看库 = 全世界只有玩家在过日子。这里按同一份来源把名单补齐（读，不写）。
+    let snapChars: any[] = [];
+    try {
+      const snap = sagaRow?.sourceSnapshot ? JSON.parse(sagaRow.sourceSnapshot) : null;
+      snapChars = Array.isArray(snap?.characters) ? snap.characters : [];
+    } catch { /* 坏快照就当没有 */ }
+    const roster: Record<string, Record<string, any>> = { ...sheetsMap };
+    for (const c of snapChars) {
+      const n = typeof c?.name === "string" ? c.name.trim() : "";
+      if (!n || roster[n]) continue;
+      roster[n] = {
+        name: n,
+        ...(typeof c.role === "string" && c.role ? { role: c.role } : {}),
+        ...(typeof c.background === "string" && c.background ? { background: c.background } : {}),
+        // 关系也要带过来（真机踩到）：不然"他和谁有仇"这条动机在建本时就丢了，
+        // 有仇的人一辈子不会起心，世界安静得像没人。
+        ...(Array.isArray(c.relations) && c.relations.length ? { relations: c.relations } : {}),
+      };
+    }
+
+    // ① 死了就是死了：和玩家杀人走同一个 markDead（幂等）
+    for (const k of npcKilled) {
+      sheetsMap[k.victim] = markDead(sheetsMap[k.victim] || { name: k.victim }, newRound);
+      sheetsDirty = true;
+    }
+
+    /**
+     * ② 这一轮正文里点到谁身上的**藏着的东西**，就算玩家看见了（2026-11-27 用户定）。
+     *
+     * 「语义物品」：不是靠界面翻他的背包，是正文里写到的那件东西才算数。
+     * 模型写在正文里，说明它已经检索到了；这里只负责把它记进"你已知"，
+     * 之后角色卡的「个人背包」才会显示——没被写到的，连"还有几件"都不提示。
+     */
+    const seenPicks = unseenHiddenPicks({
+      narrative: String(parsed.narrative || ""),
+      items: ctx.items,
+      playerName,
+      known: Object.fromEntries(
+        Object.entries(sheetsMap).map(([n, s]) => [
+          n,
+          Array.isArray((s as any)?.revealed?.inventory)
+            ? ((s as any).revealed.inventory as Array<{ name?: string }>).map((x) => String(x?.name || ""))
+            : [],
+        ])
+      ),
+    });
+    for (const pick of seenPicks) {
+      const s = sheetsMap[pick.owner] || { name: pick.owner };
+      const rev = s.revealed && typeof s.revealed === "object" ? s.revealed : {};
+      const inv = Array.isArray(rev.inventory) ? rev.inventory.slice(-20) : [];
+      if (inv.some((x: any) => String(x?.name || "") === pick.name)) continue;
+      rev.inventory = [...inv, { name: pick.name, desc: "你在正文里看见了它", round: newRound }];
+      s.revealed = rev;
+      sheetsMap[pick.owner] = s;
+      sheetsDirty = true;
+    }
+
+    // ② 他自己的日子：起心 → 推进 → 办成
+    for (const [who, raw] of Object.entries(roster)) {
+      if (!shouldLive({ name: who, sheet: raw, settings: worldSettings, playerName })) continue;
+      const sheet = raw as Record<string, any> | null;
+      if (!sheet) continue;
+
+      /**
+       * 一并把卡建出来（2026-11-27 用户当场定）：
+       * 「可以一并建立角色卡，npc 角色的行动也可丰满其角色卡」。
+       * 原来这些人的卡只活在 GET 的临时合成里——库里没有，于是他的行动无处可写。
+       * 现在：名单上的人先有卡，卡上再长他的事。**卡是地基，不是展示品。**
+       */
+      if (!sheetsMap[who]) {
+        sheetsMap[who] = { ...sheet, createdAt: new Date().toISOString() };
+        sheetsDirty = true;
+      }
+
+      const pursuit = normalizePursuit(sheet.pursuit);
+
+      /**
+       * 心境（2026-11-27）：一等数据，不是装饰。
+       *
+       * 用户举的例子——嘴上说不救，心里焦得自己去救了——这一层必须先存在，
+       * 模型才有东西可演。这里只做**推导**（不花模型）：压着什么事、手上办到几成、
+       * 跟谁有牵。下一拍写正文时，`moodToPromptLine` 会把它翻成可演的动作倾向。
+       */
+      const tie = socialRelations.find(
+        (r) => (r.a === who && r.b === playerName) || (r.a === playerName && r.b === who)
+      )?.level;
+      const mood = deriveMood({
+        burden: typeof sheet.burden === "string" ? sheet.burden : "",
+        tie: typeof tie === "number" ? Math.abs(tie) : 0,
+        progress: pursuit ? pursuit.step / Math.max(1, pursuit.of) : 0,
+      });
+      if (JSON.stringify(sheet.mood || null) !== JSON.stringify(mood)) {
+        sheet.mood = mood;
+        sheetsDirty = true;
+      }
+      if (!pursuit) {
+        /**
+         * 刚办完事的人不会立刻起新心（真机踩到：老陈的刀打完，下一轮又开始打刀，无限刷）。
+         * 歇三拍——这不是省成本，是"人办完一件事要缓一缓"。
+         */
+        const lastRound = Number(sheet.lastAct?.round) || 0;
+        if (lastRound > 0 && newRound - lastRound < 3) continue;
+
+        // 起心这一轮不推进——他刚开始办，不可能一上手就办成
+        const seeded = seedPursuit({
+          name: who,
+          role: typeof sheet.role === "string" ? sheet.role : "",
+          title: typeof sheet.title === "string" ? sheet.title : "",
+          background: typeof sheet.background === "string" ? sheet.background : "",
+          relations: Array.isArray(sheet.relations) ? sheet.relations : [],
+          place: typeof sheet.status?.location === "string" ? sheet.status.location : "",
+          round: newRound,
+        });
+        if (!seeded) continue;
+        sheet.pursuit = seeded;
+        sheet.lastAct = { line: `他起了一个念头：${seeded.what}。`, round: newRound };
+        sheetsMap[who] = sheet;
+        sheetsDirty = true;
+        continue;
+      }
+
+      const adv = advancePursuit(pursuit, newRound);
+      sheet.lastAct = { line: adv.line, round: newRound };
+      if (adv.done) {
+        /**
+         * 「他也会失败」（2026-11-27）：不是 step 到 of 就自动成。
+         * 走同一套语义判定 `judgeDeed`——他要办的事有多难、对方多防备、他多大本钱。
+         * 不成也有不成的内容：这件事没办下来，他还会再起心。
+         */
+        const verdict = judgeDeed({
+          actor: who,
+          what: pursuit.what,
+          force: 50,
+          guard: 40,
+          round: newRound,
+          seed: stableSeed(`${who}|${pursuit.what}|${pursuit.since}`),
+        });
+
+        if (verdict.band === "foiled") {
+          // 没办成：不产出，从头再来（他也不是神）
+          sheet.lastAct = { line: `${pursuit.what}——没办成。${verdict.line}`, round: newRound };
+          sheet.pursuit = { ...pursuit, step: 1, since: newRound };
+          sheetsMap[who] = sheet;
+          sheetsDirty = true;
+          continue;
+        }
+
+        delete sheet.pursuit;
+        const born = adv.yield ? pursuitItem({ ...pursuit, yield: adv.yield }, newRound) : null;
+        // 同名的不给他第二件：手上已经有一把一样的刀，再打一把不是"过日子"，是刷装备。
+        const dup = born
+          ? ctx.items.some((i) => i.name === born.name && String(i.owner || "") === who)
+          : false;
+        if (born && !dup) {
+          /**
+           * 东西从谁手上来的（`yield.from`）就走 `transfer`——**他拿的是别人的东西**，
+           * 世界上的物件没有凭空多出一件。这是"他的行动改世界"的最小落点。
+           */
+          storedItemChanges = [
+            ...storedItemChanges,
+            pursuit.yield?.from
+              ? { operation: "transfer" as const, name: born.name, quantity: 1, owner: who }
+              : { operation: "gain" as const, name: born.name, quantity: 1, owner: who },
+          ];
+          npcLineLines.push(
+            pursuit.yield?.from
+              ? `${who}从${pursuit.yield.from}那儿拿走了${born.name}`
+              : `${who}弄到了一件东西：${born.name}`
+          );
+        } else if (dup) {
+          npcLineLines.push(`${who}又做了一件一样的东西，没往家里拿`);
+        }
+
+        // 他冲谁办的事，办成就是一条世界事实（只有他自己知道）
+        if (pursuit.target && pursuit.target !== who) {
+          npcDeedEvents.push({
+            id: `npc-deed-${who}-${pursuit.target}-${newRound}`,
+            tick: 0,
+            round: newRound,
+            scope: "local",
+            place: pursuit.place || "",
+            text: `${who}把${pursuit.target}的底摸清了。`,
+            // 不能是 minor：`appendEvents` 只收 notable / major，
+            // 写 minor 等于"什么也没发生"（真机：办成了，簿子上找不到）。
+            importance: "notable",
+            knownBy: [who],
+            source: `npc:${who}`,
+          });
+        }
+        /**
+         * 行动丰厚他的卡（2026-11-27 用户当场定）：
+         * 办成的事记成一条「事迹」，卡上看得见——以后跟他说话、他再做事，这是他的经历。
+         * 只留最近 8 条：卡不是流水账。
+         */
+        if (pursuit.what) {
+          const prevDeeds = Array.isArray(sheet.deeds) ? sheet.deeds : [];
+          sheet.deeds = [
+            ...prevDeeds,
+            { round: newRound, text: `${pursuit.what}——办成了。` },
+          ].slice(-8);
+        }
+      } else if (adv.pursuit) {
+        sheet.pursuit = adv.pursuit;
+      }
+      sheetsMap[who] = sheet;
+      sheetsDirty = true;
+    }
+
+    if (sheetsDirty) {
+      await prisma.gameSaga.update({
+        where: { id: session.sagaId },
+        data: { characterSheets: sheetsMap as any },
+      });
+    }
+
+    /**
+     * 这一拍镜头给谁（2026-11-27：可以全开，只要是角色卡）。
+     *
+     * 挑法不再只是"进度最高"：同处一地、正朝这边来、跟玩家有牵、事情快办成、
+     * 太久没被拍——分别加权（口径在 `npc-scene.ts`，有 25 项单测钉着）。
+     *
+     * `chaptersPerRound` 是**物理上限**（一次请求能跑几次生成），不是内容上限：
+     * 没被拍的照走零模型推进，只是这一拍没有正文。
+     * fire-and-forget：玩家已经拿到自己的正文，他们的章在后台写；失败也不影响玩家。
+     */
+    const focusList = Object.entries(sheetsMap)
+      .filter(([who, s]: [string, any]) =>
+        shouldLive({ name: who, sheet: s, settings: worldSettings, playerName }) && !!s?.pursuit
+      )
+      .map(([who, s]: [string, any]) => {
+        const tie = socialRelations.find(
+          (r) => (r.a === who && r.b === playerName) || (r.a === playerName && r.b === who)
+        )?.level;
+        const chapters = Array.isArray(s?.chapters) ? s.chapters : [];
+        return focusCandidateFromPursuit({
+          name: who,
+          pursuit: normalizePursuit(s?.pursuit),
+          place: typeof s?.status?.location === "string" ? s.status.location : undefined,
+          tie: typeof tie === "number" ? Math.abs(tie) : undefined,
+          lastChapterRound: chapters.length
+            ? Number(chapters[chapters.length - 1]?.round) || undefined
+            : undefined,
+        });
+      });
+    const queue = pickFocusCandidates(
+      focusList,
+      { playerPlace: nextPlaces.current || undefined, round: newRound },
+      worldSettings.chaptersPerRound
+    );
+    for (const c of queue) {
+      void writeNpcChapter({
+        sagaId: session.sagaId,
+        playerName,
+        name: c.name,
+        round: newRound,
+      }).catch(() => {});
+    }
+  }
+  const npcKillEvents: WorldEvent[] = npcKilled.map((k) => ({
+    id: `npc-kill-${k.by}-${k.victim}-${newRound}`,
+    tick: 0,
+    round: newRound,
+    scope: "local" as const,
+    place: k.place,
+    text: `${k.victim}没了。${k.place ? `就在${k.place}。` : ""}`,
+    importance: "major" as const,
+    knownBy: [k.by] as string[],
+    source: `action:${k.by}`,
+  }));
+
+  const socialLines = [...social.fresh, ...settledLines, ...social.severed.map((s) => `${s.by}断了与${s.other}的传音`)].slice(-6);
+  const worldLogWithSocial = [...worldLog, ...socialLines].slice(-20);
+
+  const extForWrite = serializeExtensions({
+    ...extNext,
+    clock: nextClock,
+    places: nextPlaces,
+    worldLog: worldLogWithSocial,
+    worldHistory,
+    // 推演结果落库：不落的话，下一轮提示词里就没有"这世界发生过什么"，
+    // 玩家走进废墟，模型还在写香火鼎盛。
+    sim: { ...tick.sim, relations: socialRelations },
+    // NPC 杀人也上簿（2026-11-27）：knownBy 只有凶手，玩家不在其中——
+    // 于是他不走到那儿、没人告诉他，就永远不会知道。
+    // 他自己办成的事（摸谁的底）同理：玩家不知道，但世界记着。
+    worldEvents: npcKillEvents.length || npcDeedEvents.length
+      ? appendEvents(normalizeWorldEvents(tick.events), [...npcKillEvents, ...npcDeedEvents])
+      : tick.events,
+    tickEveryRounds: tickEvery,
     attempts: { ...(rawExt.attempts || {}), [String(newRound)]: attemptReceipt },
-  };
+    // 社会交互：与社交接口写同一批键（links / threads / actions / drives / socialLog），
+    // 所以面板上看到的和存档里的是同一份，不会出现「面板有、刷新就没」。
+    links: social.links,
+    threads: social.threads,
+    actions: mergedActions,
+    drives: social.drives,
+    socialLog: social.log,
+  });
   const updatedItems = applyItemChanges(ctx.items, storedItemChanges, newRound);
 
   // 合并实体
   const existingEntities = ctx.entities;
-  const newEntities = acceptedNewEntities.filter(
+  const acceptedEntities = acceptedNewEntities.filter(
     (ne) => !existingEntities.find((e) => e.name === ne.name)
   );
+  /**
+   * 实体兜底（2026-11-27）：模型漏写 `===新实体===` 时（真机实证：三垣江湖第一章
+   * 跑满 3 轮，正文里苏问渠/灰袍年轻人全在，落库 entities=0），把正文里出现的
+   * **项目角色名**直接补进账。只补人物——地名不从正文猜，猜出来就是假牌。
+   */
+  const rescuedEntities = rescueEntitiesFromNarrative({
+    narrative: parsed.narrative,
+    existing: [...existingEntities, ...acceptedEntities],
+    knownCharacters: ctx.characters,
+    playerName: ctx.playAsName || "",
+    limit: 4,
+  });
+  const newEntities = [...acceptedEntities, ...rescuedEntities];
   const allEntities = [
     ...existingEntities,
     ...newEntities.map((ne) => ({
@@ -989,8 +2135,43 @@ async function* runLockedTurn(
   const gainItems = storedItemChanges
     .filter((c) => c.operation === "gain")
     .map((c) => ({ name: c.name, owner: (c as any).owner || "主角" }));
-  if (gainItems.length > 0) {
+  // 2026-11-26 收敛：游戏本（saga）有自己的一本账——syncRound 会把 gain 物品登记成
+  // SagaWorldCard(category:"item")，"设定"页与注入都读它。再往小说世界书写一份，
+  // 只会得到一批永远 pending、游戏界面又看不见的词条（自产自销，纯污染）。
+  // 只有「小说章节游戏」（node 路径）没有 saga 账本，才需要写小说世界书当唯一账本。
+  if (gainItems.length > 0 && !session.sagaId) {
     await ensureItemLorebooks(session.projectId, gainItems);
+  }
+
+  /**
+   * 实体回流（2026-11-27）：node 路径没有 saga 账本，新出现的人/势力/地点此前只活在
+   * gameState.entities 里——退出这局就查无此人，小说侧名录里没有他、下一章的游戏里也没有。
+   * 现在落成小说资产（人物卡 / 世界书词条），一律 pending，作者点确认才算数。
+   * 失败不阻断本轮：正文已经生成并要落库，回流是附加动作。
+   */
+  if (!session.sagaId && newEntities.length > 0) {
+    await ensureEntityCards(session.projectId, newEntities as GameEntity[]).catch((e: unknown) => {
+      console.warn("[game] 实体回流失败（不影响本轮）", e instanceof Error ? e.message : e);
+    });
+  }
+
+  /**
+   * 新角色自动建卡（2026-11-27 用户定）
+   *
+   * 用户原话：「LLM 自己做出现正文一个新角色（普通 NPC 没必要），其大致角色卡、
+   * 亲密关系、势力、背景都是有的……不需要专门来这里填充角色卡。」
+   *
+   * 原来这里只有 `!session.sagaId`（章节模式）才建卡——游戏本里冒出来的人
+   * 只活在 gameState.entities，退出就查无此人。现在游戏本也建，而且**建的时候就把
+   * 大概的样子长出来**（一次调用补一批），玩家点开角色卡看到的就是个像样的人。
+   *
+   * fire-and-forget：正文已经给玩家了，卡在后台长；失败不影响这一轮。
+   */
+  if (session.sagaId && newEntities.length > 0) {
+    void ensureSagaCards(session.sagaId, newEntities as Array<{ name: string; type?: string; description?: string }>)
+      .catch((e: unknown) => {
+        console.warn("[game] 游戏本建卡失败（不影响本轮）", e instanceof Error ? e.message : e);
+      });
   }
 
   // 7. 持久化本轮状态
@@ -1004,6 +2185,31 @@ async function* runLockedTurn(
   // Round12 A1：gameState 现已落库 @@unique([sessionId, round])（schema.prisma:376），
   // 并发/重试写入同 round 会抛 P2002。改用 upsert：存在则更新、不存在则创建，幂等且不抛错，
   // 与下方 gameSession.update 同处一事务，保持原子性、不留孤儿态。
+  // 写前重读（2026-11-21 并发 bug 修复）：模型调用几十秒期间，玩家可能在聊天窗写
+  // chatMemos/chatRead，或面板改了推演节奏。extForWrite 派生自请求开始那份快照，
+  // 整份写回会静默吞掉这些。只覆盖引擎本轮真正负责的键，其余以最新快照为底。
+  const freshExt = await prisma.gameSession.findUnique({
+    where: { id: session.id }, select: { extensions: true },
+  });
+  const extMerged = mergeExtensions(freshExt?.extensions ?? rawExt, {
+    causality: extForWrite.causality,
+    declaredFacts: extForWrite.declaredFacts,
+    goals: extForWrite.goals,
+    clock: extForWrite.clock,
+    places: extForWrite.places,
+    worldLog: extForWrite.worldLog,
+    worldHistory: extForWrite.worldHistory,
+    sim: extForWrite.sim,
+    worldEvents: extForWrite.worldEvents,
+    tickEveryRounds: extForWrite.tickEveryRounds,
+    attempts: extForWrite.attempts,
+    links: extForWrite.links,
+    threads: extForWrite.threads,
+    actions: extForWrite.actions,
+    drives: extForWrite.drives,
+    socialLog: extForWrite.socialLog,
+  });
+
   await prisma.$transaction([
     prisma.gameState.upsert({
       where: { sessionId_round: { sessionId: session.id, round: newRound } },
@@ -1041,7 +2247,7 @@ async function* runLockedTurn(
         totalWords: newTotalWords,
         plotProgress: finalProgress,
         // 每轮都写：attempts 回执要跨刷新可见（因果没变也要写）
-        extensions: extForWrite as any,
+        extensions: extMerged as any,
       },
     }),
   ]);
@@ -1210,6 +2416,13 @@ async function* runLockedTurn(
     attemptNote: attempt.note,
     attemptHint: attemptHint(attempt.outcome),
     inspectBrief: inspectTurn?.brief,
+    youLines: consequences.you,
+    worldLines: consequences.world,
+    /** 「与此同时」：本轮世界自己长出来的一件事（正文后一行旁白；没有就不给） */
+    worldBeat,
+    timeLine: consequences.time,
+    clock: nextClock,
+    places: nextPlaces,
   };
 }
 
@@ -1294,6 +2507,46 @@ const ACTION_TYPE_LABELS: Record<string, string> = {
 };
 
 /**
+ * 上一章还留在身上的东西（跨章背包继承，2026-11-27）。
+ *
+ * 一章一个新 GameSession，背包存在 `GameState.items` 里——换章就清零。
+ * 找同一游戏本里 index 比当前小、已归档的最近几章，取**最后一轮**的 items：
+ * 那是"离章那一刻身上还有什么"的权威快照（用掉/丢掉的不在里面）。
+ */
+/** 只留能带走的：有名字、数量为正（脏存档不能让新章背包里躺一行空白） */
+export function keepInheritableItems(raw: unknown): any[] {
+  const items = Array.isArray(raw) ? (raw as any[]) : [];
+  return items.filter(
+    (it) => it && typeof it.name === "string" && it.name.trim() && Number(it.quantity ?? 1) > 0
+  );
+}
+
+async function inheritPreviousChapterItems(sagaId: string, currentChapterId: string): Promise<any[]> {
+  const chapters = await prisma.gameSagaChapter.findMany({
+    where: { sagaId, id: { not: currentChapterId }, status: "archived" },
+    orderBy: { index: "desc" },
+    take: 3,
+    select: { id: true },
+  });
+  for (const ch of chapters) {
+    const sess = await prisma.gameSession.findFirst({
+      where: { sagaChapterId: ch.id },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (!sess) continue;
+    const last = await prisma.gameState.findFirst({
+      where: { sessionId: sess.id },
+      orderBy: { round: "desc" },
+      select: { items: true },
+    });
+    const kept = keepInheritableItems(last?.items);
+    if (kept.length > 0) return kept;
+  }
+  return [];
+}
+
+/**
  * 开始游戏（流式）——复用与 processGameTurn 相同的 SSE 事件协议
  * 逐 token 产出 {type:"token"}，最后产出 {type:"start_done"}。
  * 这样「开始游戏」期间前端即可实时看到开场叙事逐字流出，不再空等整段生成完。
@@ -1327,6 +2580,8 @@ export async function* processGameStart(
   wordCount?: number;
   totalWords?: number;
   currentRound?: number;
+  /** 开场登记的位置（书口「此身」直接读，免得正文写了地方、界面上写着「所在未详」） */
+  places?: PlaceState;
   error?: string;
 }> {
   // 1. 创建或重置会话（双模式：小说章节 node / 游戏本 sagaChapter）
@@ -1341,7 +2596,7 @@ export async function* processGameStart(
   let chapterOutline: string | null;
   let existingContent: string;
   let characters: Array<{ name: string; role: string; currentStatus: string; background?: string }>;
-  let loreEntries: Array<{ title: string; content: string }>;
+  let loreEntries: Array<{ title: string; content: string; category?: string; keys?: unknown; depth?: number; insertionOrder?: number }>;
   let sagaPlayAs: { playAsCharacterId: string | null; playAsName: string | null } | null = null;
   let sagaNarrativeMode: "first" | "third" | "god" = "first";
   // 关系上下文来源（isSaga 分支填充；项目路径无 saga，恒为空 = 不注入关系行）
@@ -1366,28 +2621,26 @@ export async function* processGameStart(
     let snap: any = {};
     try { snap = saga.sourceSnapshot ? JSON.parse(saga.sourceSnapshot) : {}; } catch { /* 坏快照当空 */ }
     sagaSynopsis = typeof snap.synopsis === "string" ? snap.synopsis : "";
-    // 长期资产：派生本实时取项目角色卡/世界书（跨模式共享）；从零新建用前传快照
-    const assets = saga.projectId
-      ? await Promise.all([
-          getApprovedCharacters(prisma, saga.projectId, { take: 20 }),
-          getApprovedLore(prisma, saga.projectId, { take: 15 }),
-        ])
-      : [
-          (snap.characters || []) as any[],
-          (snap.lore || []) as any[],
-        ];
+    // 人物：派生本取项目现值，独立本用前传快照。
+    // 世界设定不再从这里取——第 2026-11-28 起只认账本里的世界卡（见 sagaCardPool），
+    // 否则开局用的是一套设定、后面几轮用的是另一套，玩家改了面板却看不出变化。
+    characters = saga.projectId
+      ? await getApprovedCharacters(prisma, saga.projectId, { take: 20 })
+      : ((snap.characters || []) as any[]);
     bookName = snap.bookName || saga.title;
     chapterTitle = chapter.title;
     chapterOutline = chapter.outline ?? null;
     existingContent = (chapter.content || "").trim();
-    characters = assets[0];
-    loreEntries = assets[1];
+    loreEntries = (await sagaCardPool(saga, snap)).cards;
   } else {
     const [project, node, nodeCharacters, nodeLore] = await Promise.all([
       prisma.project.findUnique({ where: { id: input.projectId! } }),
       prisma.storyNode.findUnique({ where: { id: input.nodeId! } }),
       getApprovedCharacters(prisma, input.projectId!, { take: 20 }),
-      getApprovedLore(prisma, input.projectId!, { take: 15 }),
+      getApprovedLore(prisma, input.projectId!, {
+        take: 200,
+        orderBy: [{ insertionOrder: "desc" }, { title: "asc" }],
+      }),
     ]);
 
     if (!project || !node) {
@@ -1407,6 +2660,43 @@ export async function* processGameStart(
     loreEntries = nodeLore;
   }
 
+  /**
+   * 开局的世界书选卡（2026-11-27）：第 0 轮还没有历史正文，
+   * 票据用「章节纲 + 玩家设定的概念 + 前传简介 + 原正文开头」——
+   * 这四样正好是"这一局要讲什么"，比裸取前 15 条贴得多。
+   * fallback 5：开局什么都没有时，底色多给几条（总纲/地理/货币/主线/侠道）。
+   */
+  const openingTicket = [
+    chapterOutline || "",
+    (input.concept || "").trim(),
+    sagaSynopsis,
+    (existingContent || "").slice(0, 800),
+  ].filter(Boolean).join("\n");
+  const openingLore = selectByDepthKeys(loreEntries as unknown as Array<DepthKeyItem & { content: string }>, openingTicket, {
+    max: 15,
+    fallback: 5,
+  });
+  /**
+   * 地名词表必须全带（2026-11-27，独立游戏本真机踩到）：geography 条目既没 depth、
+   * 开场票据里又未必提到那个地名时会被选卡筛掉，于是开局 `places.current` 空，
+   * 探索 / 据点整层在第一轮没法用。这里把 geography 无条件并入（与回合路径同口径）。
+   */
+  const openingPickedTitles = new Set(openingLore.map((l) => l.title));
+  const openingGeoLore = loreEntries.filter(
+    (l) => l.category === "geography" && l.title && !openingPickedTitles.has(l.title)
+  );
+  const openingLoreAll = [...openingLore, ...openingGeoLore].slice(0, 20);
+
+  /**
+   * 跨章物品继承（2026-11-27）——必须在组 prompt **之前**查。
+   *
+   * 原因是背包会进「随身物品总账」那一段提示词：如果等 LLM 回来才查，
+   * 开局这一轮的模型根本不知道你身上带着上一章的铜牌，于是既不写它、也不让你用。
+   */
+  const inheritedItems = isSaga
+    ? await inheritPreviousChapterItems(input.sagaId!, input.sagaChapterId!)
+    : [];
+
   // 3. 组装起始提示词
   const ctx = {
     bookName,
@@ -1423,10 +2713,17 @@ export async function* processGameStart(
       sagaRelSrc,
       sagaSheetsSrc,
     ),
-    worldLore: loreEntries.map((l: { title: string; content: string }) => ({ title: l.title, content: l.content })),
+    worldLore: openingLoreAll.map((l: { title: string; content: string; keys?: unknown; category?: string }) => ({ title: l.title, content: l.content, keys: l.keys, category: l.category })),
     previousTurns: [] as any[],
     entities: [] as any[],
-    items: [] as any[],
+    // 身上带着的东西要在开场就告诉模型（上一章留存的也算）
+    items: inheritedItems.map((it) => ({
+      name: it.name,
+      quantity: it.quantity ?? 1,
+      category: it.category || "other",
+      owner: it.owner || "主角",
+      source: "上一章留存",
+    })) as any[],
     currentRound: 0,
     totalWords: existingContent.length,
     maxWords: 3000,
@@ -1558,22 +2855,47 @@ export async function* processGameStart(
   if (openingProposal.rejected.length > 0) {
     console.warn("[game/state-proposal] 开场已拒绝异常状态提案:", openingProposal.rejected);
   }
-  const entities = openingProposal.accepted.newEntities.map((ne) => ({
+  /**
+   * 实体兜底（2026-11-27，开局这条路也要接）：真机实证——开场正文里写着
+   * 「身后苏问渠的目光正隔着柜台落过来」，模型却没打 ===新实体===，
+   * 于是第一轮的人物面板与牌全是空的。只补人物，地名不从正文猜。
+   */
+  const acceptedOpening = openingProposal.accepted.newEntities;
+  const rescuedOpening = rescueEntitiesFromNarrative({
+    narrative: parsed.narrative,
+    existing: acceptedOpening,
+    knownCharacters: characters.map((c) => ({
+      name: c.name,
+      role: c.role,
+      briefDescription: c.background?.slice(0, 120) || "",
+    })),
+    playerName: ctx.playAsName || "",
+    limit: 4,
+  });
+  const entities = [...acceptedOpening, ...rescuedOpening].map((ne) => ({
     ...ne,
     firstSeenRound: 1,
   }));
 
   const initialItems: any[] = [];
+  for (const it of inheritedItems) {
+    initialItems.push({ ...it, source: "上一章留存", acquiredRound: 0 });
+  }
   for (const change of openingProposal.accepted.itemChanges) {
     if (change.operation === "gain") {
-      initialItems.push({
+      const dup = initialItems.findIndex(
+        (x) => x.name === change.name && (x.owner || "主角") === (change.owner || "主角")
+      );
+      const row = {
         name: change.name,
         quantity: change.quantity,
-        category: change.category || "other",
+        category: change.category || classifyItemCategory(change.name),
         owner: change.owner || "主角",
         source: "开场获得",
         acquiredRound: 1,
-      });
+      };
+      if (dup >= 0) initialItems[dup] = row;
+      else initialItems.push(row);
     }
   }
 
@@ -1602,12 +2924,97 @@ export async function* processGameStart(
     },
   });
 
+  // 开场登记位置：模型给了 location 实体，就以**正文里最早出现的那个**为「此刻所在」。
+  // 真机踩到：正文明写「三楼 302」，书口却显示「所在未详」——开场只登记了实体和物品，从没登记位置。
+  // 没有 location 实体就留空：「所在未详」比猜一个地方更诚实。
+  const openingLocations = entities
+    .filter((e) => String(e.type) === "location" && e.name)
+    .map((e) => String(e.name));
+  let openingPlaces: PlaceState = normalizePlaces({});
+  for (const name of openingLocations) openingPlaces = registerPlace(openingPlaces, name);
+  const firstSeen = openingPlaces.known
+    .map((n) => ({ n, i: String(parsed.narrative || "").indexOf(n) }))
+    .filter((x) => x.i >= 0)
+    .sort((a, b) => a.i - b.i)[0];
+  if (firstSeen) {
+    openingPlaces = {
+      ...openingPlaces,
+      current: firstSeen.n,
+      visits: { ...openingPlaces.visits, [firstSeen.n]: 1 },
+    };
+  }
+
+  /**
+   * 地点兜底（2026-11-27，开局这条路）：模型没打 `NE|location` 时，开场正文里写着的
+   * **世界书地名**也该算「此刻所在」。真机踩到：开场 500 字里明写「三更茶楼」，
+   * `places.current` 却是空，书口显示"所在未详"，探索与据点整层在第一轮没法用。
+   * 规则与回合路径同一条（rescuePlaceFromNarrative）：只在空着时设，已有就只补 known。
+   */
+  const openingPlaceRescue = rescuePlaceFromNarrative({
+    narrative: parsed.narrative,
+    lore: ctx.worldLore,
+    current: openingPlaces.current,
+    known: openingPlaces.known,
+  });
+  for (const w of openingPlaceRescue.register) openingPlaces = registerPlace(openingPlaces, w);
+  if (openingPlaceRescue.current) {
+    openingPlaces = {
+      ...openingPlaces,
+      current: openingPlaceRescue.current,
+      visits: { ...openingPlaces.visits, [openingPlaceRescue.current]: 1 },
+    };
+  }
+
+  /**
+   * 模型给了简称、正文给的是全称（真机：`NE|location 茶楼`，正文写「三更茶楼」）：
+   * 以全称为准。地点账上的名字必须跟玩家刚读到的词是同一个，
+   * 否则地图按钮写着「茶楼」，而他那段正文里根本没有"茶楼"这两个字。
+   */
+  if (openingPlaces.current) {
+    const canonical = rescuePlaceFromNarrative({
+      narrative: parsed.narrative,
+      lore: ctx.worldLore,
+      current: "",
+      known: [],
+    }).current;
+    const short = openingPlaces.current;
+    if (canonical && canonical !== short && canonical.includes(short)) {
+      openingPlaces = {
+        ...openingPlaces,
+        current: canonical,
+        known: Array.from(new Set([...openingPlaces.known, canonical])),
+        visits: { ...openingPlaces.visits, [canonical]: openingPlaces.visits?.[short] ?? 1 },
+      };
+    }
+  }
+
   await prisma.gameSession.update({
     where: { id: session.id },
     data: {
       currentRound: 1,
       totalWords: wordCount,
       plotProgress: parsed.plotProgress > 0 ? parsed.plotProgress : 5,
+      extensions: serializeExtensions({
+        causality: [],
+        declaredFacts: [],
+        goals: [],
+        clock: { day: 1, period: 0 },
+        places: openingPlaces,
+        /**
+         * 开局亲缘（2026-11-17 夜）：用户定调「若开局已存在亲属关系则默认互为好友」。
+         * 判据只取人物卡里玩家自己写下的关系串（relation / relationNote），
+         * 不猜"这两个姓氏一样应该是兄弟"——那是编。
+         * 没写关系串就一条都不建：开局就通一堆人，等于把"加好友"这件事取消了。
+         */
+        links: seedBondLinks({
+          links: [],
+          bonds: bondsFromSheets({
+            sheets: sagaSheetsSrc,
+            playerName: sagaPlayAs?.playAsName || "",
+          }),
+          round: 1,
+        }).links,
+      }) as any,
     },
   });
 
@@ -1623,6 +3030,7 @@ export async function* processGameStart(
     plotProgress: parsed.plotProgress > 0 ? parsed.plotProgress : 5,
     totalWords: wordCount,
     currentRound: 1,
+    places: openingPlaces,
   };
 }
 
@@ -1796,6 +3204,51 @@ export async function endGameAndExport(sessionId: string): Promise<{
         status: "archived",
       },
     });
+
+    /**
+     * 收尾也要落成一轮（2026-11-28 用户：「能回看上一章」）。
+     *
+     * 病根：收尾段只拼进了 `chapter.content`，没进 GameState。
+     * 而正文界面是拿 `states` 渲染的——**刷新一次收尾就不见了**，
+     * 章节正文里却在：两处各说各的。归档章回看必须看得到收尾，
+     * 否则「看完收尾自己去第二章」这件事根本发生不了。
+     *
+     * 顺带把 currentRound 推到这一轮：state 摘要若还停在收尾前，
+     * 回看页面会显示「第 14 轮」却把第 15 轮（收束）的正文画在下面。
+     */
+    const lastState = session.states.length ? session.states[session.states.length - 1] : null;
+    const tailText = String(endingNarrative || "").trim();
+    if (tailText) {
+      // 重复收束不叠轮次：上一轮已经是「本章收束」就地更新
+      const alreadyEnded = lastState?.playerAction === ENDING_TURN_LABEL;
+      const endingRound = alreadyEnded
+        ? lastState!.round
+        : Math.max(session.currentRound || 0, lastState?.round ?? 0) + 1;
+      await prisma.gameState.upsert({
+        where: { sessionId_round: { sessionId, round: endingRound } },
+        create: {
+          sessionId,
+          round: endingRound,
+          playerAction: ENDING_TURN_LABEL,
+          narrative: tailText,
+          options: [],
+          // 收尾不改家底：沿用最后一轮，否则背包/实体在回看时突然清空
+          entities: (lastState?.entities ?? []) as any,
+          items: (lastState?.items ?? []) as any,
+          plotProgress: lastState?.plotProgress ?? 0,
+          wordCount: tailText.length,
+        },
+        update: { playerAction: ENDING_TURN_LABEL, narrative: tailText },
+      });
+      // 字数一起加上：收尾是正文的一部分，不计进去顶栏就会显示「第 2 轮 · 369 字」
+      // 而正文明明有 692 字——玩家不会去核对，只会觉得数字坏了。
+      // 重复收束（alreadyEnded）是就地更新，不能再加一遍。
+      const tailWords = alreadyEnded ? (session.totalWords || 0) : (session.totalWords || 0) + tailText.length;
+      await prisma.gameSession.update({
+        where: { id: sessionId },
+        data: { currentRound: endingRound, totalWords: tailWords },
+      });
+    }
   } else {
     const nodeId = session.nodeId!;
     const nodeForConfirm = session.node;
@@ -1897,4 +3350,353 @@ export async function resetGameSession(projectId: string, nodeId: string) {
     await prisma.gameSession.delete({ where: { id: existing.id } });
   }
   return ensureGameSession(projectId, nodeId, freshSnapshot);
+}
+
+// ── 他的一章（2026-11-27 夜）────────────────────────────────────────────────
+//
+// 用户原话：「把他等同于主视角的 LLM 生成，完全同流……全部启用，除了不选择，
+// 包括其生成完是他经历的部分，丰满其个人经历（本质是填表经历）。」
+//
+// 所以这里**不新造管线**：同一个 `parseGameOutput`、同一套物品账、同一张卡。
+// 只换两样：输入是他的处境（不是玩家打字），输出进他的章（不是玩家的正文流）。
+
+/** 一章存他卡上，最多留 12 章（卡不是无底洞）。 */
+export const NPC_CHAPTER_CAP = 12;
+
+export interface NpcChapter {
+  title: string;
+  round: number;
+  text: string;
+}
+
+/**
+ * 给「他」写一章。
+ *
+ * 触发条件（两条同时成立才写）：
+ *   ① 他手上有事在办（没有事的日子不配正文——这就是「不行动就不生成」的机械判据）；
+ *   ② 他没有死、不是玩家。
+ *
+ * 失败一律静默：他这一章丢了不影响世界状态（零模型那一路还在推），
+ * 但**绝不能拖垮玩家的回合**。
+ */
+export async function writeNpcChapter(input: {
+  sagaId: string;
+  playerName: string;
+  name: string;
+  round: number;
+  /** 世界一两句（从世界书里挑，没有就不给） */
+  worldBrief?: string;
+}): Promise<NpcChapter | null> {
+  const { sagaId, playerName, name, round } = input;
+  if (!sagaId || !name || name === playerName) return null;
+
+  try {
+    const saga = await prisma.gameSaga.findUnique({
+      where: { id: sagaId },
+      select: { characterSheets: true },
+    });
+    const sheets: Record<string, any> =
+      saga?.characterSheets && typeof saga.characterSheets === "object"
+        ? { ...(saga.characterSheets as Record<string, any>) }
+        : {};
+    const sheet = sheets[name];
+    if (!sheet || sheet.dead) return null;
+
+    const pursuit = normalizePursuit(sheet.pursuit);
+    if (!pursuit) return null;
+
+    // 他自己身上的东西（owner = 他），不是玩家的背包
+    const session = await prisma.gameSession.findFirst({
+      where: { sagaId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, extensions: true },
+    });
+    // 世界时间：他的章不能自己跳到明天（玩家那边可能还是晌午）
+    let nowLine = "";
+    try {
+      const ext = parseExtensions(session?.extensions);
+      if (ext?.clock) nowLine = describeClock(normalizeClock(ext.clock));
+    } catch { /* 时钟坏了就不给，不编一个 */ }
+    const items: GameItem[] = session
+      ? (((
+          await prisma.gameState.findFirst({
+            where: { sessionId: session.id },
+            orderBy: { round: "desc" },
+            select: { items: true },
+          })
+        )?.items as unknown) as GameItem[]) || []
+      : [];
+    const hisItems = items.filter((i) => String(i.owner || "") === name);
+
+    const know: string[] = [];
+    if (Array.isArray(sheet.relations)) {
+      for (const r of sheet.relations) {
+        if (r?.name && r?.relation) know.push(`${r.name}是他的${r.relation}`);
+      }
+    }
+    if (typeof sheet.status?.location === "string" && sheet.status.location) {
+      know.push(`他这会儿在${sheet.status.location}`);
+    }
+    const chapters: NpcChapter[] = Array.isArray(sheet.chapters) ? sheet.chapters : [];
+    const last = chapters[chapters.length - 1];
+
+    const { buildNpcSystemPrompt, parseNpcTurn } = await import("./npc-turn");
+    const config = await getEffectiveConfig();
+    const client = createLLMClient(config);
+
+    const system = buildNpcSystemPrompt({
+      name,
+      role: typeof sheet.role === "string" ? sheet.role : "",
+      title: typeof sheet.title === "string" ? sheet.title : "",
+      personality: typeof sheet.personality === "string" ? sheet.personality : "",
+      speech: typeof sheet.speech === "string" ? sheet.speech : "",
+      place: typeof sheet.status?.location === "string" ? sheet.status.location : "",
+      items: hisItems,
+      pursuit,
+      burden: typeof sheet.burden === "string" ? sheet.burden : "",
+      moodLine: sheet.mood ? moodToPromptLine(normalizeMood(sheet.mood), name) : "",
+      knowledge: know,
+      lastTail: last?.text ? String(last.text).slice(-160) : "",
+      worldBrief: input.worldBrief,
+      now: nowLine || undefined,
+      playerName,
+      round,
+    });
+
+    const answer = await (client as any)
+      .chat({
+        model: config.writerModel,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: "写他这一章。" },
+        ],
+        temperature: 0.85,
+        maxTokens: 1400,
+        role: "writer",
+      })
+      .catch(() => null);
+
+    const raw = typeof answer?.content === "string" ? answer.content : "";
+    if (!raw.trim()) return null;
+
+    const parsed = parseNpcTurn(raw, playerName);
+    if (!parsed.narrative.trim()) return null;
+
+    const chapter: NpcChapter = {
+      title: parsed.chapterTitle,
+      round,
+      text: parsed.narrative.slice(0, 900),
+    };
+
+    // 他的东西进出：同一个 applyItemChanges，owner 是他
+    let nextItems = items;
+    if (parsed.itemChanges.length) {
+      nextItems = applyItemChanges(
+        items,
+        parsed.itemChanges.map((c) => ({ ...c, owner: name })),
+        round
+      );
+    }
+
+    // ① 章进他的卡（跨章保留）② 事迹补一条 ③ 他这一章见到的人补进卡
+    const nextSheet: Record<string, any> = { ...sheet };
+    nextSheet.chapters = [...chapters, chapter].slice(-NPC_CHAPTER_CAP);
+    nextSheet.lastAct = { line: `第${round}轮 · ${chapter.title}`, round };
+    // 事迹只记"办成了什么"（零模型那一路写的），章本身在 chapters 里——不重复记一遍
+    if (parsed.newEntities.length) {
+      const relations = Array.isArray(nextSheet.relations) ? nextSheet.relations : [];
+      const known = new Set(relations.map((r: any) => r?.name));
+      for (const e of parsed.newEntities.slice(0, 4)) {
+        if (known.has(e.name) || e.name === playerName) continue;
+        relations.push({ name: e.name, relation: e.description || "见过一面" });
+      }
+      nextSheet.relations = relations.slice(-20);
+    }
+    sheets[name] = nextSheet;
+
+    /**
+     * 写回前再读一次（真机踩到）：这是 fire-and-forget 的后台写，
+     * 主流程在同一时间也在写这张卡（推进 pursuit、写 lastAct）。
+     * 直接写回旧快照会把刚推进的进度**退回去**——第 3 轮卡在 2/4 就是这么来的。
+     * 所以只贴自己那三个字段（chapters / lastAct / relations），其余一律用最新的。
+     */
+    const fresh = await prisma.gameSaga.findUnique({
+      where: { id: sagaId },
+      select: { characterSheets: true },
+    });
+    const freshMap: Record<string, any> =
+      fresh?.characterSheets && typeof fresh.characterSheets === "object"
+        ? { ...(fresh.characterSheets as Record<string, any>) }
+        : {};
+    const target = freshMap[name] || {};
+    freshMap[name] = {
+      ...target,
+      chapters: nextSheet.chapters,
+      lastAct: nextSheet.lastAct,
+      ...(nextSheet.relations ? { relations: nextSheet.relations } : {}),
+    };
+
+    await prisma.gameSaga.update({
+      where: { id: sagaId },
+      data: { characterSheets: freshMap as any },
+    });
+
+    // 物品写回最新那一轮（独立一次写，避免和主流程抢同一行）
+    if (nextItems !== items && session) {
+      const latest = await prisma.gameState.findFirst({
+        where: { sessionId: session.id },
+        orderBy: { round: "desc" },
+        select: { id: true },
+      });
+      if (latest) {
+        await prisma.gameState.update({ where: { id: latest.id }, data: { items: nextItems as any } });
+      }
+    }
+
+    return chapter;
+  } catch {
+    return null;
+  }
+}
+
+// ── 新角色自动建卡（2026-11-27）────────────────────────────────────────────
+//
+// 用户原话：「LLM 自己做出现正文一个新角色（普通 NPC 没必要），其大致角色卡、
+// 亲密关系、势力、背景都是有的……不需要专门来这里填充角色卡。」
+//
+// 判据分两层：
+//   ① **谁值得建卡**：有名有姓、且正文给了他一句描述（`worthACard`）；
+//   ② **建成什么样**：一次 LLM 调用补一批，字段只补空白。
+
+export async function ensureSagaCards(
+  sagaId: string,
+  entities: Array<{ name: string; type?: string; description?: string }>
+): Promise<Array<{ name: string; created: boolean }>> {
+  const people = peopleFromNarrative(entities);
+  if (!people.length) return [];
+
+  const saga = await prisma.gameSaga.findUnique({
+    where: { id: sagaId },
+    select: { characterSheets: true, sourceSnapshot: true, projectId: true },
+  });
+  if (!saga) return [];
+
+  const sheets: Record<string, any> =
+    saga.characterSheets && typeof saga.characterSheets === "object"
+      ? { ...(saga.characterSheets as Record<string, any>) }
+      : {};
+
+  const out: Array<{ name: string; created: boolean }> = [];
+  const needFill: Array<{ name: string; hint: string }> = [];
+
+  for (const p of people) {
+    if (sheets[p.name]) {
+      // 已经有卡：只补空白
+      if (emptyFields(sheets[p.name] as any).length) needFill.push(p);
+      continue;
+    }
+    // 新建：先给一个"壳"（名字 + 正文里那一句，当临时来历）
+    sheets[p.name] = {
+      name: p.name,
+      background: p.hint.slice(0, 200),
+      createdAt: new Date().toISOString(),
+    };
+    out.push({ name: p.name, created: true });
+    needFill.push(p);
+  }
+
+  // 写壳（先落库，模型失败也不至于查无此人）
+  if (out.length) {
+    await prisma.gameSaga.update({
+      where: { id: sagaId },
+      data: { characterSheets: sheets as any },
+    });
+
+    /**
+     * 新角色自动画一张脸（2026-11-27 用户定）。
+     *
+     * 开关在设置里（`AppSettings.autoAvatar`），默认关——生图要花钱。
+     * 串行画：一次并发四张图容易把服务商打回 429，而且玩家也看不出四张同时在画。
+     * 失败就算了：这一张没画成，玩家可以在卡上点「重画」。
+     */
+    void (async () => {
+      try {
+        if (!(await autoAvatarEnabled())) return;
+        for (const r of out) {
+          await generateAvatarFor({ sagaId, name: r.name, skipRefine: true }).catch(() => null);
+        }
+      } catch { /* 自动画头像失败不影响任何东西 */ }
+    })();
+  }
+
+  /**
+   * 老卡也顺带补（2026-11-27 真机）：
+   * 只补"这一轮冒出来的人"，会让建本时就有的卡永远停在没有势力/境界的状态——
+   * 玩家点开一看还是半张空表。每轮顺手补 3 个字段空的，几轮下来就都齐了。
+   */
+  if (needFill.length < 5) {
+    for (const [n, s] of Object.entries(sheets)) {
+      if (needFill.length >= 5) break;
+      if (needFill.some((p) => p.name === n)) continue;
+      if (!s || typeof s !== "object" || (s as any).dead) continue;
+      if (!emptyFields(s as any).length) continue;
+      needFill.push({ name: n, hint: "" });
+    }
+  }
+
+  if (!needFill.length) return out;
+
+  // 世界上下文：项目梗概优先，没有就用快照里的书名 + 总纲
+  let synopsis = "";
+  let globalPrompt = "";
+  if (saga.projectId) {
+    const proj = await prisma.project
+      .findUnique({ where: { id: saga.projectId }, select: { synopsis: true, globalPrompt: true } })
+      .catch(() => null);
+    synopsis = (proj?.synopsis || "").slice(0, 500);
+    globalPrompt = (proj?.globalPrompt || "").slice(0, 800);
+  }
+  if (!synopsis && saga.sourceSnapshot) {
+    try {
+      const snap = JSON.parse(saga.sourceSnapshot);
+      synopsis = [snap?.bookName, snap?.synopsis].filter(Boolean).join(" · ").slice(0, 500);
+    } catch { /* 坏快照就当没有 */ }
+  }
+
+  const config = await getEffectiveConfig();
+  const client = createLLMClient(config);
+  const raw = await (client as any)
+    .chat({
+      model: config.writerModel,
+      messages: [
+        {
+          role: "system",
+          content: "你是专业小说角色设计师。只输出 JSON 数组，不要任何解释。内容原创、贴合给定世界观、每条都短。",
+        },
+        { role: "user", content: buildBatchPrompt({ people: needFill, synopsis, globalPrompt }) },
+      ],
+      temperature: 0.7,
+      maxTokens: 1600,
+    })
+    .catch(() => null);
+
+  const text = typeof (raw as any)?.content === "string" ? (raw as any).content : "";
+  const byName = indexBatch(text, needFill.map((p) => p.name));
+  if (!Object.keys(byName).length) return out;
+
+  for (const p of needFill) {
+    const filled = byName[p.name];
+    if (!filled) continue;
+    const cur = sheets[p.name] || { name: p.name };
+    // 壳里的 background 是正文那句临时描述——补上真的来历就该换掉它
+    const isPlaceholder = String(cur.background || "").trim() === p.hint.trim().slice(0, 200);
+    const base = isPlaceholder ? { ...cur, background: "" } : cur;
+    sheets[p.name] = mergeFilled(base as any, pickFilled(filled, emptyFields(base as any)));
+  }
+
+  await prisma.gameSaga.update({
+    where: { id: sagaId },
+    data: { characterSheets: sheets as any },
+  });
+  return out;
 }

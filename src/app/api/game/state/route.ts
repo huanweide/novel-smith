@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionSummary } from "@/core/game/game-engine";
 import { classifyError } from "@/lib/api-error";
+import { normalizeClock } from "@/core/game/world-clock";
+import { normalizePlaces } from "@/core/game/place-ledger";
+import { mergeExtensions, type GameExtensions } from "@/core/game/session-extensions";
 
 // PATCH /api/game/state —— 正文编辑（游戏本内直接修改某一轮叙事）
 // 入参：{ sessionId, round, narrative }
@@ -43,6 +46,8 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       summary: {
+        // 前端要靠它把 sessionId 接回来（刷新恢复时手里只有 nodeId）
+        sessionId,
         currentRound: summary.currentRound,
         totalWords: summary.totalWords,
         plotProgress: summary.plotProgress,
@@ -101,15 +106,44 @@ export async function DELETE(req: NextRequest) {
     const currentRound = last ? last.round : 0;
     const totalWords = remaining.reduce((s, r) => s + (r.wordCount || 0), 0);
     const plotProgress = last ? last.plotProgress : 0;
+
+    // 世界层真回退：正文/背包能靠删 gameState 回滚，但 clock / places 存在 extensions 里，
+    // 不按轮次快照恢复就会出现「撤回一轮，书口还停在未来的第三日」——记忆里挂账的假撤销。
+    const rawExt = (session.extensions && typeof session.extensions === "object" && !Array.isArray(session.extensions))
+      ? (session.extensions as Record<string, unknown>)
+      : {};
+    const hist = (rawExt.worldHistory && typeof rawExt.worldHistory === "object" && !Array.isArray(rawExt.worldHistory))
+      ? (rawExt.worldHistory as Record<string, any>)
+      : {};
+    const snap = currentRound > 0 ? hist[String(currentRound)] : undefined;
+    const clock = normalizeClock(snap?.clock ?? (currentRound === 0 ? undefined : rawExt.clock));
+    const places = normalizePlaces(snap?.places ?? (currentRound === 0 ? undefined : rawExt.places));
+    const under = (o: unknown): Record<string, unknown> =>
+      o && typeof o === "object" && !Array.isArray(o)
+        ? Object.fromEntries(Object.entries(o as Record<string, unknown>).filter(([k]) => !/^\d+$/.test(k) || Number(k) < round))
+        : {};
+    // 真回退只改这四个键；links / threads / worldEvents / 好友链等不该被动——
+    // 用 mergeExtensions 以「写前重读」的最新快照为底，避免把并发写进来的世界大事吞掉。
+    const fresh = await prisma.gameSession.findUnique({
+      where: { id: sessionId }, select: { extensions: true },
+    });
+    const rolledExt = mergeExtensions(fresh?.extensions ?? session.extensions, {
+      clock,
+      places,
+      attempts: under(rawExt.attempts) as GameExtensions["attempts"],
+      worldHistory: under(rawExt.worldHistory) as GameExtensions["worldHistory"],
+    });
     await prisma.gameSession.update({
       where: { id: sessionId },
-      data: { currentRound, totalWords, plotProgress },
+      data: { currentRound, totalWords, plotProgress, extensions: rolledExt as any },
     });
     // P1：返回重算后的全量会话摘要，供前端整体 setState 覆盖（与 rollback 后权威态一致）
     const summary = {
       currentRound,
       totalWords,
       plotProgress,
+      clock,
+      places,
       items: (last?.items as unknown as any[]) || [],
       entities: (last?.entities as unknown as any[]) || [],
       narrative: remaining.map((r) => r.narrative).filter(Boolean).join("\n\n"),
@@ -131,9 +165,30 @@ export async function DELETE(req: NextRequest) {
 // 保证前端轮次与背包与后端一致。
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const sessionId = searchParams.get("sessionId");
+  let sessionId = searchParams.get("sessionId");
+  const nodeId = searchParams.get("nodeId");
+  const projectId = searchParams.get("projectId");
+
+  /**
+   * 2026-11-27：允许按章节查最近一局（只给 sessionId 也行）。
+   *
+   * 起因是真机踩到的：玩到第 3 轮刷新页面，回到「未开局」，再点「开写」等于重开一局，
+   * 前面写的全丢。前端此时手里只有 nodeId，所以这里补一个按 node 找会话的入口——
+   * **只认 active**：已导出（completed）的局不该被"继续"，那是工作区的事。
+   */
+  if (!sessionId && nodeId) {
+    const found = await prisma.gameSession.findFirst({
+      where: { nodeId, ...(projectId ? { projectId } : {}), status: "active" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    sessionId = found?.id ?? null;
+  }
   if (!sessionId) {
-    return NextResponse.json({ ok: false, error: "缺少 sessionId" }, { status: 400 });
+    // 「没有活跃局」不是错误：前端每次进「出发前」都会按 nodeId 探一次活，
+    // 没开局是常态。原先回 400，浏览器控制台每进一次准备页就记一条红字
+    // （真机踩到：准备页刚打开就 Failed to load resource 400），也把 4xx 当成了真故障。
+    return NextResponse.json({ ok: true, sessionId: null, summary: null });
   }
   try {
     const session = await prisma.gameSession.findUnique({ where: { id: sessionId } });
@@ -156,6 +211,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       summary: {
+        // 前端要靠它把 sessionId 接回来（刷新恢复时手里只有 nodeId）
+        sessionId,
         currentRound: summary.currentRound,
         totalWords: summary.totalWords,
         plotProgress: summary.plotProgress,

@@ -28,15 +28,8 @@ import { useHealth } from "@/hooks/use-health";
  * 同一套 11 步前置创作流程，只把「写小说」的口径换成「第一视角扮演的舞台」。
  * 用户定的规矩：游戏模式前置 = 创作模式，不是一句话「简单开始」。
  */
-const GAME_STEP_DESCRIPTIONS: Partial<Record<ExploreStep, string>> = {
-  protagonist: "你将扮演谁？姓名、性别、年龄、外貌、性格、背景与当前处境。这是你的第一视角——玩家的眼睛和手，其他角色交给 AI 扮演。",
-  golden_finger: "你（这个角色）有什么特殊能力/优势/依仗？规则与限制是什么？跑团检定时会按它裁定成功率的加成与降低。",
-  core_conflict: "你要面对的核心矛盾是什么？谁在追你、挡你、算计你？不解决会怎样？这决定你每轮行动的压力来源。",
-  power_system: "这个世界的力量/战斗体系如何分级？你处于哪一级？对抗时怎么判定强弱？跑团检定需要一个可比较的参照系。",
-  plot_thread: "开局怎么开始？第一幕你正在做什么、遇到什么事——这会成为首章章纲。再给主线一个大致走向，免得玩着没方向。",
-};
-function stepDescription(step: ExploreStep, asGame: boolean): string {
-  return (asGame && GAME_STEP_DESCRIPTIONS[step]) || STEP_DESCRIPTIONS[step];
+function stepDescription(step: ExploreStep): string {
+  return STEP_DESCRIPTIONS[step];
 }
 
 export default function ExplorePage() {
@@ -45,7 +38,7 @@ export default function ExplorePage() {
   const [messages, setMessages] = useState<ExploreMessage[]>([
     {
       role: "agent",
-      content: `嗨，我是你的 AI 创作搭子！🖊️\n\n我们从一个轻松的问题开始：你想写一本什么样的书？\n\n直接说想法就行——每次回复我都会附 3 张候选卡，挑一个就能继续，聊出什么都能采纳。`,
+      content: `嗨，我是你的 AI 创作搭子！🖊️\n\n我们从一个轻松的问题开始：你想写一本什么样的书？\n\n直接说想法就行——聊到能用的设定，我会给你几张卡，点一下就能收下；不满意就换一批。`,
     },
   ]);
   const [adopted, setAdopted] = useState<AdoptedItem[]>([]);
@@ -58,18 +51,9 @@ export default function ExplorePage() {
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   // 探讨模式玩法教程（顶栏「教程」直达）
   const [showTutorial, setShowTutorial] = useState(false);
-  // 产出目标：小说（默认）/ 游戏本 —— 两种模式共用同一套 11 步探讨，只换创建时的映射与界面口径。
-  // modeChosen=false 时展示「选择创作模式」首屏（不让用户稀里糊涂从一句话开始）。
-  const [produceMode, setProduceMode] = useState<"novel" | "game" | null>(null);
-  const [modeChosen, setModeChosen] = useState(false);
-  const asGame = produceMode === "game";
-  useEffect(() => {
-    try {
-      const p = new URLSearchParams(window.location.search).get("as");
-      if (p === "saga" || p === "game") { setProduceMode("game"); setModeChosen(true); }
-      else if (p === "novel") { setProduceMode("novel"); setModeChosen(true); }
-    } catch { /* ignore */ }
-  }, []);
+  // v3.1.171：这一页只做小说模式的探讨。
+  // 游戏模式不再共用这套 11 步流程（玩家不该先回答 11 个关于世界的问题才能开始玩），
+  // 入口在 /gamesaga：一句话开局，或以一本书为前传。老链接 ?as=saga 不再是暗门。
   // 无障碍：窄屏模态抽屉的焦点陷阱（仅抽屉打开时激活，桌面常驻侧栏不受影响）
   const leftDrawerRef = useRef<HTMLElement>(null);
   const rightDrawerRef = useRef<HTMLElement>(null);
@@ -117,14 +101,6 @@ export default function ExplorePage() {
         // 旧版本存过 mode: "cards"（抽卡已融合进自由讨论），消毒为合法值
         if (state.mode === "chat" || state.mode === "outline") setMode(state.mode);
         if (state.currentStep) setCurrentStep(state.currentStep);
-        // 产出目标（旧数据没有该字段时按小说处理，不打扰）
-        if (state.produceMode === "novel" || state.produceMode === "game") {
-          setProduceMode(state.produceMode);
-          setModeChosen(true);
-        } else if (state.adopted?.length || (state.messages?.length || 0) > 1) {
-          setProduceMode("novel");
-          setModeChosen(true);
-        }
       }
     } catch {
       /* localStorage 损坏，忽略 */
@@ -150,7 +126,7 @@ export default function ExplorePage() {
             if (insp) {
               body += `\n\n你带来的灵感火花是：\n「${decodeURIComponent(insp)}」\n\n你可以直接补充设定，也可以让它自由生长。`;
             } else {
-              body += `\n\n说说你想写什么类型的小说？有什么初步想法？每次回复我都会附 3 张候选卡，挑一个就能继续。`;
+              body += `\n\n说说你想写什么类型的小说？有什么初步想法？我会顺着你的话往下推，聊出设定就给你卡。`;
             }
             return [{ role: "agent", content: body }];
           }
@@ -173,7 +149,6 @@ export default function ExplorePage() {
           createdProjectId,
           mode,
           currentStep,
-          produceMode,
         });
         if (payload !== lastSavedRef.current) {
           lastSavedRef.current = payload;
@@ -184,19 +159,25 @@ export default function ExplorePage() {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [messages, adopted, config, createdProjectId, mode, currentStep, produceMode]);
+  }, [messages, adopted, config, createdProjectId, mode, currentStep]);
 
   // ── ref 防抖 guard ──
   const loadingRef = useRef(false);
   const creatingRef = useRef(false);
   const outlineLoadingRef = useRef(false);
 
-  // ─── 发送消息 ──────────────────────────────────────
+  // ─── 发送消息（流式：边写边看，随时能停） ──────────────
+  //
+  // 以前是「等整段生成完再一次性上屏」——一次回复十几秒，界面上只有一个转圈。
+  // 现在改成 SSE：字一到就显示，聊感才立得住；卡在生成中途还能点停止，不白等。
 
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const adoptedRef = useRef(adopted);
   adoptedRef.current = adopted;
+  /** 当前流式请求的中断器：点「停止」时真正中断上游生成 */
+  const abortRef = useRef<AbortController | null>(null);
+  const [streaming, setStreaming] = useState(false);
 
   // ─── 步骤切换过渡（大字闪现 + 聊天流内分隔芯片） ──────────────
   const [stepFlash, setStepFlash] = useState<{ step: ExploreStep; seq: number } | null>(null);
@@ -220,30 +201,63 @@ export default function ExplorePage() {
     ]);
   }, [flashStep]);
 
-  // 底层发送：apiText 发给 LLM，displayText 显示为用户气泡（handleSend 与重摇共用）
-  const sendExplore = useCallback(
-    async (apiText: string, displayText: string) => {
+  // 底层发送：apiText 发给 LLM，displayText 显示为用户气泡（handleSend / 重摇 / 深挖共用）
+  const runChat = useCallback(
+    async (apiText: string, displayText: string, opts?: { step?: ExploreStep }) => {
       if (!apiText.trim() || loadingRef.current) return;
+      const step = opts?.step ?? currentStep;
+      const mid = `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      // 历史只带「已经有内容」的台词：空占位与卡片标记都不回灌给模型
+      const history = messagesRef.current
+        .filter((m) => m.content && m.content.trim() && !m.streaming)
+        .map((m) => ({ role: m.role, content: m.content }));
 
-      const userMsg: ExploreMessage = { role: "user", content: displayText };
-      setMessages((prev) => [...prev, userMsg]);
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", content: displayText },
+        { id: mid, role: "agent", content: "", streaming: true },
+      ]);
       loadingRef.current = true;
       setLoading(true);
+      setStreaming(true);
+
+      const ac = new AbortController();
+      abortRef.current = ac;
+      const startedAt = Date.now();
+
+      // token 节流：40ms 合并一次，避免每个字都触发整列表重渲染（长回复会卡）
+      let pending = "";
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const flushPending = () => {
+        timer = null;
+        if (!pending) return;
+        const add = pending;
+        pending = "";
+        setMessages((prev) => prev.map((m) => (m.id === mid ? { ...m, content: m.content + add } : m)));
+      };
+      const pushText = (t: string) => {
+        if (!t) return;
+        pending += t;
+        if (!timer) timer = setTimeout(flushPending, 40);
+      };
+
+      let cards: AdoptCard[] | undefined;
+      let note: string | undefined;
+      let errorText: string | null = null;
 
       try {
         const res = await fetch("/api/explore/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: ac.signal,
           body: JSON.stringify({
             message: apiText,
-            history: messagesRef.current.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
+            history,
             config,
-            adopted,
-            currentStep,
-            mode,
+            adopted: adoptedRef.current,
+            currentStep: step,
+            mode: "chat",
+            stream: true,
           }),
         });
 
@@ -252,38 +266,77 @@ export default function ExplorePage() {
           throw new Error(errData.error || `响应失败 (${res.status})`);
         }
 
-        const data = await res.json();
-        // 新卡去重：与已采纳设定同标题+同内容的卡不再展示，避免"说过了又来一遍"的混乱
-        const rawCards: AdoptCard[] | undefined = Array.isArray(data.cards) ? data.cards : undefined;
-        const newCards = rawCards?.filter(
+        const ct = res.headers.get("content-type") || "";
+        if (!ct.includes("text/event-stream") || !res.body) {
+          // 兜底：服务端没走 SSE（老版本 / 中间层改写）时按整段 JSON 处理
+          const data = await res.json();
+          if (data.reply) pushText(String(data.reply));
+          if (Array.isArray(data.cards)) cards = data.cards as AdoptCard[];
+        } else {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let event = "";
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              if (line.startsWith("event: ")) { event = line.slice(7).trim(); continue; }
+              if (!line.startsWith("data: ")) continue;
+              let payload: any;
+              try { payload = JSON.parse(line.slice(6)); } catch { continue; }
+              if (event === "token") pushText(String(payload.text || ""));
+              else if (event === "cards") cards = Array.isArray(payload.cards) ? payload.cards : undefined;
+              else if (event === "warn") note = String(payload.message || "");
+              else if (event === "error") errorText = String(payload.error || "生成失败");
+            }
+          }
+        }
+      } catch (err: any) {
+        if (ac.signal.aborted) note = "已停止";
+        else errorText = err?.message || "网络中断";
+      } finally {
+        if (timer) clearTimeout(timer);
+        const tail = pending;
+        pending = "";
+        const ms = Date.now() - startedAt;
+        // 去重：与已采纳设定同题同文的不再出现（「说过了又来一遍」最伤聊感）
+        const fresh = (cards || []).filter(
           (c) => !adoptedRef.current.some((a) => a.title === c.title && a.content === c.content),
         );
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "agent",
-            content: data.reply || "收到。继续？",
-            cards: newCards && newCards.length > 0 ? newCards : undefined,
-          },
-        ]);
-      } catch (err: any) {
-        setMessages((prev) => [
-          ...prev,
-          { role: "agent", content: `出错了：${err.message}。重试一下？` },
-        ]);
-      } finally {
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== mid) return m;
+            const text = (m.content + tail).replace(/\n{3,}/g, "\n\n").trim();
+            return {
+              ...m,
+              content: text || (errorText ? `出错了：${errorText}` : note === "已停止" ? "（已停止）" : "……"),
+              cards: fresh.length ? fresh : undefined,
+              streaming: false,
+              ms,
+              chars: text.length,
+              note: errorText && text ? `生成中断：${errorText}` : note,
+            };
+          }),
+        );
         loadingRef.current = false;
         setLoading(false);
+        setStreaming(false);
+        abortRef.current = null;
       }
     },
-    // 依赖 config/adopted/currentStep/mode，但不依赖 messages（用 ref 替代）
-    [config, adopted, currentStep, mode],
+    [config, currentStep],
   );
 
-  const handleSend = useCallback(
-    (text: string) => sendExplore(text, text),
-    [sendExplore],
-  );
+  const handleSend = useCallback((text: string) => runChat(text, text), [runChat]);
+
+  /** 停止生成：中断 fetch → 服务端 AbortSignal 一起断掉，不再烧 token */
+  const handleStop = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
 
   // 换一批候选卡（重 roll）：重发上一条用户消息，可带重摇提示
   const handleReroll = useCallback(
@@ -294,9 +347,9 @@ export default function ExplorePage() {
       const apiText = hint
         ? `${lastUser.content}\n\n（重摇提示：${hint}。请重新给出 3 张方向明显不同的候选卡）`
         : `${lastUser.content}\n\n（请重新给出 3 张方向明显不同的候选卡，不要重复上一批）`;
-      void sendExplore(apiText, hint ? `🔄 重摇：${hint}` : "🔄 换一批候选卡");
+      void runChat(apiText, hint ? `🔄 重摇：${hint}` : "🔄 换一批候选卡");
     },
-    [sendExplore],
+    [runChat],
   );
 
   // 模式切换：切出时给一句提示，避免"点了没反应"的困惑
@@ -307,7 +360,7 @@ export default function ExplorePage() {
       toastSubtle(
         m === "outline"
           ? "已切换到大纲模式：粘贴整篇大纲，AI 自动抽取角色与设定"
-          : "已切换到自由讨论：直接聊，AI 每次回复附 3 张候选卡",
+          : "已切换到自由讨论：直接聊，聊出设定会变成可收下的卡",
       );
     },
     [mode],
@@ -612,7 +665,6 @@ export default function ExplorePage() {
         kind: EXPLORE_SNAPSHOT_KIND,
         version: EXPLORE_SNAPSHOT_VERSION,
         exportedAt: new Date().toISOString(),
-        produceMode: asGame ? "game" : "novel",
         config,
         adopted,
         currentStep,
@@ -648,8 +700,6 @@ export default function ExplorePage() {
       if (snap.currentStep && (EXPLORE_STEPS as readonly string[]).includes(snap.currentStep)) {
         setCurrentStep(snap.currentStep);
       }
-      setProduceMode(snap.produceMode === "game" ? "game" : "novel");
-      setModeChosen(true);
       // 导入的是「开局探讨结果」：尚未创建产物，重置创建相关的临时态
       setCreatedProjectId(null);
       setOutlineResult(null);
@@ -673,50 +723,6 @@ export default function ExplorePage() {
       creatingRef.current = true;
       setCreating(true);
       try {
-        // ── 游戏本：同一套探讨成果，产出物换成「第一视角自由叙事的舞台」──
-        // 世界观测/势力/力量体系/地图 → 世界书词条；主角 → 角色卡（＝玩家的第一视角）；情节脉络 → 首章章纲
-        if (asGame) {
-          const pick = (steps: ExploreStep[]) => adopted.filter((a) => steps.includes(a.step));
-          const join = (list: AdoptedItem[]) =>
-            list.map((i) => `【${STEP_LABELS[i.step]}】${i.title}：${i.content}`).join("\n\n");
-          const title = config.novelName.trim() || pick(["opening"])[0]?.title?.trim() || "未命名游戏本";
-          const synopsis = join(pick(["opening", "worldview", "core_conflict"]));
-          const protagonist = pick(["protagonist"])[0];
-          const protagonistName =
-            config.protagonistName.trim() ||
-            (protagonist ? protagonist.title.split(/[·:：\-—\s]/)[0].trim() : "");
-          const characters = protagonist
-            ? [{ name: protagonistName || "主角", role: "主角", background: protagonist.content }]
-            : [];
-          const lore = pick(["factions", "power_system", "currency", "map", "golden_finger"])
-            .map((a) => ({ title: a.title, content: a.content }));
-          const outline = join(pick(["plot_thread"])) || join(pick(["opening"]));
-
-          const res = await fetch("/api/game/saga", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mode: "explore",
-              title,
-              synopsis,
-              characters,
-              lore,
-              outline,
-              playAsName: protagonistName || undefined,
-              chapterTitle: "第一章",
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            const failure = describeHttpError(res.status, data);
-            toastError(failure.description, failure.title);
-            return;
-          }
-          toastCreated(title, "游戏本");
-          window.location.href = `/gamesaga/${data.saga.id}`;
-          return;
-        }
-
         const res = await fetch("/api/explore/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -738,66 +744,20 @@ export default function ExplorePage() {
         setCreating(false);
       }
     },
-    [config, adopted, asGame],
+    [config, adopted],
   );
 
   // ─── 深入探讨已采纳内容 ──────────────────────────────
   const handleDeepDive = useCallback(
-    async (item: AdoptedItem) => {
+    (item: AdoptedItem) => {
       const prompt = `我想深入探讨这个已经采纳的设定：\n【${STEP_LABELS[item.step]}】${item.title}\n${item.content}\n\n请从以下角度帮我展开、打磨它，让它更扎实、更有戏剧张力：\n1. 这个设定的内在逻辑与潜在矛盾\n2. 它和当前世界观/其他已采纳设定的咬合点\n3. 能衍生出的具体情节钩子或冲突\n4. 如果打磨出值得采纳的新子设定，请在末尾用 <ADOPT title="...">...</ADOPT> 块输出。`;
 
       // 切回对话模式并定位到该步骤，让用户直接看到这次深挖
-      setMode("chat");
+      if (mode !== "chat") setMode("chat");
       setCurrentStep(item.step);
-
-      if (loadingRef.current) return;
-      const userMsg: ExploreMessage = { role: "user", content: `深入探讨：${item.title}` };
-      setMessages((prev) => [...prev, userMsg]);
-      loadingRef.current = true;
-      setLoading(true);
-
-      try {
-        const res = await fetch("/api/explore/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: prompt,
-            history: messagesRef.current.map((m) => ({ role: m.role, content: m.content })),
-            config,
-            adopted,
-            currentStep: item.step,
-            mode: "chat",
-          }),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || `响应失败 (${res.status})`);
-        }
-        const data = await res.json();
-        // 新卡去重：与已采纳设定同标题+同内容的卡不再展示，避免"说过了又来一遍"的混乱
-        const rawCards: AdoptCard[] | undefined = Array.isArray(data.cards) ? data.cards : undefined;
-        const newCards = rawCards?.filter(
-          (c) => !adoptedRef.current.some((a) => a.title === c.title && a.content === c.content),
-        );
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: "agent",
-            content: data.reply || "收到。继续？",
-            cards: newCards && newCards.length > 0 ? newCards : undefined,
-          },
-        ]);
-      } catch (err: any) {
-        setMessages((prev) => [
-          ...prev,
-          { role: "agent", content: `出错了：${err.message}。重试一下？` },
-        ]);
-      } finally {
-        loadingRef.current = false;
-        setLoading(false);
-      }
+      void runChat(prompt, `深入探讨：${item.title}`, { step: item.step });
     },
-    [adopted, config],
+    [mode, runChat],
   );
 
   // 点击引导条的示例提问：先切回对话模式，确保用户看得到这次发送（大纲模式下消息会发到后台却看不见）
@@ -846,7 +806,7 @@ export default function ExplorePage() {
             {(["chat", "outline"] as const).map((m) => {
               const active = mode === m;
               const labels: Record<string, React.ReactNode> = { chat: <span className="flex items-center gap-1"><Icon name="message" size={12} /> 自由讨论</span>, outline: <span className="flex items-center gap-1"><Icon name="clipboard" size={12} /> 大纲</span> };
-              const titles: Record<string, string> = { chat: "自由讨论：聊天式构建，每次回复附 3 张候选卡", outline: "大纲模式：粘贴整篇大纲，一键抽取角色与设定" };
+              const titles: Record<string, string> = { chat: "自由讨论：聊天式构建，聊出设定就给你可收下的卡", outline: "大纲模式：粘贴整篇大纲，一键抽取角色与设定" };
               return (
                 <button
                   key={m}
@@ -958,63 +918,6 @@ export default function ExplorePage() {
         </div>
       </header>
 
-      {/* ── 选择创作模式首屏（未选产出目标时展示）：两种模式共用同一套探讨，先选清再开聊 ── */}
-      {!modeChosen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--nv-veil)] p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl rounded-3xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-6 shadow-2xl">
-            <div className="mb-1 flex items-center gap-2">
-              <Icon name="sparkles" size={18} className="text-[var(--nv-accent)]" />
-              <h2 className="text-lg font-bold text-[var(--nv-text-primary)]">开始创作 · 先选最终产出</h2>
-            </div>
-            <p className="mb-5 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-              两种模式共用同一套 11 步探讨（世界观 / 角色 / 势力 / 力量体系 / 地图 / 情节）——聊透一次就够，之后写小说或进去扮演都不必重新设定；选完也可在顶部随时切换。
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                onClick={() => { setProduceMode("novel"); setModeChosen(true); }}
-                className="group flex flex-col items-start rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 p-4 text-left transition-all hover:border-[var(--nv-primary)]/50 hover:bg-[var(--nv-primary)]/[0.06] active:scale-[0.99]"
-              >
-                <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--nv-primary)]/12">
-                  <Icon name="book" size={18} className="text-[var(--nv-primary)]" />
-                </span>
-                <span className="text-sm font-bold text-[var(--nv-text-primary)]">小说模式</span>
-                <span className="mt-0.5 text-[11px] text-[var(--nv-text-secondary)]">一章一章写下去</span>
-                <span className="mt-2 space-y-1 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                  写作台正文编辑 · 续写精修 · 一致性审查 · 角色卡/世界书长期记忆 · 导出 EPUB/DOCX
-                </span>
-                <span className="mt-3 text-[11px] font-medium text-[var(--nv-primary)] group-hover:underline">进入写作台 →</span>
-              </button>
-              <button
-                onClick={() => { setProduceMode("game"); setModeChosen(true); }}
-                className="group flex flex-col items-start rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 p-4 text-left transition-all hover:border-[var(--nv-creative)]/50 hover:bg-[var(--nv-creative)]/[0.06] active:scale-[0.99]"
-              >
-                <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--nv-creative)]/12">
-                  <Icon name="gamepad" size={18} className="text-[var(--nv-creative)]" />
-                </span>
-                <span className="text-sm font-bold text-[var(--nv-text-primary)]">游戏模式</span>
-                <span className="mt-0.5 text-[11px] text-[var(--nv-text-secondary)]">化身角色亲历这段剧情</span>
-                <span className="mt-2 space-y-1 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                  第一视角扮演 · 选项/自由行动推进 · 跑团检定掷骰 · 每个角色都有随身物品（还能撒谎藏伏笔）
-                </span>
-                <span className="mt-3 text-[11px] font-medium text-[var(--nv-creative)] group-hover:underline">进入第一视角 →</span>
-              </button>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nv-border-2)] pt-4">
-              <p className="text-[10px] text-[var(--nv-text-tertiary)]">
-                已有探讨结果？导入 json 直接复用同一份开局（同一世界观可开新书、也可开新世界线）
-              </p>
-              <button
-                onClick={() => importRef.current?.click()}
-                disabled={importing}
-                className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-3 py-1.5 text-[11px] text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] disabled:opacity-50"
-              >
-                {importing ? "导入中…" : "导入探讨结果"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ── 探讨模式玩法教程 ── */}
       <Modal open={showTutorial} onClose={() => setShowTutorial(false)} title="探讨模式 · 怎么玩" icon="lightbulb">
         <div className="space-y-3 text-xs leading-relaxed text-[var(--nv-text-secondary)]">
@@ -1024,7 +927,7 @@ export default function ExplorePage() {
           </div>
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
             <p className="font-medium text-[var(--nv-text-primary)]">怎么聊最省力</p>
-            <p className="text-[11px]">每条 AI 回复底部附 <strong>3 张候选卡</strong>——点一张就采纳并自动推进到下一步；不满意点「换一批」重摇。也可以直接打字说你的想法，说到位了让它出卡。顶部「自由讨论 / 大纲」切换：已有完整大纲的话，用大纲模式粘贴进去一键抽取全部设定。</p>
+            <p className="text-[11px]">聊出能用的设定时，AI 会在底下附几张<strong>候选卡</strong>（通常 3 张）——点一张就采纳并自动推进到下一步；不满意点「换一批」重摇。也可以直接打字说你的想法，说到位了让它出卡。顶部「自由讨论 / 大纲」切换：已有完整大纲的话，用大纲模式粘贴进去一键抽取全部设定。</p>
           </div>
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
             <p className="font-medium text-[var(--nv-text-primary)]">懒人快捷路径</p>
@@ -1040,34 +943,6 @@ export default function ExplorePage() {
         </button>
       </Modal>
 
-      {/* ── 产出目标提示条：小说 / 游戏本共用同一套 11 步，只换口径；随时可切换 ── */}
-      {modeChosen && (
-        <div className={`shrink-0 border-b px-5 py-2 ${
-          asGame
-            ? "border-[var(--nv-creative)]/25 bg-[var(--nv-creative)]/[0.08]"
-            : "border-[var(--nv-primary)]/20 bg-[var(--nv-primary)]/[0.06]"
-        }`}>
-          <div className="mx-auto flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-            <Icon name={asGame ? "gamepad" : "book"} size={13} className={`shrink-0 ${asGame ? "text-[var(--nv-creative)]" : "text-[var(--nv-primary)]"}`} />
-            <span className="font-medium text-[var(--nv-text-primary)]">
-              产出：{asGame ? "游戏本 · 第一视角自由叙事" : "小说 · 章节连载"}
-            </span>
-            <span className="text-[var(--nv-text-tertiary)]">
-              {asGame
-                ? "和写小说同一套前置创作——聊出世界观、你扮演的角色、势力与力量体系、开局场景，这些会成为游戏的舞台与首章章纲"
-                : "聊出世界观、角色、势力、力量体系、地图与情节，生成项目后进写作台：章节正文、续写精修、一致性审查、导出 EPUB/DOCX"}
-            </span>
-            <button
-              onClick={() => setProduceMode(asGame ? "novel" : "game")}
-              className={`ml-auto shrink-0 font-medium hover:underline ${asGame ? "text-[var(--nv-primary)]" : "text-[var(--nv-creative)]"}`}
-              title="同一份探讨结果可以切换产出目标，已采纳的设定不会丢"
-            >
-              切换为{asGame ? "小说模式" : "游戏模式"} →
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* ── 11 步探讨进度条 ── */}
       <div inert={leftDrawerOpen || rightDrawerOpen}>
         <StepProgress currentStep={currentStep} adopted={adopted} onStepChange={handleStepChange} />
@@ -1075,7 +950,7 @@ export default function ExplorePage() {
 
       {/* ── 构思步骤引导：让新手清楚每一步该聊什么 ── */}
       {mode !== "outline" && (
-        <StepGuide step={currentStep} asGame={asGame} aiConfigured={aiConfigured} onSend={handleGuideSend} />
+        <StepGuide step={currentStep} aiConfigured={aiConfigured} onSend={handleGuideSend} />
       )}
 
       {/* ── 三栏布局 ── */}
@@ -1115,11 +990,13 @@ export default function ExplorePage() {
               <ChatPanel
                 messages={messages}
                 loading={loading}
+                streaming={streaming}
                 mode={mode}
                 currentStep={currentStep}
                 adoptStatus={adoptStatus}
                 aiConfigured={aiConfigured}
                 onSend={handleSend}
+                onStop={handleStop}
                 onStepChange={handleStepChange}
                 onModeChange={handleModeChange}
                 onAdoptCard={handleAdoptCard}
@@ -1158,7 +1035,6 @@ export default function ExplorePage() {
             creating={creating}
             createdProjectId={createdProjectId}
             onCreateProject={handleCreateProject}
-            asGame={asGame}
           />
         </aside>
         {/* 窄屏抽屉遮罩 */}
@@ -1217,9 +1093,9 @@ export default function ExplorePage() {
 }
 
 // ─── 子组件：构思步骤引导（默认收起为单行，点击展开说明与示例） ──
-function StepGuide({ step, aiConfigured, onSend, asGame }: { step: ExploreStep; aiConfigured: boolean | null; onSend: (text: string) => void; asGame?: boolean }) {
+function StepGuide({ step, aiConfigured, onSend }: { step: ExploreStep; aiConfigured: boolean | null; onSend: (text: string) => void }) {
   const prompts = STEP_PROMPTS[step];
-  const desc = stepDescription(step, !!asGame);
+  const desc = stepDescription(step);
   const blocked = aiConfigured === false;
   const [open, setOpen] = useState(false);
   return (

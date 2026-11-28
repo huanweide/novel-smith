@@ -266,10 +266,19 @@ export const DEFAULT_BUILD_CONFIG: BuildConfig = {
 export interface ExploreMessage {
   role: "user" | "agent";
   content: string;
-  /** 候选卡片（每次回复附 3 张，点卡即采纳） */
+  /** 候选卡片（每次回复附候选卡，点卡即采纳） */
   cards?: AdoptCard[];
   /** 步骤切换标记：该消息渲染为聊天流内的步骤分隔芯片 */
   stepIntro?: ExploreStep;
+  /** 消息标识：流式时按 id 累加 token（用下标会随插入漂移） */
+  id?: string;
+  /** 正在流式生成中 */
+  streaming?: boolean;
+  /** 这一轮用时（毫秒）与字数——气泡下角一行小字，让「等了多久」可见 */
+  ms?: number;
+  chars?: number;
+  /** 停下的原因（被手动停止 / 出错），显示为浅色小字，不弹窗 */
+  note?: string;
 }
 
 /** 候选卡片 */
@@ -279,6 +288,8 @@ export interface AdoptCard {
   content: string;
   step: ExploreStep;
   adopted?: boolean;
+  /** 打磨卡：标出它要替换的已收设定 id；收下时替换原条而不是新增一条 */
+  polishOf?: string;
 }
 
 /** 已采纳项 */
@@ -304,8 +315,6 @@ export interface ExploreSnapshot {
   kind: typeof EXPLORE_SNAPSHOT_KIND;
   version: number;
   exportedAt: string;
-  /** 产出目标（导入后按它恢复界面口径；可再切换） */
-  produceMode: "novel" | "game";
   config: BuildConfig;
   adopted: AdoptedItem[];
   currentStep: ExploreStep;

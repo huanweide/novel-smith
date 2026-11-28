@@ -20,8 +20,6 @@ interface Props {
   creating: boolean;
   createdProjectId: string | null;
   onCreateProject: (mode: "direct" | "ai_refine") => void;
-  /** 产出目标=游戏本（?as=saga）：底部主按钮改为「创建游戏本 · 进入第一视角」 */
-  asGame?: boolean;
 }
 
 export function AdoptedContentPanel({
@@ -35,10 +33,9 @@ export function AdoptedContentPanel({
   creating,
   createdProjectId,
   onCreateProject,
-  asGame = false,
 }: Props) {
   const router = useRouter();
-  // 模式选择（探讨完毕二选一）：小说模式=进写作台；游戏模式=以本项目为前传派生游戏本
+  // 以这本书为前传开一局（derive）：书落库之后再拿它当世界的底
   const [creatingGame, setCreatingGame] = useState(false);
   const startGameMode = async () => {
     if (!createdProjectId || creatingGame) return;
@@ -148,31 +145,31 @@ export function AdoptedContentPanel({
         )}
       </div>
 
-      {/* 底部操作：探讨完毕二选一——小说模式（写作台）/ 游戏模式（跑团扮演） */}
+      {/* 底部操作：这一页的产出只有一种——小说项目。
+          想玩这个世界不在这里选，而是「以这本书为前传开一局」：先把书落库，再拿它当世界的底。
+          （v3.1.171 之前这里是「小说模式 / 游戏模式」二选一，等于承认两个模式是同一件事。） */}
       <div className="border-t border-[var(--nv-border-2)] pt-4 space-y-2 shrink-0">
         {createdProjectId ? (
           <div className="space-y-2.5">
             <div className="flex items-center justify-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-success" />
-              <span className="text-xs text-success font-medium">
-                项目运行中 · 选择进入方式
-              </span>
+              <span className="text-xs text-success font-medium">项目已生成</span>
             </div>
-              <Link
-                href={`/workspace/${createdProjectId}`}
-                className="btn-success w-full py-3 text-xs font-semibold text-center block rounded-xl active:scale-[0.98]"
-              >
-                小说模式 · 进入写作台 →
-              </Link>
+            <Link
+              href={`/workspace/${createdProjectId}`}
+              className="btn-success w-full py-3 text-xs font-semibold text-center block rounded-xl active:scale-[0.98]"
+            >
+              进入写作台，开始写 →
+            </Link>
             <button
               onClick={startGameMode}
               disabled={creatingGame}
-              title="以刚聊出的设定为前传，化身角色亲历剧情（一章一局，可掷骰检定）"
+              title="把这本书冻结成前传，以第一视角进去亲历（正文一个字都不会改）"
               className={`w-full py-2.5 rounded-xl text-xs font-medium active:scale-[0.98] btn-creative ${
                 creatingGame ? "opacity-60 cursor-not-allowed" : ""
               }`}
             >
-              {creatingGame ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 创建游戏本...</span> : <span className="flex items-center gap-1"><Icon name="gamepad" size={13} /> 游戏模式 · 化身角色亲历剧情</span>}
+              {creatingGame ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 冻结前传...</span> : <span className="flex items-center gap-1"><Icon name="gamepad" size={13} /> 以这本书开一局</span>}
             </button>
             <button
               onClick={() => onCreateProject("ai_refine")}
@@ -183,20 +180,23 @@ export function AdoptedContentPanel({
             >
               {creating ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 完善中...</span> : <span className="flex items-center gap-1"><Icon name="bot" size={13} /> AI补充缺失设定</span>}
             </button>
+            <p className="text-[9px] leading-relaxed text-[var(--nv-text-muted)]">
+              开一局是把这本书当世界的底，玩出来的东西不会写回正文。
+            </p>
           </div>
         ) : (
           <>
             <p className="text-[9px] text-[var(--nv-text-muted)] text-center">
-              {asGame ? "先和 AI 聊出世界与你的角色，再进入第一视角" : "先和 AI 聊出设定并采纳，再选择写作或游玩"}
+              先和 AI 聊出设定并采纳，再生成项目进写作台
             </p>
             <button
               onClick={() => onCreateProject("direct")}
               disabled={creating || adopted.length === 0}
-              className={`w-full py-3 rounded-xl text-xs font-semibold active:scale-[0.98] ${asGame ? "btn-creative" : "btn-primary"} ${
+              className={`w-full py-3 rounded-xl text-xs font-semibold active:scale-[0.98] btn-primary ${
                 creating || adopted.length === 0 ? "opacity-60 cursor-not-allowed" : ""
               }`}
             >
-              {creating ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 创建中...</span> : asGame ? <span className="flex items-center gap-1"><Icon name="gamepad" size={13} /> 创建游戏本 · 进入第一视角</span> : <span className="flex items-center gap-1"><Icon name="pencil" size={13} /> 生成项目 · 开始写小说</span>}
+              {creating ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 创建中...</span> : <span className="flex items-center gap-1"><Icon name="pencil" size={13} /> 生成项目 · 开始写小说</span>}
             </button>
           </>
         )}

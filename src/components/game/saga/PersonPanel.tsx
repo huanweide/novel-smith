@@ -27,6 +27,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { shouldSendOnKey } from "@/core/game/action-input";
 import {
   MASK_TEXT,
   actionGroupsFor,
@@ -39,10 +40,14 @@ import {
   type PersonAction,
 } from "@/core/game/person-view";
 import { relationTier } from "@/core/game/relation-ledger";
+import { affinityText, buildRelationGraph, type GraphEdge, type RelationGraph } from "@/core/game/relation-graph";
 import { deadSeal, isGenericName } from "@/core/game/character-admission";
+import { semanticBrief } from "@/core/game/play-switch";
 import { INSPECT_CHANNELS, type InspectChannel } from "@/core/game/inspect";
 import type { ExtendedAction } from "@/core/game/verbs";
 import type { CharacterSheet } from "./CharacterSheetPanel";
+import { SocialActions } from "./SocialPanel";
+import { AttributeLayersPanel } from "./AttributeLayersPanel";
 
 /**
  * 探查的四种「看一眼」（2026-11-15 用户口径）：
@@ -63,18 +68,83 @@ interface SheetItem {
   category?: string;
   damaged?: boolean;
   equipped?: boolean;
+  /** 藏着的：别人看不见，探查过才知道（2026-11-27） */
+  hidden?: boolean;
 }
 
-/** 档案页签：概览=状态+属性速览；底细=故事+洞察；随身=背包+送/摸；关系=关系网+定义关系；本事=功法神通 */
-type Tab = "overview" | "detail" | "carry" | "relations" | "skills";
+/** 档案页签：概览=状态速览；底细；背包；关系；本事；记忆=他经历过什么（可查看）；交互=对这个人做事 */
+type Tab = "overview" | "detail" | "carry" | "relations" | "skills" | "memory" | "talk";
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "overview", label: "概览" },
   { key: "detail", label: "底细" },
-  { key: "carry", label: "随身" },
+  /* 「随身」这个名字取消（2026-11-28 用户：「不要搞这个随身的」）：
+     它就是背包，每个人的背包。叫法统一，玩家才不用在两套说法之间换算。 */
+  { key: "carry", label: "背包" },
   { key: "relations", label: "关系" },
   { key: "skills", label: "本事" },
+  { key: "memory", label: "记忆" },
+  { key: "talk", label: "交互" },
 ];
+
+/** 可请求的关系：标签是"这个动作叫什么"，不是"结果叫什么" */
+const BOND_ASK_LABEL: Record<string, string> = {
+  master: "拜师",
+  disciple: "收徒",
+  sworn: "结义",
+  peer: "同门",
+  ally: "结盟",
+  lover: "结为道侣",
+  comrade: "战友",
+};
+
+/**
+ * 求关系的分组（2026-11-26）：七个按钮平铺像一排开关，看不出"这是三种不同的事"。
+ * 按人情世故分三组——师门讲传承、盟约讲利害、情缘讲私情。
+ */
+/**
+ * 本事的门类（2026-11-26 参考鬼谷技能页的分栏，不抄名词）：
+ * 能力是自由文本，这里只按字面归个类，**不判断强弱、不补数值**。
+ */
+const SKILL_KINDS: Array<{ key: string; label: string; test: RegExp }> = [
+  { key: "martial", label: "武", test: /刀|剑|枪|棍|拳|掌|指|腿|弓|弩|暗器|鞭|锤|斧|钺|钩|叉/ },
+  { key: "art", label: "术", test: /术|法|咒|符|阵|丹|炼|蛊|毒|医|巫/ },
+  { key: "body", label: "体", test: /身法|轻功|步|体|气|功|心法|内息|筋骨|目力|耳力/ },
+  { key: "craft", label: "艺", test: /机关|锻|铸|烹|画|琴|棋|书|算|商|鉴|盗|锁/ },
+  { key: "other", label: "杂", test: /$^/ },
+];
+
+const BOND_GROUPS: Array<{ label: string; hint: string; keys: Array<keyof typeof BOND_ASK_LABEL> }> = [
+  { label: "师门", hint: "传承", keys: ["master", "disciple", "peer"] },
+  { label: "盟约", hint: "利害", keys: ["sworn", "ally", "comrade"] },
+  { label: "情缘", hint: "私情", keys: ["lover"] },
+];
+
+interface TalkMsg {
+  id: string;
+  from: string;
+  round: number;
+  text: string;
+  by: "player" | "npc" | "world";
+  closing?: boolean;
+}
+
+interface TalkThread {
+  id: string;
+  kind: "dm" | "group";
+  with: string;
+  topic: string;
+  intent: string;
+  status: "awaiting" | "open" | "closed";
+  messages: TalkMsg[];
+  resolved: boolean;
+  /** 轮次：用来判定哪条是最新的（数组顺序是存储顺序，不等于时间顺序） */
+  openedRound?: number;
+  lastRound?: number;
+  resolution?: "agreed" | "refused" | "clarified";
+  silenceReason?: string;
+  summary: string;
+}
 
 interface Props {
   open: boolean;
@@ -95,6 +165,10 @@ interface Props {
   suggestions?: string[];
   /** 改六格（编辑器在左栏，正文区不再放这套 UI） */
   onExtChange?: (slots: ExtendedAction[]) => void;
+  /** 会话 id：递话页要靠它读/写这条往来（没有就只读不写） */
+  sessionId?: string | null;
+  /** 打开完整的往来界面（微信式：会话列表 + 头像 + 全部记录） */
+  onOpenChat?: (name: string) => void;
   onClose: () => void;
 }
 
@@ -122,13 +196,25 @@ function Field({ label, value, masked }: { label: string; value?: string; masked
 }
 
 export function PersonPanel({
-  open, name, sagaId, level, items, extSlots, disabled, fallbackBrief, isSelf, onAct, suggestions, onExtChange, onClose,
+  open, name, sagaId, level, items, extSlots, disabled, fallbackBrief, isSelf, onAct, suggestions, onExtChange, sessionId, onOpenChat, onClose,
 }: Props) {
+  /** 输入法组合态（2026-11-28）：打「（」时上屏的 Enter 不是发送键 */
+  const composingRef = useRef(false);
   const [sheet, setSheet] = useState<CharacterSheet | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  /** 「记忆」页签的数据（只读：看记忆不该花钱，所以不调模型） */
+  const [memory, setMemory] = useState<null | {
+    tier: number;
+    notable: number;
+    longTerm: string;
+    events: Array<{ id: string; round: number; line: string; kind: string; weight: string }>;
+  }>(null);
+  const [memoryBusy, setMemoryBusy] = useState(false);
   const [editExt, setEditExt] = useState(false);
   const [custom, setCustom] = useState("");
   const [filling, setFilling] = useState(false);
+  /** 一键填充的附加要求（玩家可写"按反派写"这类），留空＝只用已有信息+正文推 */
+  const [fillHint, setFillHint] = useState("");
   const [fillMsg, setFillMsg] = useState<string | null>(null);
   // 探查已改为「走正文回合」：卡内不再算结果、不再吐清单，只发一个尝试。
   // 判定力与可见范围由引擎按确定性事实注入提示词，过程写在正文里（见 inspect.ts）。
@@ -136,10 +222,100 @@ export function PersonPanel({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [avatarBusy, setAvatarBusy] = useState<null | "import" | "gen">(null);
   const [avatarMsg, setAvatarMsg] = useState<string | null>(null);
+  /** 自动生成开关（localStorage，不碰数据库）：开＝新角色首次打开还没头像时自动生一张 */
+  const AUTO_AVATAR_KEY = "novel-smith:auto-avatar";
+  const [autoAvatar, setAutoAvatar] = useState(false);
+  const [autoTried, setAutoTried] = useState<string>("");
+  useEffect(() => {
+    if (typeof window !== "undefined") setAutoAvatar(localStorage.getItem(AUTO_AVATAR_KEY) === "1");
+  }, []);
+  const toggleAutoAvatar = () => {
+    const next = !autoAvatar;
+    setAutoAvatar(next);
+    if (typeof window !== "undefined") localStorage.setItem(AUTO_AVATAR_KEY, next ? "1" : "0");
+    setAvatarMsg(next ? "已开自动生成：新角色首次打开会生一张" : "已关自动生成");
+  };
   // 定义关系（鬼谷红框「定义关系」的等价物）：玩家自己记「我和他是什么关系」
   const [relNote, setRelNote] = useState("");
   const [relSaved, setRelSaved] = useState(false);
+  // 求一段关系：不是点一下就成了——他得应。过程一段段摆在关系页签里
+  const [reqWant, setReqWant] = useState<{ key: string; label: string } | null>(null);
+  const [bondWords, setBondWords] = useState("");
+  const [bondBusy, setBondBusy] = useState(false);
+  const [bondProc, setBondProc] = useState<null | {
+    wantLabel: string; allowed: boolean; verdict: string | null; note?: string;
+    steps: Array<{ stage: "ask" | "reach" | "read" | "answer"; text: string }>;
+  }>(null);
   const [savingMark, setSavingMark] = useState(false);
+  // 关系图谱：打开关系页时抓全人物卡 + 好感账，以当前人物为中心构图
+  const [graph, setGraph] = useState<RelationGraph | null>(null);
+  const [graphTab, setGraphTab] = useState<"kin" | "social">("kin");
+  const [affinitySide, setAffinitySide] = useState<"mine" | "theirs">("mine");
+  const [graphLoading, setGraphLoading] = useState(false);
+  useEffect(() => {
+    if (!open || !sagaId || !name || tab !== "relations") return;
+    let alive = true;
+    setGraphLoading(true);
+    void (async () => {
+      try {
+        const [charsRes, sagaRes] = await Promise.all([
+          fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters`),
+          fetch(`/api/game/saga/${encodeURIComponent(sagaId)}`),
+        ]);
+        const chars = await charsRes.json().catch(() => ({}));
+        const saga = await sagaRes.json().catch(() => ({}));
+        if (!alive) return;
+        setGraph(buildRelationGraph({
+          center: name,
+          sheets: chars?.sheets || {},
+          affinity: saga?.saga?.relations || {},
+          playerName: saga?.saga?.playAsName || "",
+        }));
+      } catch {
+        if (alive) setGraph(null);
+      } finally {
+        if (alive) setGraphLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [open, sagaId, name, tab]);
+
+  /**
+   * 求一段关系。**这里只负责把话递过去**，成不成由对方当场回——
+   * 关系不是面板上勾一个选项就有的东西。
+   */
+  const requestBond = async (key: string, label: string) => {
+    if (!sessionId || !name) return;
+    setBondBusy(true);
+    setBondProc({ wantLabel: label, allowed: true, verdict: null, steps: [] });
+    try {
+      const res = await fetch("/api/game/world/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId, action: "request-bond", with: name, bond: key,
+          words: bondWords.trim() || undefined,
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!d?.ok) {
+        setBondProc(null);
+        setFillMsg(d?.error || "没求成");
+        return;
+      }
+      setBondProc({
+        wantLabel: label,
+        allowed: d.allowed !== false,
+        verdict: d.verdict || null,
+        note: d.note,
+        steps: Array.isArray(d.steps) ? d.steps : [],
+      });
+      setBondWords("");
+      setReqWant(null);
+    } finally {
+      setBondBusy(false);
+    }
+  };
   // 细写（用户口径 2026-11-15）：固定动作默认一键出手不繁琐；开了之后点动作先展开
   // 可选输入——空=默认句直接出，写了带细节出，剧情选项 chips 一键填。
   // 必须放在早退 return 之前：放后面会在 open=false 的首渲里被 useEffect 闭包
@@ -147,6 +323,35 @@ export function PersonPanel({
   const [fineWrite, setFineWrite] = useState(false);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [detailText, setDetailText] = useState("");
+
+  // ── 递话（往来）：NPC 也有自己的面板——能发能收，也可以不回 ──
+  // 用户口径 2026-11-17：入口放在角色卡，不放在世界面板（"可以在角色 ui 界面做"）。
+  // 这里的 hooks 必须全部在早退 return 之前，否则开卡就炸（TDZ，踩过两次）。
+  const [talks, setTalks] = useState<TalkThread[]>([]);
+
+  // 打开「递话」页签才拉这条线，别人不预取（省请求，也不让面板显得在偷看）
+  useEffect(() => {
+    if (!open || !name || !sessionId || tab !== "talk") return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/game/world/thread?sessionId=${encodeURIComponent(sessionId)}&with=${encodeURIComponent(name)}`
+        );
+        if (!res.ok) return;
+        const d = await res.json();
+        if (alive && d?.ok) {
+          // 接口给的是 `detail`（这个人的全部历史段），不是 `threads`。
+          // 早先这里读 `d.threads`，生产端从来不提供——页签永远空白，
+          // 看起来像"还没说过话"，其实是读错了键（静默失效，已修）。
+          setTalks(((d.detail || d.threads || []) as TalkThread[]));
+        }
+      } catch {
+        /* 拉不到就空着，不编对话 */
+      }
+    })();
+    return () => { alive = false; };
+  }, [open, name, sessionId, tab]);
 
   // 人物卡正文：只在打开且换人时拉一次
   useEffect(() => {
@@ -177,11 +382,75 @@ export function PersonPanel({
   // 换人时清掉上一轮反馈，回到概览
   useEffect(() => { setFillMsg(null); setTab("overview"); setRelNote(""); setRelSaved(false); }, [name]);
 
+  // 「记忆」页签：切到它才拉（看记忆不该花钱，也不该打开卡就请求）
+  useEffect(() => {
+    if (!open || tab !== "memory" || !name) return;
+    if (!sessionId) { setMemory(null); return; }
+    let alive = true;
+    setMemoryBusy(true);
+    fetch(`/api/game/world/memory?sessionId=${encodeURIComponent(sessionId)}&with=${encodeURIComponent(name)}`)
+      .then((r) => r.json())
+      .then((d) => { if (alive && d?.ok) setMemory(d); })
+      .catch(() => { if (alive) setMemory(null); })
+      .finally(() => { if (alive) setMemoryBusy(false); });
+    return () => { alive = false; };
+  }, [open, tab, name, sessionId]);
+
+  // ── 头像：导入本地图片 / AI 生成（设置里可配置生图服务） ──
+  // 2026-11-26 修 React #310（点开老黄就白屏）：自动头像 effect 此前放在两处早退
+  // return 之后——open=false 时少执行一个 hook、open=true 时多一个，React 判定钩子数
+  // 不一致直接崩。铁律：所有 hook（包括它依赖的 postAvatar / self / avatarUrl）必须
+  // 全部在早退之前定义。这里是全文件最后一个 hook 区。
+  // 「点开的是不是我自己」：saga.playAsName 可能为 null，以人物卡的 isPlayer 为准，prop 兜底。
+  const self = !!isSelf || !!sheet?.isPlayer;
+  const avatarUrl = sheet?.avatarVersion
+    ? `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}&v=${sheet.avatarVersion}`
+    : null;
+  /** 导入 / 生成统一入口。重 roll 带随机 roll 值，后端据此换一个构图变体。 */
+  const postAvatar = async (
+    payload: { generate?: boolean; image?: string; roll?: number },
+    busy: "import" | "gen"
+  ) => {
+    if (avatarBusy) return;
+    setAvatarBusy(busy);
+    setAvatarMsg(null);
+    try {
+      const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, ...payload }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data?.error || "头像保存失败");
+      setSheet((prev) => (prev ? { ...prev, avatarVersion: data.avatarVersion } : prev));
+      setAvatarMsg(busy === "gen" ? "立绘已成" : "头像已导入");
+    } catch (e: any) {
+      setAvatarMsg(`${busy === "gen" ? "生成失败" : "导入失败"}：${e?.message || "未知错误"}`);
+    } finally {
+      setAvatarBusy(null);
+    }
+  };
+  // 自动生成：开关开着 + 这个人还没头像 + 本次打开没试过 → 生一张（只试一次，失败不反复烧钱）
+  useEffect(() => {
+    if (!open || !name || !autoAvatar || !self) return;
+    if (sheet?.avatarVersion) return;
+    const key = `${sagaId}:${name}`;
+    if (autoTried === key) return;
+    setAutoTried(key);
+    void postAvatar({ generate: true, roll: Date.now() }, "gen");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, name, autoAvatar, sheet?.avatarVersion, autoTried]);
+
+  // 最近一条与他的往来：按轮次取，不按数组顺序——
+  // 数组顺序是存储顺序（老线程在前），直接取末尾会一直停在旧线程上（真机踩到：
+  // 刚发的新话已经「等他说」，点「不回」关掉的却是上一条）。
+  const latestTalk = talks.length
+    ? talks.slice().sort((a, b) => ((a.lastRound ?? 0) - (b.lastRound ?? 0)) || ((a.openedRound ?? 0) - (b.openedRound ?? 0)))[talks.length - 1]
+    : null;
+
   if (!open || !name) return null;
 
-  // 「点开的是不是我自己」：saga.playAsName 可能为 null（实测某些存档进游戏时没写），
-  // 所以以人物卡里的 isPlayer 为准，prop 只作兜底。
-  const self = !!isSelf || !!sheet?.isPlayer;
+  // self 已前移到所有 hook 之前定义（见上方头像区），此处直接用。
 
   // ── 泛称占位卡：店小二这类无名之辈不立卡（准入铁律），但话仍可以对他说 ──
   if (!self && isGenericName(name)) {
@@ -205,11 +474,15 @@ export function PersonPanel({
               placeholder={`对${name}做什么，直接写`}
               disabled={disabled}
               onChange={(e) => setCustom(e.target.value)}
+              onCompositionStart={() => { composingRef.current = true; }}
+              onCompositionEnd={() => { composingRef.current = false; }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && custom.trim()) {
-                  onAct(personify(custom.trim(), name));
-                  setCustom("");
-                }
+                // 组合态的 Enter 是上屏，不是发送——否则「（」一打就把半句甩出去
+                if (shouldSendOnKey(e, composingRef.current) !== "send") return;
+                e.preventDefault();
+                if (!custom.trim()) return;
+                onAct(personify(custom.trim(), name));
+                setCustom("");
               }}
             />
             <button
@@ -234,13 +507,28 @@ export function PersonPanel({
   const k = self ? "close" : knowledgeOf(level);
   const groups = self ? selfActionsFor() : actionGroupsFor(name);
   // 物品归属口径：主角的东西 owner 是「主角」，不是他的名字。按名字筛会得到空背包（实测）。
-  const theirs = items.filter((i) => (i.owner || "主角") === (self ? "主角" : name));
-  const mine = items.filter((i) => (i.owner || "主角") === "主角");
   // 旧存档里探查所得的清单仍照常显示（兼容），但新逻辑不再往里写「一次全知」。
   const seenInv = Array.isArray(sheet?.revealed?.inventory) ? sheet!.revealed!.inventory! : [];
+  const revealedNames = new Set(seenInv.map((i) => String(i?.name || "").trim()).filter(Boolean));
+  /**
+   * 看**别人**的随身，要过一道可见性（2026-11-27 用户定）：
+   * 背包系统是同一套，明面上的东西看得见，**藏着的看不见**——
+   * 要探查过、或者有人点破，才知道他怀里有这么一件。
+   * 看自己全看得见（自己怀里有什么，自己清楚）。
+   */
+  const theirs = items.filter((i) => {
+    if ((i.owner || "主角") !== (self ? "主角" : name)) return false;
+    if (self) return true;
+    return !i.hidden || revealedNames.has(i.name);
+  });
+  const mine = items.filter((i) => (i.owner || "主角") === "主角");
   const knownNames = new Set(theirs.map((i) => i.name));
   const extraSeen = seenInv.filter((i) => i?.name && !knownNames.has(i.name));
-  const brief = sheet?.background || fallbackBrief || "";
+  // 语义降级（2026-11-26）：点开还没建卡的角色不报错、不给空壳——
+  // 只把引擎记下的那点印象摆出来（"路人·简介，尚未建立角色卡"）。
+  // 够条件的角色会被 characters API 建成卡，sheet 不为 null，走正常档案路径。
+  const semantic = semanticBrief(name, { admitted: !!sheet, description: fallbackBrief });
+  const brief = sheet?.background || fallbackBrief || semantic.brief;
   // 打码只由好感层级决定——底细要一轮一轮聊出来，不是探一下就看得见。
   const seal = deadSeal(sheet);
   const titleLine = [sheet?.role, sheet?.title, sheet?.age].filter(Boolean).join(" · ");
@@ -305,7 +593,7 @@ export function PersonPanel({
       const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/autofill`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, prompt: fillHint.trim() || undefined }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data?.error || "补全失败");
@@ -327,31 +615,8 @@ export function PersonPanel({
     onAct(INSPECT_CHANNELS[channel].action(name), "custom", { inspectChannel: channel });
   };
 
-  // ── 头像：导入本地图片 / AI 生成（设置里可配置生图服务） ──
-  const avatarUrl = sheet?.avatarVersion
-    ? `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}&v=${sheet.avatarVersion}`
-    : null;
-
-  const postAvatar = async (payload: { generate?: boolean; image?: string }, busy: "import" | "gen") => {
-    if (avatarBusy) return;
-    setAvatarBusy(busy);
-    setAvatarMsg(null);
-    try {
-      const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, ...payload }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data?.error || "头像保存失败");
-      setSheet((prev) => (prev ? { ...prev, avatarVersion: data.avatarVersion } : prev));
-      setAvatarMsg(busy === "gen" ? "立绘已成" : "头像已导入");
-    } catch (e: any) {
-      setAvatarMsg(`${busy === "gen" ? "生成失败" : "导入失败"}：${e?.message || "未知错误"}`);
-    } finally {
-      setAvatarBusy(null);
-    }
-  };
+  // 头像 state / avatarUrl / postAvatar / 自动生成 effect 已全部前移到早退之前
+  // （React #310 修复），此处只留文件选择回调。
 
   const onPickAvatar = (f: File | undefined | null) => {
     if (!f) return;
@@ -396,6 +661,23 @@ export function PersonPanel({
     <>
       <div className="zp-mask" onClick={onClose} />
       <aside className="zp-panel" role="dialog" aria-label={`${name} 的人物卡`}>
+        {/* ── 顶栏：页签横跨整张面板（鬼谷八荒人物界面第一屏就是一排页签） ── */}
+        <div className="zp-topbar">
+          <div className="zp-tabs" role="tablist">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                role="tab"
+                aria-selected={tab === t.key}
+                className={`zp-tab${tab === t.key ? " on" : ""}`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <button className="zp-close" onClick={onClose} aria-label="关闭">✕</button>
+        </div>
         {/* ── 头 ──（大立绘在左，名字/身份/印章在右） ── */}
         <header className="zp-head">
           <div className="zp-portrait-col">
@@ -418,10 +700,17 @@ export function PersonPanel({
               <button
                 className="zp-avatar-btn gen"
                 disabled={!!avatarBusy}
-                onClick={() => void postAvatar({ generate: true }, "gen")}
-                title="按档案生成立绘（生图服务在设置里配置）"
+                onClick={() => void postAvatar({ generate: true, roll: Date.now() }, "gen")}
+                title={avatarUrl ? "换一张：按档案重新生成立绘（每次不同）" : "按档案生成立绘（五要素提示词，生图服务在设置里配置）"}
               >
-                {avatarBusy === "gen" ? "生成中…" : "AI 生成"}
+                {avatarBusy === "gen" ? "生成中…" : avatarUrl ? "重 roll" : "AI 生成"}
+              </button>
+              <button
+                className={`zp-avatar-btn${autoAvatar ? " on" : ""}`}
+                onClick={toggleAutoAvatar}
+                title="自动生成：新角色首次打开、还没有头像时自动生一张（只试一次）"
+              >
+                {autoAvatar ? "自动 · 开" : "自动"}
               </button>
             </div>
             <input
@@ -434,8 +723,15 @@ export function PersonPanel({
             {avatarMsg && <span className="zp-avatar-msg">{avatarMsg}</span>}
           </div>
           <div className="zp-head-main">
-            <h2 className="zp-name">{marked && <em className="zp-mark-star">★</em>}{name}</h2>
-            {titleLine && <p className="zp-title">{titleLine}</p>}
+            <h2 className="zp-name">{marked && <em className="zp-mark-star">★</em>}{semantic.title}</h2>
+            {/* 又名（2026-11-26）：老黄=老九=黄老九 是同一个人的几个叫法，卡上要说清，
+                否则玩家点哪个都像见了另一个陌生人。 */}
+            {!!(sheet?.aliases && sheet.aliases.length) && (
+              <p className="zp-alias">又名 {sheet.aliases.slice(0, 4).join(" · ")}</p>
+            )}
+            {titleLine
+              ? <p className="zp-title">{titleLine}</p>
+              : !sheet && <p className="zp-title">{semantic.brief}</p>}
             {/* 退场死亡印章：垫后不删除，卡永远打得开 */}
             {seal && <span className="zp-dead-seal inline">{seal}</span>}
             {!self && (
@@ -448,7 +744,6 @@ export function PersonPanel({
             <p className="zp-know">{knowledgeLabel(k)}</p>
             {!self && sheet?.relationNote && <p className="zp-relnote">「{sheet.relationNote}」</p>}
           </div>
-          <button className="zp-close" onClick={onClose} aria-label="关闭">✕</button>
         </header>
 
         {/* ── 身：左栏动作 + 右侧档案页签（鬼谷式两栏） ── */}
@@ -577,26 +872,23 @@ export function PersonPanel({
             )}
           </nav>
 
-          {/* 右栏：档案页签（详细情报一页页进；页签内容独立滚动） */}
+          {/* 右栏：档案页（页签已提到面板顶栏；这里只留内容，独立滚动） */}
           <div className="zp-main">
-            <div className="zp-tabs" role="tablist">
-              {TABS.map((t) => (
-                <button
-                  key={t.key}
-                  role="tab"
-                  aria-selected={tab === t.key}
-                  className={`zp-tab${tab === t.key ? " on" : ""}`}
-                  onClick={() => setTab(t.key)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
             <div className="zp-tabbody">
               {/* ── 概览：状态 + 属性速览 + 探查回执 ── */}
               {tab === "overview" && (
                 <div className="zp-sect">
+                  {/* 五层属性：把散在各页的档案按"影响什么决策"归位，不新增字段 */}
+                  <AttributeLayersPanel
+                    inputs={{
+                      status: sheet?.status,
+                      abilities: sheet?.abilities,
+                      personality: sheet?.personality,
+                      core: sheet?.core,
+                      relationNote: sheet?.relationNote,
+                      itemCount: theirs.length,
+                    }}
+                  />
                   {sheet?.status && (
                     <div className="zp-status">
                       {typeof sheet.status.hp === "number" && (
@@ -670,18 +962,29 @@ export function PersonPanel({
                     <p className="zp-hint">关系不够，看不清他的底——打码的部分是「他不让陌生人知道的事」。</p>
                   )}
                   <div className="zp-fill">
-                    <button className="zp-fill-btn" disabled={disabled || filling} onClick={doFill}>
-                      {filling ? "补全中…" : "一键填充档案"}
-                    </button>
-                    {fillMsg && <span className="zp-fill-msg">{fillMsg}</span>}
+                    {/* 填充要求（2026-11-26 用户："可加提示词，根据已有信息+背景填充"）：
+                        留空＝按正文与已有档案推；写了就按你说的补（如「他说话要更冲」）。 */}
+                    <input
+                      className="zp-fill-hint"
+                      value={fillHint}
+                      onChange={(e) => setFillHint(e.target.value)}
+                      placeholder="补全要求（可留空）：如「按反派写，别太软弱」"
+                      maxLength={200}
+                    />
+                    <div className="zp-fill-row">
+                      <button className="zp-fill-btn" disabled={disabled || filling} onClick={doFill}>
+                        {filling ? "补全中…" : "一键填充档案"}
+                      </button>
+                      {fillMsg && <span className="zp-fill-msg">{fillMsg}</span>}
+                    </div>
                   </div>
                 </div>
               )}
 
-              {/* ── 随身：他身上有什么 + 送/摸（点物品即动手） ── */}
+              {/* ── 背包：他有什么 + 送/摸（点物品即动手） ── */}
               {tab === "carry" && (
                 <div className="zp-sect">
-                  <p className="zp-sect-h">他身上<span>{theirs.length + extraSeen.length > 0 ? `　${theirs.length + extraSeen.length} 件` : self ? "　（你自己的背包）" : "　看不出来"}</span></p>
+                  <p className="zp-sect-h">{self ? "你的背包" : "他的背包"}<span>{theirs.length + extraSeen.length > 0 ? `　${theirs.length + extraSeen.length} 件` : self ? "　（只有你自己知道）" : "　看不出来"}</span></p>
                   {theirs.length + extraSeen.length === 0 ? (
                     <p className="zp-empty">
                       {self ? "身上没带什么。" : "两手空空——也可能只是没让你看见。左栏「探查」能看清一些。"}
@@ -764,19 +1067,162 @@ export function PersonPanel({
               {/* ── 关系：他的关系网 + 你定义的关系（鬼谷「定义关系」的等价物） ── */}
               {tab === "relations" && (
                 <div className="zp-sect">
-                  {sheet?.relations && sheet.relations.length > 0 ? (
+                  {/* 他是谁（2026-11-26）：关系页先答"这人什么来路"，
+                      也压住卡头下方那块空白——此前一眼看过去全是空的。 */}
+                  {(sheet?.role || sheet?.title || sheet?.background) && (
+                    <div className="zp-ident">
+                      {(sheet?.role || sheet?.title) && (
+                        <p className="zp-ident-line">
+                          {[sheet?.role, sheet?.title].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                      {sheet?.background && <p className="zp-ident-brief">{sheet.background}</p>}
+                    </div>
+                  )}
+
+                  {/* ── 关系速览（2026-11-26）：先把"我和你眼下算什么"说清楚，
+                      再谈他认识谁。此前这页只有两个 0 和大片空白，看不出关系感。 ── */}
+                  <div className="zp-relsum">
+                    <div className="zp-relsum-row">
+                      <span className="zp-relsum-k">你对他</span>
+                      <RelationScale level={level} />
+                      <b className={`zp-relsum-v${level < 0 ? " neg" : ""}${level === 0 ? " zero" : ""}`}>
+                        {level === 0 ? "尚未打过交道" : `${affinityText(level)} · ${relationTier(level)}`}
+                      </b>
+                    </div>
+                    <div className="zp-relsum-row">
+                      <span className="zp-relsum-k">他最近</span>
+                      <span className="zp-relsum-t">
+                        {sheet?.lastAct?.line
+                          ? `${sheet.lastAct.line}${sheet.lastAct.round ? `（第 ${sheet.lastAct.round} 轮）` : ""}`
+                          : "还没单独打过交道——在正文里跟他说句话，这里就会记下来。"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* ── 关系图谱（对标鬼谷亲族关系图）：中心是自己，按身份分栏散开 ── */}
+                  <div className="zg-head">
+                    <div className="zg-tabs">
+                      <button className={`zg-tab${graphTab === "kin" ? " on" : ""}`} onClick={() => setGraphTab("kin")}>
+                        亲族关系<span>{graph?.kin.length ?? 0}</span>
+                      </button>
+                      <button className={`zg-tab${graphTab === "social" ? " on" : ""}`} onClick={() => setGraphTab("social")}>
+                        人际关系<span>{graph?.social.length ?? 0}</span>
+                      </button>
+                    </div>
+                    <div className="zg-side">
+                      <button className={`zg-side-btn${affinitySide === "mine" ? " on" : ""}`} onClick={() => setAffinitySide("mine")} title="我对他的亲密度">
+                        我对他
+                      </button>
+                      <button className={`zg-side-btn${affinitySide === "theirs" ? " on" : ""}`} onClick={() => setAffinitySide("theirs")} title="他对我的亲密度">
+                        他对我
+                      </button>
+                    </div>
+                  </div>
+                  {graphLoading ? (
+                    <p className="zp-empty">正在梳理他与各人的牵涉…</p>
+                  ) : graph && (graphTab === "kin" ? graph.kin : graph.social).length > 0 ? (
+                    <div className="zg-map">
+                      <div className="zg-center" title={name}>
+                        <span className="zg-ava">{(name || "？").slice(0, 1)}</span>
+                        <b>{name}</b>
+                        <em>本人</em>
+                      </div>
+                      <div className="zg-nodes">
+                        {(graphTab === "kin" ? graph.kin : graph.social).map((e) => {
+                          const lv = affinitySide === "mine" ? e.myLevel : e.theirLevel;
+                          return (
+                            <div key={e.name} className="zg-node" title={e.theirWords ? `他原话：${e.theirWords}` : e.label}>
+                              <span className="zg-ava">{e.name.slice(0, 1)}</span>
+                              <span className="zg-node-main">
+                                <b>{e.name}</b>
+                                <em className={`zg-bond ${e.bond}`}>{e.label}</em>
+                                {e.brief && <i>{e.brief}</i>}
+                              </span>
+                              <span className={`zg-aff${lv !== null && lv < 0 ? " neg" : ""}`}>
+                                {lv === null ? "—" : `${lv > 0 ? "+" : ""}${lv}`}
+                                <small>{affinityText(lv)}</small>
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {affinitySide === "theirs" && (
+                        <p className="zg-hint">本系统只记「我对他」的亲疏——他对我没单独记账，不编数字。</p>
+                      )}
+                    </div>
+                  ) : graph?.emptyHint ? (
+                    // emptyHint 里已经说了"关系不是点出来的"，别再补一句同义话
+                    <p className="zp-empty">{graph.emptyHint}</p>
+                  ) : (
+                    <div className="zp-empty-guide">
+                      <p className="zp-empty">他跟谁有牵涉，还没进档案。</p>
+                      <p className="zp-empty-hint">
+                        在正文里提起他、从旁人嘴里听到他，这张网才会自己长出来。
+                      </p>
+                    </div>
+                  )}
+                  {/* 求一段关系：点一下只是"开口"，成不成看他怎么回 */}
+                  {!self && sessionId && (
                     <>
-                      <p className="zp-sect-h">牵涉<span>　{sheet.relations.length} 人</span></p>
-                      <div className="zp-chips">
-                        {sheet.relations.map((r, idx) => (
-                          <span key={idx} className="zp-chip rel">
-                            {r.name}<em>{r.relation}</em>
-                          </span>
+                      <p className="zp-sect-h">求一段关系<span>　他得应，不是点了就有</span></p>
+                      <div className="zp-bond-groups">
+                        {BOND_GROUPS.map((g) => (
+                          <div key={g.label} className="zp-bond-group">
+                            <span className="zp-bond-label">{g.label}<em>{g.hint}</em></span>
+                            <div className="zp-chips">
+                              {g.keys.map((k) => (
+                                <button
+                                  key={k}
+                                  className={`zp-chip ask${reqWant?.key === k ? " on" : ""}`}
+                                  disabled={disabled || bondBusy}
+                                  onClick={() => { setReqWant({ key: k, label: BOND_ASK_LABEL[k] }); setBondWords(""); setBondProc(null); }}
+                                >
+                                  {BOND_ASK_LABEL[k]}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         ))}
                       </div>
+                      {reqWant && (
+                        <div className="zp-askbox">
+                          <p className="zp-hint">你想怎么开口，求他{BOND_ASK_LABEL[reqWant.key]}？（可空着，他替你想）</p>
+                          <div className="zp-relnote-row">
+                            <input
+                              className="zp-input"
+                              value={bondWords}
+                              placeholder="例如：我想跟着你学，脏活累活我全包"
+                              maxLength={160}
+                              onChange={(e) => setBondWords(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === "Enter") void requestBond(reqWant.key, reqWant.label); }}
+                            />
+                            <button className="zp-send" disabled={bondBusy} onClick={() => void requestBond(reqWant.key, reqWant.label)}>
+                              {bondBusy ? "他在想…" : "递过去"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {bondProc && bondProc.steps.length > 0 && (
+                        <div className={`zp-proc${bondProc.allowed === false ? " blocked" : ""}`}>
+                          <p className="zp-proc-h">
+                            {bondProc.allowed === false ? "话没能递到他跟前"
+                              : bondProc.verdict === "accepted" ? `他应了（${bondProc.wantLabel}）`
+                              : bondProc.verdict === "refused" ? `他回绝了（${bondProc.wantLabel}）`
+                              : bondProc.verdict === "undecided" ? `他没给准话（${bondProc.wantLabel}）`
+                              : "他的回应"}
+                          </p>
+                          <ol className="zp-proc-steps">
+                            {bondProc.steps.map((s, i) => (
+                              <li key={i} className={`zp-proc-step ${s.stage}`}>
+                                <em>{s.stage === "ask" ? "开口" : s.stage === "reach" ? "够不着？" : s.stage === "read" ? "他心里" : "他回你"}</em>
+                                <span>{s.text}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
                     </>
-                  ) : (
-                    <p className="zp-empty">档案里还没记他与谁有牵涉。</p>
                   )}
                   <p className="zp-sect-h">你与他<span>　自己记，AI 也会看见</span></p>
                   <div className="zp-relnote-row">
@@ -800,17 +1246,100 @@ export function PersonPanel({
               {/* ── 本事：功法神通（检定时按它给探查/判定加成） ── */}
               {tab === "skills" && (
                 <div className="zp-sect">
+                  <p className="zp-sect-h">本事<span>　他会什么，按门类分</span></p>
                   {sheet?.abilities && sheet.abilities.length > 0 ? (
-                    <div className="zp-chips">
-                      {sheet.abilities.map((a, idx) => (
-                        <span key={idx} className="zp-chip">{a}</span>
-                      ))}
-                    </div>
+                    <ul className="zp-skills">
+                      {sheet.abilities.map((a, idx) => {
+                        const k = SKILL_KINDS.find((x) => x.test.test(a)) || SKILL_KINDS[SKILL_KINDS.length - 1];
+                        return (
+                          <li key={idx} className="zp-skill">
+                            <span className={`zp-skill-tag ${k.key}`}>{k.label}</span>
+                            <span className="zp-skill-name">{a}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   ) : (
                     <p className="zp-empty">档案里没记他会什么——底细页「一键填充」可补。</p>
                   )}
                   {!self && (
-                    <p className="zp-hint">探查他时，你自己的本事（这一页是**他的**）决定看多清。</p>
+                    <p className="zp-hint">探查他时，你自己的本事（这一页是<b>他的</b>）决定看多清。</p>
+                  )}
+                </div>
+              )}
+
+              {/* ── 记忆：他经历过什么（客观第三人称，可查看） ──
+                  2026-11-23：经历流是"他本人"的证据。这一页只读，不调模型——
+                  看记忆不该花钱；长期记忆由模型惰性总结，改在人物卡编辑里。 */}
+              {tab === "memory" && (
+                <div className="zp-sect">
+                  <p className="zp-sect-h">记忆<span>　他自己经历过的，不是程序状态</span></p>
+
+                  {memoryBusy && <p className="zp-empty">翻他的旧账……</p>}
+
+                  {!memoryBusy && !memory && (
+                    <p className="zp-empty">还没有可看的记录（这一局里他还没什么值得记的事）。</p>
+                  )}
+
+                  {!memoryBusy && memory && memory.events.length === 0 && !memory.longTerm && (
+                    <p className="zp-empty">他还没有值得记的事。有些人不记事，也不是坏事。</p>
+                  )}
+
+                  {memory?.longTerm && (
+                    <>
+                      <p className="zp-sect-h" style={{ marginTop: 10 }}>他自己说的<span>　长期记忆（人物卡里可改）</span></p>
+                      <p className="zp-para">{memory.longTerm}</p>
+                    </>
+                  )}
+
+                  {!!memory?.events.length && (
+                    <>
+                      <p className="zp-sect-h" style={{ marginTop: 12 }}>
+                        经历<span>　{memory.notable ? `其中 ${memory.notable} 件要紧的` : "都是小事"}</span>
+                      </p>
+                      <div className="zp-thread">
+                        {memory.events.slice().reverse().map((e) => (
+                          <p key={e.id} className="zp-thread-l">
+                            <span className="zp-thread-who">第 {e.round} 轮</span>
+                            <span className="zp-thread-t">
+                              {e.line}
+                              {e.weight === "notable" && <em className="zp-mem-key">　要紧</em>}
+                            </span>
+                          </p>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* ── 交互：与独立交互面板同一批动作（战斗/切磋/递帖/传音/销毁…） ──
+                  2026-11-17 夜定调：玩家与 NPC 共用一套交互函数，
+                  角色卡里的这一页就是那套函数在这张卡上的入口，不是另一套 UI。 */}
+              {tab === "talk" && (
+                <div className="zp-sect">
+                  <p className="zp-sect-h">动作<span>　玩家与 NPC 走的是同一批函数</span></p>
+                  <SocialActions sessionId={sessionId || null} name={name} onOpenChat={onOpenChat} onAct={onAct} />
+
+                  <p className="zp-sect-h" style={{ marginTop: 12 }}>
+                    最近几句<span>　完整记录在往来里，可一直往上翻</span>
+                  </p>
+                  {latestTalk ? (
+                    <div className="zp-thread">
+                      {latestTalk.messages.slice(-6).map((m) => (
+                        <p key={m.id} className={`zp-thread-l${m.by === "player" ? " me" : ""}`}>
+                          <span className="zp-thread-who">{m.from}</span>
+                          <span className="zp-thread-t">{m.text}</span>
+                        </p>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="zp-empty">还没跟他说过话。</p>
+                  )}
+                  {onOpenChat && (
+                    <button type="button" className="zp-talk" style={{ marginTop: 10 }} onClick={() => onOpenChat(name)}>
+                      去往来里跟他说
+                    </button>
                   )}
                 </div>
               )}
