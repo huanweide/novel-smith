@@ -190,8 +190,8 @@ export type BondVerdict = "accepted" | "refused" | "undecided";
 
 /** 过程的一步：谁、在做什么、说了什么 */
 export interface BondStep {
-  /** 阶段：开口 / 够不够得着 / 他心里怎么想 / 他怎么回 */
-  stage: "ask" | "reach" | "read" | "answer";
+  /** 阶段：scene＝整段推演（2026-11-28 起只有这一种） */
+  stage: "ask" | "reach" | "read" | "answer" | "scene";
   /** 这一步是人话，直接显示给玩家 */
   text: string;
 }
@@ -268,14 +268,22 @@ export function buildBondRequestPrompt(input: BondPromptInput): string {
   lines.push(`· 他若答应，别写得像施舍——答应本身要有他的算计（收个能干活的、结个有用的盟）。`);
   lines.push("");
   lines.push(`【你要做的】`);
-  lines.push(`1. 先写他心里转的是什么：他图什么、顾虑什么、这件事对他有什么好处或麻烦。两三句，具体，不要空泛。`);
+  lines.push(`1. 先在 thinking 里想清楚：他图什么、顾虑什么、这件事对他有什么好处或麻烦。两三句，具体，不要空泛。`);
+  lines.push(`   —— 这段只给系统看，玩家看不到，**不要**把它搬进 narrative。`);
   lines.push(`2. 再按上面的标尺给结论：应、不应，或者不置可否（undecided）。不置可否必须给由头，例如"要看你接下来的本事"，不能只是拖着。`);
   lines.push(`3. 必须有一句他的原话，用他的口气。别写"他表示同意"这种旁白。`);
-  lines.push(`4. 拒绝要给能听懂的理由：嫌你境界不够、怕惹麻烦、门派规矩、看你不顺眼、正在气头上——都行，但要具体到这个人和这件事。`);
-  lines.push(`5. 你可以不答应，但不要在话里加"系统""判定""成功率"这类词——你是在活人，不是在跑程序。`);
+  lines.push(`4. 拒绝要给能听懂的理由：嫌你境界不够、怕惹麻烦、门派规矩、看你不顺眼、正在气头上——都行，但要具体。理由是给系统记账的，别在 narrative 里写成"他因为…所以…"的旁白。`);
+  lines.push(`5. 不要在话里加"系统""判定""成功率"这类词——你是在活人，不是在跑程序。`);
+  lines.push("");
+  lines.push(`【narrative 怎么写——这是玩家唯一会看到的那一段】`);
+  lines.push(`· 一整段连续叙述，100-180 字，**用「你」指玩家**；不要写玩家的姓名，也不要中途切成第三人称。`);
+  lines.push(`· 顺序：他听见你这话的第一反应（眼神、动作、停顿、手里的东西）→ 他开口的原话 → 这件事落在他哪句话或哪个动作上。`);
+  lines.push(`· **不要出现"他应了——因为…""他回绝了——因为…""他觉得…""他心里…"**这类裁判句与心理旁白。`);
+  lines.push(`  他的算计只能从神态和措辞里透出来，让玩家自己读出来。`);
+  lines.push(`· 第一句直接接在玩家那句话后面，不要复述玩家说了什么。`);
   lines.push("");
   lines.push(`【只输出这个 JSON，不要别的】`);
-  lines.push(`{"thinking":"他心里转的两三句","verdict":"accepted|refused|undecided","reason":"一句话理由","words":"他的原话","narrative":"一段可写进正文的短叙述（含他的神态和这句话，60-120字）"}`);
+  lines.push(`{"thinking":"他心里转的两三句（后台，不显示）","verdict":"accepted|refused|undecided","reason":"一句话理由（后台，不显示）","words":"他的原话","narrative":"一整段叙述：第二人称，含他的反应与原话，100-180字"}`);
 
   return lines.join("\n");
 }
@@ -313,68 +321,72 @@ export function parseBondVerdict(raw: string): {
 }
 
 /**
- * 把「开口 → 够不够得着 → 他怎么想 → 他怎么回」拼成过程。
- * 门槛没过的请求也走这里——它同样要给出过程，让玩家知道为什么张不开嘴。
+ * 把一次关系请求演成**一整段**（2026-11-28，用户口径）。
  *
- * 铁律（2026-11-25 用户定）：**拒绝也是演出来的，不是模板拼的理由。**
- * 所以这里的主体是模型给的 thinking / words / reason / narrative；
- * 模板只在模型没给某字段时补一句"没把话说清"的过程，**不替他编理由**。
- * 任何时候末帧都在——过程不能断在"他心里"那一步。
+ * 旧版把过程拆成四帧显示，真机长这样：
+ *   开口｜你开口："我要加入 给不给面子"
+ *   够不着？｜隔着传音，陆沉舟收到了你的话。
+ *   他心里｜他这时开口要认同门，当着鸨母、小厮的面…（直接把 NPC 的脑内摊给玩家）
+ *   他回你｜陆沉舟说："你既有这份心…"
+ *   他回你｜陆沉舟应了——当众应下不损颜面，且多个可用之人…（裁判句）
+ *   他回你｜陆沉舟闻言，目光在沈观澜脸上停了停…（同一件事说第三遍，还叫玩家全名）
+ * 用户原话：「交互不需要这样 而是一段整体推演，这样太尬了，判定是后台不是前台的」。
+ *
+ * 现在只有一段：你在前，他的反应与原话在后，结果从他做了什么里露出来；
+ * 判定（accepted/refused/reason）只回数据层，不进这段话——
+ * 玩家该从"他便认了你这个同门"里读出来，而不是读一句"他应了——因为…"。
+ */
+export function composeBondScene(
+  ctx: BondRequestContext,
+  gate: BondGate,
+  verdict?: { thinking?: string; reason?: string; words?: string; narrative?: string; verdict?: BondVerdict },
+): string {
+  const verb = REQUEST_VERB[ctx.want] || "结个关系";
+  const said = ctx.words?.trim() || "";
+  const target = ctx.target;
+  /** 引号里那句若自带收尾标点，就不再补一个（免得出现「…」。） */
+  const stripEnd = (s: string) => s.replace(/[。！？…]+$/, "");
+
+  // 张不开嘴：只交代卡在哪，不替他编任何反应
+  if (!gate.allowed) {
+    return `${said ? `你开口："${stripEnd(said)}"。` : ""}${gate.reason}`;
+  }
+
+  const scene = verdict?.narrative?.trim() || "";
+  const parts: string[] = [];
+
+  // 你的话。模型写的叙述里若已经带上这句，就不再说一遍
+  if (said && !scene.includes(said)) parts.push(`你开口："${stripEnd(said)}"。`);
+  else if (!said) parts.push(`你把意思递了过去：想请${target}与你${verb}。`);
+
+  // 隔着距离才有"传音"这一层；当面说就一句都不必提
+  if (!ctx.coLocated && !/传音|隔着/.test(scene)) {
+    parts.push(`这话是隔着传音递过去的，${target}收到了。`);
+  }
+
+  if (scene) {
+    parts.push(scene);
+    return parts.join("");
+  }
+
+  // 模型没给叙述：只写他做了什么，不替他编理由，也不写裁判句
+  const words = verdict?.words?.trim();
+  parts.push(words ? `${target}说："${stripEnd(words)}"。` : `${target}听了，没有立刻答话。`);
+  if (verdict?.verdict === "accepted") parts.push(`他把这事点了头，算是定下了。`);
+  else if (verdict?.verdict === "refused") parts.push(`他没有接这个话头。`);
+  else if (verdict?.verdict === "undecided") parts.push(`他把话岔开了，没给你准话。`);
+  else parts.push(`话到这里就断了——这一次没能把意思递明白。`);
+  return parts.join("");
+}
+
+/**
+ * 过程（对外仍叫 steps，兼容调用方）。
+ * 2026-11-28 起只产出一条 `scene`：碎片化的四帧不再显示。
  */
 export function composeBondSteps(
   ctx: BondRequestContext,
   gate: BondGate,
   verdict?: { thinking?: string; reason?: string; words?: string; narrative?: string; verdict?: BondVerdict },
 ): BondStep[] {
-  const steps: BondStep[] = [];
-  const verb = REQUEST_VERB[ctx.want] || "结个关系";
-  const said = ctx.words?.trim();
-
-  steps.push({
-    stage: "ask",
-    text: said ? `你开口："${said}"` : `你把意思递了过去：想请${ctx.target}与你${verb}。`,
-  });
-
-  if (!gate.allowed) {
-    // 话递不到——这是确定性的"够不着"，不是他的意思，照实说卡在哪
-    steps.push({ stage: "reach", text: gate.reason });
-    return steps;
-  }
-
-  steps.push({
-    stage: "reach",
-    text: ctx.coLocated
-      ? `${ctx.target}就在跟前，听得见你说话。`
-      : `隔着传音，${ctx.target}收到了你的话。`,
-  });
-
-  // 他心里怎么转——模型给才写；没有就不编
-  const thinking = verdict?.thinking?.trim();
-  steps.push({ stage: "read", text: thinking || `${ctx.target}听了你的话，沉吟片刻。` });
-
-  // 他的原话——这是"演"的证据；模型没给就如实说没听清，不套旁白式结论
-  const words = verdict?.words?.trim();
-  if (words) {
-    steps.push({ stage: "answer", text: `${ctx.target}说："${words}"` });
-  }
-
-  // 结论 + 理由。理由必须是模型给的那一条，缺了就说"没讲明原因"，不拼模板。
-  const reason = verdict?.reason?.trim();
-  const conclusion = (() => {
-    switch (verdict?.verdict) {
-      case "accepted": return `${ctx.target}应了${reason ? `——${reason}` : "，没多说理由。"}`;
-      case "refused": return `${ctx.target}回绝了${reason ? `——${reason}` : "，但没讲明为什么"}`;
-      case "undecided": return `${ctx.target}没给准话${reason ? `——${reason}` : "，只说再看看"}`;
-      default: return `他的话没对上——这一次没能把意思递明白，关系没动。`;
-    }
-  })();
-  steps.push({ stage: "answer", text: conclusion });
-
-  // 模型写的正文片段另起一步（若与结论不同），它是这一幕的文字，不是判定
-  const narrative = verdict?.narrative?.trim();
-  if (narrative && narrative !== conclusion) {
-    steps.push({ stage: "answer", text: narrative });
-  }
-
-  return steps;
+  return [{ stage: "scene", text: composeBondScene(ctx, gate, verdict) }];
 }

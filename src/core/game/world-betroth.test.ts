@@ -82,79 +82,97 @@ describe("关系请求 · 哪些关系可以求、哪些断不了", () => {
   });
 });
 
-describe("关系请求 · 过程必须完整，不许只给一个勾", () => {
-  it("过门槛后：开口 → 听得见/收到 → 他怎么想 → 他怎么回，四步都在", () => {
+describe("关系请求 · 一次推演写成一段（不再拆四帧）", () => {
+  const sceneOf = (
+    ctx: ReturnType<typeof base>,
+    verdict?: Parameters<typeof composeBondSteps>[2],
+  ) => composeBondSteps(ctx, gateBondRequest(ctx), verdict)[0].text;
+
+  /**
+   * 2026-11-28 用户原话：「交互不需要这样 而是一段整体推演，这样太尬了，判定是后台不是前台的」。
+   * 真机上同一件事被拆成六条（开口/够不着？/他心里/他回你×3），
+   * 还把 NPC 的脑内与「他应了——因为…」的裁判句一起摊出来。
+   */
+  it("过门槛：只产出一条，含你说的话与他的原话；判定与理由留在后台", () => {
     const ctx = base({ words: "我想跟你学抓药" });
-    const gate = gateBondRequest(ctx);
-    const steps = composeBondSteps(ctx, gate, {
+    const steps = composeBondSteps(ctx, gateBondRequest(ctx), {
       thinking: "他资质不差，但我这手艺不传外人。",
       verdict: "refused",
       reason: "手艺不外传",
       words: "回去吧，我不收徒。",
     });
-    // 开口 → 听到 → 他心里 → 他的原话 → 结论（末帧）；理由必须是模型给的那条
-    expect(steps.slice(0, 3).map((s) => s.stage)).toEqual(["ask", "reach", "read"]);
-    expect(steps[0].text).toContain("我想跟你学抓药");
-    expect(steps.some((s) => s.text.includes("我不收徒"))).toBe(true); // 模型原话在过程里
-    const last = steps[steps.length - 1];
-    expect(last.stage).toBe("answer");
-    expect(last.text).toContain("回绝");
-    expect(last.text).toContain("手艺不外传"); // 拒绝理由是模型演的，不是模板拼的
+    expect(steps).toHaveLength(1);
+    expect(steps[0].stage).toBe("scene");
+    const t = steps[0].text;
+    expect(t).toContain("我想跟你学抓药");
+    expect(t).toContain("我不收徒");
+    expect(t).not.toContain("他回绝了");
+    expect(t).not.toContain("手艺不外传");
+    expect(t).not.toContain("他心里");
   });
 
-  it("模型解析失败也要走完整过程，末帧说没对上话（不许只给勾或空过程）", () => {
-    const ctx = base({ words: "我想拜你为师" });
-    const gate = gateBondRequest(ctx);
-    const steps = composeBondSteps(ctx, gate, undefined);
-    expect(steps[0].stage).toBe("ask");
-    expect(steps.some((s) => s.stage === "read")).toBe(true);
-    const last = steps[steps.length - 1];
-    expect(last.stage).toBe("answer");
-    expect(last.text).toContain("没能把意思递明白");
-  });
-
-  it("模型给了理由但没给原话：不套旁白式结论，理由照用", () => {
-    const ctx = base();
-    const gate = gateBondRequest(ctx);
-    const steps = composeBondSteps(ctx, gate, {
-      verdict: "refused",
-      reason: "门派规矩不收外姓",
-      thinking: "他掂量了一下门规",
+  it("模型给了 narrative：接在你说的话后面，原话不重复，不叠结论句", () => {
+    const t = sceneOf(base({ words: "我要加入" }), {
+      verdict: "accepted",
+      reason: "多个可用之人",
+      words: "我便认你这个同门。",
+      narrative: "陆沉舟抬眼，目光在你脸上停了一停，才慢慢开口。",
     });
-    expect(steps.some((s) => s.text.includes("门派规矩不收外姓"))).toBe(true);
-    expect(steps.every((s) => !s.text.includes("他表示"))).toBe(true); // 不许旁白
+    expect(t.startsWith("你开口：")).toBe(true);
+    expect(t).toContain("陆沉舟抬眼");
+    expect(t).not.toContain("他应了");
+    expect(t).not.toContain("多个可用之人");
+    expect(t.split("我要加入").length - 1).toBe(1);
   });
 
-  it("卡在门槛上：也要给过程，说清为什么张不开嘴", () => {
-    const ctx = base({ coLocated: false, hasChannel: false });
-    const gate = gateBondRequest(ctx);
-    const steps = composeBondSteps(ctx, gate);
-    expect(steps.map((s) => s.stage)).toEqual(["ask", "reach"]);
-    expect(steps[1].text).toContain("递不过去");
-  });
-
-  it("不置可否也算一种回应，但必须有由头", () => {
-    const ctx = base();
-    const gate = gateBondRequest(ctx);
-    const steps = composeBondSteps(ctx, gate, {
-      verdict: "undecided",
-      reason: "要看你接下来的本事",
-      words: "先跟着跑一趟，再说。",
+  it("narrative 已复述你的话：不再重复「你开口」那一句", () => {
+    const t = sceneOf(base({ words: "我要加入" }), {
+      verdict: "accepted",
+      words: "好。",
+      narrative: "你说「我要加入」时，他正端着茶，眼皮都没抬。",
     });
-    const last = steps[steps.length - 1];
-    expect(last.stage).toBe("answer");
-    expect(last.text).toContain("没给准话");
-    expect(last.text).toContain("要看你接下来的本事");
+    expect(t.split("我要加入").length - 1).toBe(1);
+  });
+
+  it("隔着距离才提传音；当面说一个字都不提", () => {
+    const far = sceneOf(base({ coLocated: false, hasChannel: true, words: "在吗" }), { verdict: "accepted", words: "嗯。" });
+    expect(far).toContain("传音");
+    const near = sceneOf(base({ coLocated: true, words: "在吗" }), { verdict: "accepted", words: "嗯。" });
+    expect(near).not.toContain("传音");
+  });
+
+  it("模型没给叙述：只写他做了什么，不编理由、不写裁判句", () => {
+    const t = sceneOf(base({ words: "我想拜你为师" }), undefined);
+    expect(t).toContain("没有立刻答话");
+    expect(t).toContain("没能把意思递明白");
+    expect(t).not.toContain("他表示");
+  });
+
+  it("卡在门槛上：一段话交代卡在哪，不替他编反应", () => {
+    const ctx = base({ coLocated: false, hasChannel: false, words: "在吗" });
+    const steps = composeBondSteps(ctx, gateBondRequest(ctx));
+    expect(steps).toHaveLength(1);
+    expect(steps[0].text).toContain("递不过去");
+    expect(steps[0].text).not.toContain("沉吟");
+  });
+
+  it("句末自带标点时不补第二个句号", () => {
+    const t = sceneOf(base({ words: "在吗？" }), { verdict: "accepted", words: "嗯。" });
+    expect(t).not.toContain("？」。");
+    expect(t).not.toContain("」。");
   });
 });
 
 describe("关系请求 · 提示词与解析", () => {
-  it("提示词要求他先写心里怎么想、再给结论、必须有原话", () => {
+  it("提示词要求他先在后台想清楚、再给结论、必须有原话，narrative 用第二人称", () => {
     const p = buildBondRequestPrompt({ ctx: base({ words: "收我做徒弟" }) });
     expect(p).toContain("你正在扮演");
-    expect(p).toContain("先写他心里转的是什么");
+    expect(p).toContain("先在 thinking 里想清楚");
     expect(p).toContain("必须有一句他的原话");
     expect(p).toContain("accepted|refused|undecided");
+    // 这一段是玩家唯一会看到的，必须写明不许写裁判句、不许叫玩家全名
+    expect(p).toContain("不要写玩家的姓名");
+    expect(p).toContain("不要出现");
   });
 
   it("解析：合法 JSON 通过，缺 verdict 或乱码一律 null（宁可空着不编）", () => {

@@ -741,36 +741,13 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
                     </div>
                   )}
 
-                  {/* 过程：开口 → 够不够得着 → 他怎么想 → 他怎么回。一步都不省 */}
+                  {/* 一整段推演（2026-11-28）：拆成「开口/够不着？/他心里/他回你」四帧太尬——
+                      同一件事说三遍，还把 NPC 的脑内和裁判句一起摊在台面上。
+                      这里只留一段：你说了什么 → 他的反应与原话 → 落在他哪个动作上。
+                      判定（应了/拒了/没给准话）只在数据层，关系栏自己会变。 */}
                   {bondProc && bondProc.steps.length > 0 && (
                     <div className={`zc-proc${bondProc.allowed === false ? " blocked" : ""}`}>
-                      <div className="zc-proc-h">
-                        {bondProc.allowed === false
-                          ? "话没能递到他跟前"
-                          : bondProc.verdict === "accepted"
-                            ? `${bondProc.target}应了`
-                            : bondProc.verdict === "refused"
-                              ? `${bondProc.target}回绝了`
-                              : bondProc.verdict === "undecided"
-                                ? `${bondProc.target}没给准话`
-                                : `${bondProc.target}的回应`}
-                      </div>
-                      <ol className="zc-proc-steps">
-                        {bondProc.steps.map((s, i) => (
-                          <li key={i} className={`zc-proc-step ${s.stage}`}>
-                            <em>
-                              {s.stage === "ask" ? "开口"
-                                : s.stage === "reach" ? "够不着？"
-                                : s.stage === "read" ? "他心里"
-                                : "他回你"}
-                            </em>
-                            <span>{s.text}</span>
-                          </li>
-                        ))}
-                      </ol>
-                      {bondProc.note && bondProc.allowed === false && (
-                        <p className="zc-proc-note">{bondProc.note}</p>
-                      )}
+                      <p className="zc-proc-text">{bondProc.steps.map((s) => s.text).join("")}</p>
                     </div>
                   )}
 

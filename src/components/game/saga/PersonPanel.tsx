@@ -1205,21 +1205,9 @@ export function PersonPanel({
                       )}
                       {bondProc && bondProc.steps.length > 0 && (
                         <div className={`zp-proc${bondProc.allowed === false ? " blocked" : ""}`}>
-                          <p className="zp-proc-h">
-                            {bondProc.allowed === false ? "话没能递到他跟前"
-                              : bondProc.verdict === "accepted" ? `他应了（${bondProc.wantLabel}）`
-                              : bondProc.verdict === "refused" ? `他回绝了（${bondProc.wantLabel}）`
-                              : bondProc.verdict === "undecided" ? `他没给准话（${bondProc.wantLabel}）`
-                              : "他的回应"}
-                          </p>
-                          <ol className="zp-proc-steps">
-                            {bondProc.steps.map((s, i) => (
-                              <li key={i} className={`zp-proc-step ${s.stage}`}>
-                                <em>{s.stage === "ask" ? "开口" : s.stage === "reach" ? "够不着？" : s.stage === "read" ? "他心里" : "他回你"}</em>
-                                <span>{s.text}</span>
-                              </li>
-                            ))}
-                          </ol>
+                          {/* 一整段推演（2026-11-28）：拆成「开口/够不着？/他心里/他回你」四帧太尬，
+                              而且"他应了——因为…"是判定，属后台。这里只写发生了什么。 */}
+                          <p className="zp-proc-text">{bondProc.steps.map((s) => s.text).join("")}</p>
                         </div>
                       )}
                     </>
