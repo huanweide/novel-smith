@@ -119,16 +119,20 @@ describe("缩放：版心与案头随屏宽长", () => {
   });
 
   /**
-   * 2026-11-28 第三轮：用户全屏截图说「右边会空」。
-   * 量下来不是布局漏了（书口右边界 == 视口宽），是正文两侧的留白跟纸同色，看着就是空的。
-   * 解法不是继续加宽正文（一行超 50 字），而是把中间那条**画成一张纸**。
+   * 2026-11-28 第四轮（用户真机原话）：
+   * 「不是啊 之前的效果与背景是融合一体的色泽 你目前都是不统一的」。
+   * 上一轮画的纸带让版心出现第三层色（页底 #EFE6D3 / 容器 #F6EFE1 / 纸带 #FAF4E4），
+   * 版心像贴在背景上的一块异色板。判定：版心留白就是页边距，不是另一张纸——
+   * 宽度仍随屏宽长，但底色与页面同色，不画纸带、不描纸边。
    */
-  it("版心画成一张纸（留白=页边），且任何宽度都画", () => {
-    // 在基础 .zm-col 上，不在 @media 里——窗口模式（<1181）同样需要
-    expect(css).toContain("--zm-page: min(clamp(720px, 45vw, 860px), 100%);");
-    expect(css).toContain("background-attachment: local, local;");
-    // 宽度必须 min(...,100%)：窄视口下纸带不能比容器还宽
-    expect(css).toContain("background-size: var(--zm-page) 100%, var(--zm-page) 100%;");
+  it("版心与页面同色：不画纸带、不描纸边", () => {
+    // 只取基础 .zm-col 块（media 里那份是 main.zm-col，别切错）；注释里提到历史色值不算
+    const start = css.indexOf("\n.zm-col {");
+    const colBlock = css.slice(start, css.indexOf(".zm-skyline", start));
+    expect(start).toBeGreaterThan(-1);
+    expect(colBlock).not.toContain("background-image");
+    expect(colBlock).not.toContain("linear-gradient(#FAF4E4");
+    expect(css).not.toContain("--zm-page:");
   });
 
   it("纸带不许用百分比 padding 算（那会按父容器算，把正文挤成一行 12 字）", () => {
