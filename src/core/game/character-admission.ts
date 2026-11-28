@@ -57,7 +57,27 @@ function hasValidName(name: string): boolean {
   if (!n) return false;
   if (n.length > 20) return false;
   if (/^[^\p{Script=Han}\p{L}\p{N}]+$/u.test(n)) return false; // 纯标点/符号
+  if (looksLikeDescription(n)) return false;
   return true;
+}
+
+/**
+ * 「那个人」的描摹不算名字。
+ *
+ * 2026-11-28 真机（三垣江湖第 15 轮）右栏世界卡里躺着四张卡：
+ * 「小字」「小的」「那小厮」「弹琵琶的姑娘」。前两个是补扫把「一行小字」「小的去办」
+ * 当成了称呼，后两个是模型把它们当 NE| 名字报上来。
+ * 判据不靠枚举，靠结构——名字里不会出现这些：
+ *   ① 指示词开头（那/这/某/一个…）：那是在指人，不是在叫名；
+ *   ② 含「的」：中文人名没有「的」，有「的」就是「什么样的谁」；
+ *   ③ 纯方位+的人（门外的小子）已被 ② 覆盖。
+ * 泛称（店小二/老汉）仍由 GENERIC_NAMES 管，两套分工不重叠。
+ */
+function looksLikeDescription(n: string): boolean {
+  if (/^[那这某啥谁]\S/.test(n)) return true;
+  if (n.includes("的")) return true;
+  if (/^(一个|几个|两个|三个|两个半|半个)/.test(n)) return true;
+  return false;
 }
 
 /**
