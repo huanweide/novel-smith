@@ -2488,25 +2488,27 @@ function SagaDetailInner() {
             </div>
           ) : (
             <>
-              <div className="zm-skyline" />
-              <div className="zm-skyline-2" />
-              <div className="zm-runhead">
-                <span>卷 一　·　第 {activeChapter.index} 章</span>
-                <span>{totalWords} 字　<b>／</b>　{round} 轮</span>
-              </div>
-              <div className="mb-1 flex items-start gap-3">
-                <div className="zm-chapno">第{cnNum(Math.max(1, round))}轮</div>
-                <div className="min-w-0 flex-1">
-                    <h1 className="zm-h1">{activeChapter.title}</h1>
-                    <div className="zm-chead-sub">
-                      {status === "idle" && activeChapter.status === "archived"
-                        ? "本章已收束 · 正文含 AI 收尾"
-                        : `${saga.narrativeMode === "god" ? "上帝视角 · 目送" : saga.narrativeMode === "third" ? "小说镜头 · 旁观" : "沉浸扮演 · 在此"} · 第 ${round} 轮`}
-                    </div>
+              {/* 章头（2026-11-28 重做）：以前是「书眉 + 竖排章号 + 大标题 + 副行 + 朱线 + 独占一行的工具栏」，
+                  真机看着散：第 1 章在书眉和 h1 各说一遍、第 15 轮在书眉/竖排/副行/书口说四遍；
+                  竖排章号死高 96px 比标题块还长、还悬着一条不封口的朱线；工具栏又单独占一行把正文推远。
+                  现在：书眉只说卷、h1 只说章、轮次只在书眉与书口、视角与工具同一行，朱线之下直接是正文。
+                  整块连同书眉线一起收进 zm-bod —— 正文本来有 26px 内缩、章头没有，纸面上等于两套左右边界
+                  （标题比正文左出 26px，看着像两张纸叠错位）。撤掉纸带后书眉线也没有「纸宽」可依，一并收窄。 */}
+              <div className="zm-bod">
+                <div className="zm-skyline" />
+                <div className="zm-skyline-2" />
+                <div className="zm-runhead">
+                  <span>卷 一</span>
+                  <span>{totalWords} 字　<b>／</b>　第 {round} 轮</span>
+                </div>
+                <h1 className="zm-h1">{activeChapter.title}</h1>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+                  <div className="zm-chead-sub" style={{ marginTop: 0 }}>
+                    {status === "idle" && activeChapter.status === "archived"
+                      ? "本章已收束 · 正文含 AI 收尾"
+                      : saga.narrativeMode === "god" ? "上帝视角 · 目送" : saga.narrativeMode === "third" ? "小说镜头 · 旁观" : "沉浸扮演 · 在此"}
                   </div>
-              </div>
-              <div className="zm-zhu-rule" />
-              <div className="mb-3 mt-3 flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   {/* 阅读设置（第 23 项）：一颗「字」，开三档字号 / 三档行距。
                       只改正文排版，不动任何剧情逻辑；关掉即恢复默认。 */}
                   <div className="relative">
@@ -2649,6 +2651,9 @@ function SagaDetailInner() {
                     </>
                   )}
                 </div>
+                </div>
+                <div className="zm-zhu-rule" />
+              </div>
               {showRollTrace && rollInfo && (
                 <div className="mb-3 shrink-0">
                   <RollTracePanel
@@ -2660,7 +2665,7 @@ function SagaDetailInner() {
                 </div>
               )}
               {status === "idle" && activeChapter.status === "archived" && (
-                <div className="sticky top-0 z-20 mb-2 flex shrink-0 items-center gap-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-3 py-1.5 text-[11px] text-[var(--nv-text-tertiary)]">
+                <div className="sticky top-0 z-20 mx-[26px] mb-2 flex shrink-0 items-center gap-2 border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-3 py-1.5 text-[11px] text-[var(--nv-text-tertiary)]">
                   <Icon name="check" size={12} className="text-[var(--nv-creative)]" />
                   <span className="min-w-0 flex-1">
                     本章已收束，收尾就在这段正文里。这是回看——想接着写，去下一章。
@@ -2676,7 +2681,7 @@ function SagaDetailInner() {
               {/* 到收束点：提示放在这里，但不擅自花一次模型调用——
                   收尾要写正文，得你点头。 */}
               {status === "playing" && plotProgress >= 100 && activeChapter?.status !== "archived" && (
-                <div className="mb-2 flex shrink-0 items-center gap-2 rounded-lg border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/[0.07] px-3 py-1.5 text-[11px]">
+                <div className="mx-[26px] mb-2 flex shrink-0 items-center gap-2 border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/[0.07] px-3 py-1.5 text-[11px]">
                   <Icon name="bookmarked" size={12} className="shrink-0 text-[var(--nv-creative)]" />
                   <span className="min-w-0 flex-1 text-[var(--nv-text-secondary)]">
                     本章已到收束点（进度 100%）。点「结束本章」写收尾并归档，收尾能回看。

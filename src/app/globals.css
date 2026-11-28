@@ -2712,65 +2712,69 @@ html.theme-paper {
 .zm-cs-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.2; }
 .zm-cs-dots i.on { opacity: 0.9; }
 
-/* —— 版心 ——（720：屏幕上比纸书的 620 宽一档，见 1181 媒体查询里的说明） */
-/**
- * 版心 = 一张纸（2026-11-28 第三轮）。
+/* —— 版心 ——（720：屏幕上比纸书的 620 宽一档，见 1181 媒体查询里的说明）
  *
- * 用户全屏 1920 截图：「右边会空」。量下来不是布局漏了（书口右边界 == 视口宽），
- * 是正文两侧各 260 像素什么都没有——纸和纸同色，于是一片「空」。
- * 继续加宽正文会让一行超过 50 字（眼睛回扫丢行），塞装饰又假。
- * 解法是把中间那条**画成一张纸**：亮一档的纸面 + 两条 1px 纸边，
- * 留白就从「没排满」变成「书页的边距」。窄窗口同样画，不只在 >1181。
- *
- * 纸带用 background 画，不用 padding：padding 的百分比是按**父容器**宽度算的，
- * 写成 calc((100% - 860px)/2) 会把元素自己撑成 318 宽（真机踩过，正文挤成一行 12 字）。
- * background-attachment: local 让纸面随正文一起滚——纸固定、字滑动会很明显。
+ * 2026-11-28 第三轮曾把版心画成「一张更亮的纸」（纸面 #FAF4E4 + 两条 1px 纸边），
+ * 起因是全屏 1920 时两侧各 260px 什么都没有，看着像空的。
+ * 第四轮用户看了真机：「之前的效果与背景是融合一体的色泽，你目前都是不统一的」——
+ * 纸上因此有了三层色（页底 #EFE6D3 / 容器 #F6EFE1 / 纸带 #FAF4E4），
+ * 版心像贴在背景上的一块异色板，与「融为一体的纸」背道而驰。
+ * 撤回纸带：版心与页面同色，留白就是页边距，宽窄只由 max-width 决定。
  */
 .zm-col {
   width: 100%; max-width: 720px; margin: 0 auto; padding-bottom: 48px;
-  --zm-page: min(clamp(720px, 45vw, 860px), 100%);
-  background-image:
-    linear-gradient(to right,
-      rgba(126, 104, 72, 0.13) 0 1px,
-      transparent 1px calc(100% - 1px),
-      rgba(126, 104, 72, 0.13) calc(100% - 1px)),
-    linear-gradient(#FAF4E4, #FAF4E4);
-  background-size: var(--zm-page) 100%, var(--zm-page) 100%;
-  background-position: center top, center top;
-  background-repeat: no-repeat, no-repeat;
-  background-attachment: local, local;
 }
-.zm-skyline { height: 3px; background: var(--zm-ink); opacity: 0.86; }
+.zm-skyline { height: 3px; background: var(--zm-ink); opacity: 0.86; margin-top: 10px; }
 .zm-skyline-2 { height: 1px; background: var(--zm-ink); opacity: 0.5; margin-top: 3px; }
 .zm-runhead {
   display: flex; align-items: baseline; justify-content: space-between;
   font-family: var(--zm-mono); font-size: 9.5px; letter-spacing: 0.24em;
-  color: var(--zm-gray); margin: 16px 0 22px;
+  color: var(--zm-gray); margin: 14px 0 10px;
 }
 .zm-runhead b { font-weight: 400; color: var(--zm-zhu); }
 
-/* —— 章头：竖排章号 + 横排大标题 —— */
-.zm-chead { display: flex; align-items: flex-start; gap: 20px; }
-.zm-chapno {
-  writing-mode: vertical-rl; font-family: var(--zm-kai); font-size: 14px;
-  letter-spacing: 0.28em; color: var(--zm-zhu);
-  height: 96px; flex: 0 0 auto; padding: 2px 12px 0 0;
-  border-right: 1px solid rgba(155, 58, 44, 0.32);
-}
-.zm-chead-txt { flex: 1; min-width: 0; }
+/* —— 章头 ——
+ * 2026-11-28：竖排章号（.zm-chapno）删了。它死高 96px、比 h1+副行还长，
+ * 悬在标题左边挂一条不封口的朱线；而「第 N 轮」在书眉、书口各已说过一次。
+ * 现在章头是「卷 / 章名 / 视角·工具 / 朱线」四行，整体收进 .zm-bod，
+ * 与正文共用同一条左右边界（以前标题左出 26px，像两张纸叠错位）。
+ */
 .zm-h1 {
-  font-family: var(--zm-song); font-size: 38px; font-weight: 700;
-  letter-spacing: 0.02em; line-height: 1.18; color: var(--zm-ink);
+  font-family: var(--zm-song); font-size: 32px; font-weight: 700;
+  letter-spacing: 0.02em; line-height: 1.22; color: var(--zm-ink);
   overflow-wrap: anywhere;
 }
 .zm-chead-sub {
   font-size: 11px; font-weight: 300; letter-spacing: 0.14em;
   color: var(--zm-gray); margin-top: 12px;
 }
-.zm-zhu-rule { position: relative; height: 3px; background: var(--zm-zhu); margin-top: 20px; }
+.zm-zhu-rule { position: relative; height: 3px; background: var(--zm-zhu); margin-top: 14px; }
 .zm-zhu-rule::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -6px;
   height: 1px; background: var(--zm-rule);
+}
+
+/* —— 版心内的按钮：纸上不做圆角、不做玻璃阴影 ——
+ * shadcn 那套 1rem 圆角 + backdrop-blur 是给深色玻璃壳用的，落在纸面上就是一张贴纸。
+ * 这里只留「细描边 + 字」，朱色实心只给主操作（结束本章）。
+ * 选择器带 main.zm-col 是为了压过 .light .btn-ghost 与组件里的 rounded-* 工具类。 */
+main.zm-col .btn-primary,
+main.zm-col .btn-ghost {
+  border-radius: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: transparent;
+  border: 1px solid rgba(126, 104, 72, 0.34);
+  color: #4A4234;
+}
+main.zm-col .btn-ghost:hover {
+  background: rgba(126, 104, 72, 0.07); border-color: rgba(126, 104, 72, 0.62);
+  color: var(--zm-ink); transform: none; box-shadow: none;
+}
+main.zm-col .btn-primary {
+  background: var(--zm-zhu); border-color: var(--zm-zhu); color: #F7EFDC;
+}
+main.zm-col .btn-primary:hover {
+  background: #8A3226; border-color: #8A3226; transform: none; box-shadow: none;
 }
 
 /* —— 界栏：两条渐变竖线，不封口（封口就成卡片框了）—— */
