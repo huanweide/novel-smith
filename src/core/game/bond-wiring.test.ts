@@ -33,11 +33,17 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
     expect(social).toContain('action: "request-bond"');
   });
 
-  it("前端把过程一段段摆出来，而不是只给一个结果", () => {
-    expect(social).toContain("zc-proc-steps");
-    expect(social).toContain('s.stage === "ask" ? "开口"');
-    expect(social).toContain('s.stage === "read" ? "他心里"');
-    expect(person).toContain("zp-proc-steps");
+  /**
+   * 2026-11-28 用户原话：「交互不需要这样 而是一段整体推演，这样太尬了，判定是后台不是前台的」。
+   * 旧断言要求前端把「开口 / 他心里 / 他回你」四帧逐条摆出来——那正是被否掉的样子。
+   * 现在两面都只渲染一段（.zc-proc-text / .zp-proc-text），不再有阶段标签。
+   */
+  it("前端把推演写成一段，而不是拆成带标签的四帧", () => {
+    expect(social).toContain("zc-proc-text");
+    expect(social).not.toContain('s.stage === "read" ? "他心里"');
+    expect(social).not.toContain("zc-proc-steps");
+    expect(person).toContain("zp-proc-text");
+    expect(person).not.toContain("zp-proc-steps");
     expect(person).toContain('action: "request-bond"');
   });
 
