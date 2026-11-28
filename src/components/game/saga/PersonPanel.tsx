@@ -28,6 +28,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { shouldSendOnKey } from "@/core/game/action-input";
+import { SagaAvatar } from "./SagaAvatar";
 import {
   MASK_TEXT,
   actionGroupsFor,
@@ -72,8 +73,8 @@ interface SheetItem {
   hidden?: boolean;
 }
 
-/** 档案页签：概览=状态速览；底细；背包；关系；本事；记忆=他经历过什么（可查看）；交互=对这个人做事 */
-type Tab = "overview" | "detail" | "carry" | "relations" | "skills" | "memory" | "talk";
+/** 档案页签：概览=状态速览；底细；背包；关系；往来=他跟谁做过什么；本事；记忆=他经历过什么（可查看）；交互=对这个人做事 */
+type Tab = "overview" | "detail" | "carry" | "relations" | "trace" | "skills" | "memory" | "talk";
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "overview", label: "概览" },
@@ -82,6 +83,13 @@ const TABS: Array<{ key: Tab; label: string }> = [
      它就是背包，每个人的背包。叫法统一，玩家才不用在两套说法之间换算。 */
   { key: "carry", label: "背包" },
   { key: "relations", label: "关系" },
+  /**
+   * 交往（2026-11-28）：用户要的是「他的头像和一个不认识的头像，密谋 / 前往 / 修炼 / 获得物品」。
+   * 和「记忆」分开：记忆是**他心里的事**（可以含他听说的、他打算的），
+   * 交往是**外面看得见的交道**（谁跟谁、第几轮）。两个问题不该挤在一页。
+   * 也不叫「往来」——左栏那组动作叫往来，同名会让玩家以为是同一件事。
+   */
+  { key: "trace", label: "交往" },
   { key: "skills", label: "本事" },
   { key: "memory", label: "记忆" },
   { key: "talk", label: "交互" },
@@ -144,6 +152,30 @@ interface TalkThread {
   resolution?: "agreed" | "refused" | "clarified";
   silenceReason?: string;
   summary: string;
+}
+
+/**
+ * 他的一页往来（接口 `/api/game/world/trace` 的形状）。
+ *
+ * 字段名与 core/npc-trace 一致，不再起第二套叫法——
+ * 界面上出现「甲与乙密谋」但代码里叫别的，下次改就必漏一处。
+ */
+interface TraceRow {
+  id: string;
+  round: number;
+  kind: "plot" | "talk" | "move" | "item" | "deed";
+  self: string;
+  other?: string;
+  line: string;
+  notable?: boolean;
+  title?: string;
+  body?: string;
+}
+
+interface TraceData {
+  pending: { doing: string; promise: string };
+  entries: TraceRow[];
+  chats: Array<{ id: string; kind: "dm" | "group"; round: number; count: number; lastText: string }>;
 }
 
 interface Props {
@@ -210,6 +242,13 @@ export function PersonPanel({
     events: Array<{ id: string; round: number; line: string; kind: string; weight: string }>;
   }>(null);
   const [memoryBusy, setMemoryBusy] = useState(false);
+  /** 「往来」页签：他跟谁、做过什么（只读：和记忆同一条纪律，看档案不花钱） */
+  const [trace, setTrace] = useState<TraceData | null>(null);
+  const [traceBusy, setTraceBusy] = useState(false);
+  /** 展开读的那一章（同一时间只开一章，免得整页变成小说） */
+  const [openChapter, setOpenChapter] = useState<string | null>(null);
+  /** 细碎往来默认收起：主位留给"他走过来的那几段" */
+  const [openRest, setOpenRest] = useState(false);
   const [editExt, setEditExt] = useState(false);
   const [custom, setCustom] = useState("");
   const [filling, setFilling] = useState(false);
@@ -393,6 +432,28 @@ export function PersonPanel({
       .then((d) => { if (alive && d?.ok) setMemory(d); })
       .catch(() => { if (alive) setMemory(null); })
       .finally(() => { if (alive) setMemoryBusy(false); });
+    return () => { alive = false; };
+  }, [open, tab, name, sessionId]);
+
+  /**
+   * 「往来」页签：同样是切到才拉。
+   *
+   * 换人时必须重新拉——上一秒看的是陆沉舟的往来，下一秒点开老周，
+   * 不清就先把陆沉舟那页当成老周的显示出来（这类错位在真机上最难被玩家理解：
+   * "他怎么会跟这些人有来往"）。
+   */
+  useEffect(() => {
+    if (!open || tab !== "trace" || !name) return;
+    if (!sessionId) { setTrace(null); return; }
+    let alive = true;
+    setTrace(null);
+    setOpenChapter(null);
+    setTraceBusy(true);
+    fetch(`/api/game/world/trace?sessionId=${encodeURIComponent(sessionId)}&with=${encodeURIComponent(name)}`)
+      .then((r) => r.json())
+      .then((d) => { if (alive && d?.ok) setTrace({ pending: d.pending || { doing: "", promise: "" }, entries: d.entries || [], chats: d.chats || [] }); })
+      .catch(() => { if (alive) setTrace(null); })
+      .finally(() => { if (alive) setTraceBusy(false); });
     return () => { alive = false; };
   }, [open, tab, name, sessionId]);
 
@@ -1255,6 +1316,129 @@ export function PersonPanel({
                   )}
                 </div>
               )}
+
+              {/* ── 交往：他跟谁、做过什么（2026-11-28） ──
+                  用户要"工整的一行一件"，也要"完整过程不是一堆流水账"。
+                  两者不矛盾，只是**分两层**：
+                    上：他走过来的那几段（有全文，能读，是他这一阵的样子）
+                    下：细碎往来（递话、得物、打听——折叠起来，扫一眼就够）
+                  所以这一页不是日志，是**传记目录 + 附录**。 */}
+              {tab === "trace" && (() => {
+                const rows = trace?.entries || [];
+                const chapters = rows.filter((e) => e.body);
+                const rest = rows.filter((e) => !e.body);
+                const brief = (text?: string) => {
+                  const t = (text || "").replace(/\s+/g, " ").trim();
+                  // 取前三句：一句太像标题，三句才是"这一段讲什么"
+                  const sents = t.split(/(?<=[。！？])/).filter(Boolean).slice(0, 3).join("");
+                  const cut = sents || t;
+                  return cut.length > 82 ? `${cut.slice(0, 82)}…` : cut;
+                };
+                return (
+                  <div className="zp-sect">
+                    <p className="zp-sect-h">交往<span>　他跟谁、做过什么；他不知道的，这里也没有</span></p>
+
+                    {(trace?.pending.doing || trace?.pending.promise) && (
+                      <div className="zp-trail-now">
+                        {trace?.pending.doing && <p><em>手上</em>{trace.pending.doing}</p>}
+                        {trace?.pending.promise && <p><em>应下</em>{trace.pending.promise}</p>}
+                      </div>
+                    )}
+
+                    {traceBusy && <p className="zp-empty">翻他的往来……</p>}
+
+                    {!traceBusy && trace && !rows.length && (
+                      <p className="zp-empty">他这一阵没跟谁打过交道。</p>
+                    )}
+
+                    {/* ① 他走过来的几段：有正文，可以读 */}
+                    {!!chapters.length && (
+                      <div className="zp-trail">
+                        {chapters.map((e) => (
+                          <div key={e.id} className={`zp-trail-row ${e.kind}${e.notable ? " key" : ""} wide`}>
+                            <span className="zp-trail-pair">
+                              <span className="zp-trail-me">
+                                <SagaAvatar name={e.self} sagaId={sagaId} size={28} />
+                              </span>
+                              {e.other && (
+                                <>
+                                  <i className="zp-trail-link" aria-hidden />
+                                  <SagaAvatar name={e.other} sagaId={sagaId} size={28} />
+                                </>
+                              )}
+                            </span>
+                            <span className="zp-trail-body">
+                              <span className="zp-trail-title">{e.title || "这一章"}</span>
+                              <span className="zp-trail-line">{brief(e.body)}</span>
+                              <button
+                                type="button"
+                                className="zp-trail-more"
+                                onClick={() => setOpenChapter(openChapter === e.id ? null : e.id)}
+                              >
+                                {openChapter === e.id ? "收起" : "读这一段"}
+                              </button>
+                              {openChapter === e.id && e.body && <span className="zp-trail-text">{e.body}</span>}
+                            </span>
+                            <span className="zp-trail-round">{e.round > 0 ? `第 ${e.round} 轮` : ""}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* ② 细碎往来：折叠。它们不是没用，是不该占着主位 */}
+                    {!!rest.length && (
+                      <>
+                        <button
+                          type="button"
+                          className="zp-trail-fold"
+                          onClick={() => setOpenRest(!openRest)}
+                        >
+                          {openRest ? "收起细碎往来" : `细碎往来 · ${rest.length} 条`}
+                        </button>
+                        {openRest && (
+                          <div className="zp-trail">
+                            {rest.map((e) => (
+                              <div key={e.id} className={`zp-trail-row ${e.kind}${e.notable ? " key" : ""}`}>
+                                <span className="zp-trail-pair">
+                                  <span className="zp-trail-me">
+                                    <SagaAvatar name={e.self} sagaId={sagaId} size={28} />
+                                  </span>
+                                  {e.other && (
+                                    <>
+                                      <i className="zp-trail-link" aria-hidden />
+                                      <SagaAvatar name={e.other} sagaId={sagaId} size={28} />
+                                    </>
+                                  )}
+                                </span>
+                                <span className="zp-trail-body">
+                                  <span className="zp-trail-line">{e.line}</span>
+                                </span>
+                                <span className="zp-trail-round">{e.round > 0 ? `第 ${e.round} 轮` : ""}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    <p className="zp-sect-h" style={{ marginTop: 12 }}>
+                      你和他说过的话<span>　完整记录在往来里，可一直往上翻</span>
+                    </p>
+                    {trace?.chats.length ? (
+                      <div className="zp-trail-chats">
+                        {trace.chats.map((c) => (
+                          <button key={c.id} type="button" className="zp-trail-chat" onClick={() => onOpenChat?.(name)}>
+                            <span className="zp-trail-chat-t">{c.lastText}</span>
+                            <em>第 {c.round} 轮 · {c.count} 句{c.kind === "group" ? " · 群" : ""}</em>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="zp-empty">还没跟他说过话。</p>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* ── 记忆：他经历过什么（客观第三人称，可查看） ──
                   2026-11-23：经历流是"他本人"的证据。这一页只读，不调模型——

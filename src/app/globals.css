@@ -2559,13 +2559,9 @@ html.theme-paper {
 .zm-side { display: none; }
 
 @media (min-width: 1181px) {
-  main.zm-col { max-width: none; margin: 0; }
-  /* 版心宽度随屏宽长（2026-11-28 第二轮）：
-     上一版写死 720，结果「放大窗口 → 两边越来越空」——1440 时两侧各 148，
-     1920 时各 349，看着就像缩放把内容缩掉了（用户原话：「缩放好像有问题」）。
-     现在 1440 及以下仍是 720（那一档视觉已经舒服，不动），往上线性长到 860
-     （17px × 50 字 ≈ 850，还在中文可读区间）；再宽就不加——行太长眼睛回扫会丢行。 */
-  main.zm-col > * { width: 100%; max-width: clamp(720px, 45vw, 860px); margin-left: auto; margin-right: auto; }
+  /* 版心宽度不再在这里定义（2026-11-28 第四轮）：原来只有 ≥1181 这一档，
+     901~1180 就漏了——书口被隐藏、版心还卡 720，1100 的窗口右边挂 157px 死白。
+     现在统一在 `.zm-col` / `main.zm-col > *` 的基础规则里，一处管所有宽度。 */
 
   .zm-side {
     display: flex; flex-direction: column;
@@ -2721,8 +2717,32 @@ html.theme-paper {
  * 版心像贴在背景上的一块异色板，与「融为一体的纸」背道而驰。
  * 撤回纸带：版心与页面同色，留白就是页边距，宽窄只由 max-width 决定。
  */
+/**
+ * 版心容器（2026-11-28 第四轮）。
+ *
+ * 这里原来是 `max-width: 720px; margin: 0 auto`。
+ * ≥1181 时被媒体查询覆盖成 none，看着没问题；
+ * **但 901~1180 这一档没人管**——书口被隐藏、版心还卡 720，
+ * 于是 1100 的窗口里右边挂着 157px 死白（用户连问三次「右侧为什么是空的」）。
+ *
+ * 现在容器只负责铺满，版心宽度只有一处定义（下面 `main.zm-col > *`）。
+ * 一条规则管所有宽度，就没有"某个区间没人管"这回事。
+ */
 .zm-col {
-  width: 100%; max-width: 720px; margin: 0 auto; padding-bottom: 48px;
+  width: 100%; max-width: none; margin: 0; padding-bottom: 48px;
+}
+
+/**
+ * 版心 = 屏幕里的那一列字。**所有宽度共用同一条**。
+ *
+ * 判据：17px × 50 字 ≈ 850，中文一行超过 50 字眼睛回扫会丢行。
+ * 所以上限 860 不动；下限与中间那档按屏宽给（72vw），
+ * 让 1100 的窗口里正文也有 790，而不是缩在 720 里、两侧各空 157。
+ */
+main.zm-col > * {
+  width: 100%;
+  max-width: clamp(680px, 72vw, 860px);
+  margin-left: auto; margin-right: auto;
 }
 .zm-skyline { height: 3px; background: var(--zm-ink); opacity: 0.86; margin-top: 10px; }
 .zm-skyline-2 { height: 1px; background: var(--zm-ink); opacity: 0.5; margin-top: 3px; }
@@ -2891,9 +2911,17 @@ main.zm-col .btn-primary:hover {
 
 /* —— 窄屏降级：书脊收窄为 44px，书口隐藏 —— */
 @media (max-width: 1180px) {
-  .zm-edge { display: none; }
+  /**
+   * 书口从「≤1180 整条藏掉」改成「≤900 才藏」（2026-11-28 第四轮）。
+   *
+   * 为什么：书口是这一页的**右收口**。901~1180 把它藏了，右边就只剩一条白——
+   * 版心再宽也像被截断的纸（用户截图：右栏之后一大片什么都没有）。
+   * 它只有 56px，但有没有它，右边是"页边"还是"没画完"。
+   */
+  .zm-edge { width: 48px; flex: 0 0 48px; }
 }
 @media (max-width: 900px) {
+  .zm-edge { display: none; }
   .zm-spine { width: 44px; flex-basis: 44px; }
   .zm-spine-name { font-size: 14px; }
   .zm-h1 { font-size: 28px; }
@@ -4018,6 +4046,104 @@ main.zm-col > * { flex-shrink: 0; }
 .zp-relnote { font-family: var(--zm-kai); font-size: 11.5px; color: #1F3833; margin-top: 4px; }
 .zp-relnote-row { display: flex; gap: 6px; margin: 6px 0 4px; }
 .zp-relnote-row .zp-input { flex: 1 1 auto; }
+
+/* ── 交往：他跟谁、做过什么（2026-11-28） ────────────────────────────────
+   用户真机原话：「查看工整的信息，例如他的头像和一个不认识的头像，
+   混世魔王的聊天密谋，前往灭城，修炼功法，获得物品」。
+   所以是三栏 grid：两颗头 / 一句话 / 第几轮。头像定宽、正文吃掉剩余、轮次右对齐。
+
+   类别**不加标签**（"密谋""前往"这些字让玩家自己从行文里读），
+   只给两颗头之间那条 9px 的短线换色：朱=密谋，灰=没搭上，赭=得物，
+   黛蓝=走动，墨绿=做过的事。换整行底色就变成彩色表格，纸本上很脏。 */
+.zp-trail-now {
+  margin: 4px 0 10px; padding: 7px 9px;
+  border-left: 2px solid var(--zm-rule);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.zp-trail-now p {
+  font-size: 11.5px; line-height: 1.7; color: var(--zm-ink-2);
+  display: flex; gap: 7px; align-items: baseline;
+}
+.zp-trail-now em {
+  flex: 0 0 auto; font-style: normal; font-size: 9px; letter-spacing: 0.1em;
+  color: var(--zm-gray);
+}
+.zp-trail { display: flex; flex-direction: column; }
+.zp-trail-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 11px; align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-rule) 60%, transparent);
+}
+.zp-trail-row:last-child { border-bottom: 0; }
+.zp-trail-pair { display: flex; align-items: center; gap: 5px; padding-top: 1px; }
+.zp-trail-pair .zc-ava { border-radius: 0; }
+/* 「他」的头像描一道朱线：两颗粒子里得看得出哪颗是这一页的人 */
+.zp-trail-me .zc-ava, .zp-trail-me .zc-ava img { border-color: color-mix(in srgb, var(--zm-zhu) 52%, transparent); }
+.zp-trail-link { width: 12px; height: 1px; background: var(--zm-rule); }
+.zp-trail-row.plot .zp-trail-link { background: var(--zm-zhu); }
+.zp-trail-row.item .zp-trail-link { background: #9A6B2F; }
+.zp-trail-row.move .zp-trail-link { background: #2E4A63; }
+.zp-trail-row.deed .zp-trail-link { background: var(--zm-green); }
+.zp-trail-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.zp-trail-line {
+  font-family: var(--zm-song); font-size: 12.5px; line-height: 1.7; color: var(--zm-ink);
+}
+.zp-trail-round {
+  flex: 0 0 auto; font-size: 9.5px; letter-spacing: 0.06em;
+  color: var(--zm-gray); padding-top: 3px; white-space: nowrap;
+}
+/* 要紧的事不改整行：只把轮次染朱。朱色在这个项目里是"值得看一眼" */
+.zp-trail-row.key .zp-trail-round { color: var(--zm-zhu); }
+.zp-trail-more {
+  align-self: flex-start; margin-top: 1px;
+  font-size: 10px; letter-spacing: 0.04em; color: var(--zm-zhu);
+  border-bottom: 1px dotted color-mix(in srgb, var(--zm-zhu) 45%, transparent);
+}
+.zp-trail-text {
+  margin-top: 4px; padding: 8px 10px;
+  background: color-mix(in srgb, var(--zm-ink) 3%, transparent);
+  border-left: 2px solid var(--zm-rule);
+  font-family: var(--zm-song); font-size: 12px; line-height: 1.9; color: var(--zm-ink-2);
+  white-space: pre-wrap; max-height: 260px; overflow-y: auto;
+}
+.zp-trail-chats { display: flex; flex-direction: column; }
+.zp-trail-chat {
+  display: flex; flex-direction: column; gap: 2px; text-align: left;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-rule) 50%, transparent);
+}
+.zp-trail-chat:last-child { border-bottom: 0; }
+.zp-trail-chat:hover .zp-trail-chat-t { color: var(--zm-zhu); }
+.zp-trail-chat-t { font-size: 11.5px; line-height: 1.7; color: var(--zm-ink-2); }
+.zp-trail-chat em {
+  font-size: 9px; font-style: normal; color: var(--zm-gray); letter-spacing: 0.06em;
+}
+
+/**
+ * 「他走过来的那几段」——比细碎往来重一档。
+ *
+ * 用户原话：「一定有完整过程，而不是一堆流水账」。
+ * 所以有正文的那几条用标题 + 一句提要 + 「读这一段」，
+ * 没有正文的（递话、得物、打听）折叠进「细碎往来」。
+ * 这不是两套 UI，是同一条时间线的两个重量级。
+ */
+.zp-trail-row.wide { padding: 12px 0; }
+.zp-trail-title {
+  display: flex; align-items: baseline; gap: 8px;
+  font-family: var(--zm-song); font-size: 13.5px; font-weight: 600;
+  letter-spacing: 0.02em; color: var(--zm-ink);
+}
+.zp-trail-title em {
+  font-style: normal; font-weight: 400; font-size: 9px; letter-spacing: 0.06em;
+  color: var(--zm-gray);
+}
+.zp-trail-fold {
+  align-self: flex-start; margin: 8px 0 2px;
+  font-size: 10.5px; letter-spacing: 0.06em; color: var(--zm-gray);
+  border-bottom: 1px dotted color-mix(in srgb, var(--zm-gray) 45%, transparent);
+}
+.zp-trail-fold:hover { color: var(--zm-zhu); border-bottom-color: color-mix(in srgb, var(--zm-zhu) 45%, transparent); }
 
 /* ── 递话：与某个人的往来 ────────────────────────────────────────────────
    一次谈完（一回合里 2-5 句 + 收尾定论），不是一回合挤一句。

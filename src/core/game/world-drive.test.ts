@@ -4,6 +4,7 @@ import {
   type SocialDrive,
 } from "./world-drive";
 import { runSocialRound } from "./world-social-round";
+import { runSocialCall } from "./world-social";
 import { requestLink, respondLink, type ContactLink } from "./world-contacts";
 
 /**
@@ -284,5 +285,50 @@ describe("一轮结算：NPC 真的动起来，而且和玩家用同一批函数
     const r = runSocialRound({ ...base, frozen: true, links: accepted(A, ME) });
     expect(r.drives).toHaveLength(0);
     expect(r.towardPlayer).toHaveLength(0);
+  });
+});
+
+/**
+ * NPC 自由交往（2026-11-28）
+ *
+ * 用户原话：「改成 npc 可以自由交往」。
+ * 真机现场：socialLog 里 NPC 之间的 talk 一条条 blocked（「空话递不出去」）——
+ * 他们是师门、是盟友，隔着两座城就一辈子说不上话，因为玩家没给他们发过传音符。
+ * 世界里就只剩玩家在社交。
+ */
+describe("NPC 自由交往：有名分的人隔着城也递得上话", () => {
+  const base2 = {
+    round: 6,
+    seed: 11,
+    playerName: ME,
+    here: "清河渡",
+    people: [A, B],
+    // A 在渡口、B 在城里：异地
+    placeOf: (n: string) => (n === A ? "清河渡" : n === B ? "临江城" : ""),
+  };
+
+  it("同门隔着两座城：这一轮真的递上了话（不再 blocked）", () => {
+    const r = runSocialRound({ ...base2, bonds: [{ a: A, b: B, bond: "peer" }], links: [] });
+    const mine = r.log.filter((l) => l.actor === A && l.target === B);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.some((l) => l.outcome === "ok")).toBe(true);
+  });
+
+  it("没有任何名分：照旧递不出去——不是所有 NPC 都能凭空联系", () => {
+    const r = runSocialRound({ ...base2, bonds: [], links: [] });
+    const mine = r.log.filter((l) => l.actor === A && l.target === B);
+    // 派生不出动机就一条都没有；派生出来了也必须是 blocked（没有 npcBond 这把钥匙）
+    expect(mine.every((l) => l.outcome === "blocked")).toBe(true);
+  });
+
+  it("同一对 NPC、同样的距离：给不给这把钥匙，结果正好相反", () => {
+    const common = {
+      verb: "talk" as const, actor: A, target: B, round: 6, seed: 11,
+      // 没有这一句，「空话递不出去」——那和通道无关，是另一道门
+      subject: "渡口那批货的事",
+      state: { links: [], coLocated: false, known: true },
+    };
+    expect(runSocialCall(common).ok).toBe(false);
+    expect(runSocialCall({ ...common, state: { ...common.state, npcBond: true } }).ok).toBe(true);
   });
 });

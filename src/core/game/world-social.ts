@@ -370,6 +370,19 @@ export interface SocialContext {
   genre?: string;
   /** 此刻所在地（行动账要记「在哪儿动的手」） */
   place?: string;
+  /**
+   * NPC 自己的门路（2026-11-28）。
+   *
+   * 用户原话：「改成 npc 可以自由交往」。
+   *
+   * 以前 NPC 之间的远程来往也要过 `canChat`（传音符）：一个师的师徒隔着两座城，
+   * 因为玩家没给他们发过符，一辈子递不上一句话——世界里就只剩玩家在社交。
+   * 传音符是**玩家**需要的道具；NPC 有他自己二十年攒下的关系网。
+   *
+   * 所以这一位只由引擎在「两边都不是玩家」且「人物卡上确有名分」时置 true。
+   * 界面上永远不传——玩家的门一件事都没松。
+   */
+  npcBond?: boolean;
 }
 
 export interface VerbAvailability {
@@ -407,7 +420,7 @@ export function gateSocial(id: SocialVerbId, ctx: SocialContext): VerbAvailabili
 
   // 远程（含 either 里人不在跟前的情况）都要已通传音
   const remote = !here;
-  if (remote && verb.needsFriend) {
+  if (remote && verb.needsFriend && !ctx.npcBond) {
     const gate = canChat(ctx.links, me, target);
     if (!gate.allowed) {
       // canChat 的理由已经够具体（等应/被拒/已销毁），直接用
@@ -490,6 +503,8 @@ export interface SocialCallState {
   friends?: string[];
   genre?: string;
   place?: string;
+  /** NPC 自有门路（见 `SocialContext.npcBond`）：只由引擎在两边都不是玩家时给 */
+  npcBond?: boolean;
 }
 
 export interface SocialCallInput {
@@ -622,6 +637,7 @@ export function runSocialCall(input: SocialCallInput): SocialCallResult {
     byPlayer: st.byPlayer,
     friends: st.friends,
     genre: st.genre,
+    ...(st.npcBond ? { npcBond: true } : {}),
   });
   if (!gate.allowed) {
     return {

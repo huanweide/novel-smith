@@ -116,6 +116,31 @@ describe("聊天列表（微信式）", () => {
     expect(list[0].title).toBe("陈伯");
   });
 
+  /**
+   * 2026-11-28 用户原话：「目前都在阀内，阀只有我们个人聊天记录」。
+   *
+   * 这条是那张页面的**唯一契约**：玩家自己的聊天中心只放玩家参与过的。
+   * NPC 之间的密谋由 `world-social-round` 写进同一份 threads——它们必须被挡在外面，
+   * 否则"他知道什么"和"玩家知道什么"就混成一锅，信息差直接失效。
+   *
+   * 上面那条测试只传了一个线程，等于没测到过滤；这条把两个都塞进去。
+   */
+  it("NPC 之间的会话不进我的列表（玩家不在场 = 不该看见）", () => {
+    const mine = mkThread("陈伯", [["陈伯", "嗯", 2], ["林舟", "嗯", 2]]);
+    const theirs: RemoteThread = {
+      ...openThread({ kind: "dm", with: "苏绾", from: "苏绾", topic: "那批货", round: 3, seed: 9 }),
+      members: ["苏绾", "陈伯"],
+      messages: [
+        { id: "x1", from: "苏绾", round: 3, text: "货在码头，别让林舟知道", by: "npc" },
+        { id: "x2", from: "陈伯", round: 3, text: "知道了", by: "npc" },
+      ],
+      lastRound: 3,
+    };
+    const list = buildChatList({ threads: [mine, theirs], me: "林舟" });
+    expect(list.map((s) => s.title)).toEqual(["陈伯"]);
+    expect(list.every((s) => !s.lastText.includes("别让林舟知道"))).toBe(true);
+  });
+
   it("最后一条与轮次正确，最近的在最前", () => {
     const threads = [
       mkThread("苏绾", [["苏绾", "第一句", 2], ["林舟", "第二句", 3]]),

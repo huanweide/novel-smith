@@ -111,7 +111,19 @@ describe("缩放：版心与案头随屏宽长", () => {
   const css = read("src/app/globals.css");
 
   it("版心不再写死 720（写死会让大屏两侧越来越空）", () => {
-    expect(css).toContain("main.zm-col > * { width: 100%; max-width: clamp(720px, 45vw, 860px); margin-left: auto; margin-right: auto; }");
+    // 2026-11-28 第五轮：这一条从「只在 ≥1181 生效」挪进基础层，
+    // 并且下限那一档从 45vw 抬到 72vw——因为 901~1180 那一档书口被藏了，
+    // 版心还卡 720，1100 的窗口右边就挂 157px 死白（用户：「右侧很空 修复」）。
+    expect(css).toContain("max-width: clamp(680px, 72vw, 860px);");
+  });
+
+  it("版心宽度只有一处定义：zm-col 本身不再卡死宽", () => {
+    // 这条守的是"某个区间没人管"：容器铺满、宽度只由 main.zm-col > * 决定，
+    // 就不会出现「≥1181 有人改、901~1180 漏了」那种白条。
+    const colBlock = css.slice(css.indexOf("\n.zm-col {"), css.indexOf("\n.zm-col {") + 120);
+    expect(colBlock).toContain("max-width: none");
+    expect(colBlock).not.toContain("720px");
+    expect(css).toContain("main.zm-col > * {");
   });
 
   it("案头上限跟着长到 420，否则新版心又会多出两条白", () => {

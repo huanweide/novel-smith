@@ -133,7 +133,14 @@ function levelOf(relations: Array<{ a: string; b: string; level: number }> | und
   return hit ? hit.level : 0;
 }
 
-function bondOf(bonds: Array<{ a: string; b: string; bond: BondKind }> | undefined, a: string, b: string): BondKind | null {
+/**
+ * 两人之间有没有"名分"（师门/亲族/盟友/情缘…）。
+ *
+ * 导出给 `runSocialRound` 用（2026-11-28）：NPC 之间隔着一座城还能递上话，
+ * 凭的不是传音符，是这层早就有的关系。**泛泛之交不算**——`acquaintance` 返回 null，
+ * 所以"认识的人"不能当通道用，只有真有名分的才行。
+ */
+export function bondOf(bonds: Array<{ a: string; b: string; bond: BondKind }> | undefined, a: string, b: string): BondKind | null {
   const hit = (bonds || []).find((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
   return hit && hit.bond !== "acquaintance" ? hit.bond : null;
 }
