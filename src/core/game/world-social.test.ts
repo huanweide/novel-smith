@@ -354,3 +354,45 @@ describe("私聊两个方向共用一条线", () => {
     expect(second.thread!.messages.length).toBe(2);     // 两句都在里面
   });
 });
+
+/**
+ * NPC 自己的门路（2026-11-28）
+ *
+ * 用户原话：「改成 npc 可以自由交往」。
+ * 真机现场（三垣江湖第 16 轮）：socialLog 里 NPC 之间的 talk 一条条 blocked
+ * ——「空话递不出去」。他们是师门、是盟友，隔着两座城就一辈子说不上话，
+ * 因为玩家没给他们发过传音符。世界里就只剩玩家在社交。
+ *
+ * 判据：传音符是**玩家**的道具；NPC 有他自己攒了二十年的关系网。
+ * 但这把钥匙只给「两边都不是玩家 + 人物卡上确有名分」，
+ * 玩家在里面的每一句话照旧要过 canChat。
+ */
+describe("NPC 自有门路：有名分的人不必等玩家发传音符", () => {
+  it("名分在，隔着城也能递话（引擎给 npcBond）", () => {
+    const g = gateSocial("talk", {
+      me: "裴无咎", target: "锈剑翁", round: 16, links: [], coLocated: false, known: true, npcBond: true,
+    });
+    expect(g.allowed).toBe(true);
+  });
+
+  it("同样的距离，玩家没有这把钥匙：没通传音就是递不出去", () => {
+    const g = gateSocial("talk", {
+      me: "沈观澜", target: "陆沉舟", round: 16, links: [], coLocated: false, known: true,
+    });
+    expect(g.allowed).toBe(false);
+    expect(g.reason).toContain("互加");
+  });
+
+  it("当面说话本来就不看通道：npcBond 不是「万能通行证」", () => {
+    const near = gateSocial("talk", { me: "甲", target: "乙", round: 3, coLocated: true, known: true });
+    expect(near.allowed).toBe(true);
+  });
+
+  it("npcBond 只松「远程要通道」这一条，别的门照旧（不知情仍然说不出话）", () => {
+    const g = gateSocial("talk", {
+      me: "甲", target: "乙", round: 3, coLocated: false, known: false, npcBond: true,
+    });
+    expect(g.allowed).toBe(false);
+    expect(g.reason).toContain("不知道");
+  });
+});

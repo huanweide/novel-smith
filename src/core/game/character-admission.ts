@@ -51,6 +51,8 @@ const GENERIC_NAMES = new Set([
   "某人", "某人甲", "未知", "无名", "无名氏", "???", "？？？",
 ]);
 
+import { isPersonLike } from "./semantic-names";
+
 /** 名字合法性：空、太长、纯标点都不算名字 */
 function hasValidName(name: string): boolean {
   const n = (name || "").trim();
@@ -108,10 +110,21 @@ export function shouldAdmitCard(
   if (o.alreadySaved) return true;
   if (!hasValidName(name)) return false;
   const n = name.trim();
+  /**
+   * 「老/小/阿 + 一个字」：第二字得像个人名（姓氏或小名用字）才认。
+   *
+   * 2026-11-28 真机：这张表以外的路（`ensureSagaCards` 的自动补卡）把
+   * 「小字」「小的」「那小厮」又建回来了三次——清一次长一次。
+   * 所以判据收进准入，一条规则管所有入口（补扫 / 模型 NE| / 引擎兜底）。
+   * 与 `semantic-names` 共用同一张字表（`isPersonLike`），不各写一份。
+   *
+   * 和 GENERIC_NAMES 同级、同样允许 `hasBrief` 放行：作者真给「老者」写过简介，
+   * 那就不是随手一个泛称，是人。
+   */
+  if (/^[老小阿].$/.test(n) && !isPersonLike(n[1])) return !!o.hasBrief;
   if (GENERIC_NAMES.has(n)) return !!o.hasBrief; // 泛称但有作者简介 → 作者钦定的重要角色，放行
   return true;
 }
-
 /** 一次准入判定的人话解释（名录里「为什么没有他」的悬浮提示） */
 export function admissionReason(
   name: string,
@@ -120,7 +133,13 @@ export function admissionReason(
   const o = opts || {};
   if (o.isPlayer) return "这是你自己";
   if (o.alreadySaved) return "已有档案";
-  if (!hasValidName(name)) return "连个正经名字都没有";
+  if (!hasValidName(name)) {
+    return "连个正经名字都没有";
+  }
+  const nm = (name || "").trim();
+  if (/^[老小阿].$/.test(nm) && !isPersonLike(nm[1])) {
+    return o.hasBrief ? "作者写过简介的角色" : "「老/小/阿 + 一个字」不是称呼（小字 / 小数这一类）";
+  }
   if (GENERIC_NAMES.has(name.trim())) {
     return o.hasBrief ? "作者钦定的角色" : "无名之辈（店小二这一类），不立卡";
   }

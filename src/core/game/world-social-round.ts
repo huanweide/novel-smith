@@ -21,7 +21,7 @@ import {
   applySocialCall, isPlayerAlias, runSocialCall, type SocialLogEntry, type SocialVerbId, type SocialStatePatch,
 } from "./world-social";
 import {
-  decideLink, deriveDrives, planDrives, severDecisions,
+  bondOf, decideLink, deriveDrives, planDrives, severDecisions,
   normalizeDrives, type SocialDrive,
 } from "./world-drive";
 import { canChat, respondLink } from "./world-contacts";
@@ -205,6 +205,13 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
   for (const drive of plan.act) {
     if (drive.actor === player) continue; // 玩家自己按界面，不替他动
     const coLocated = placeOf(drive.actor) === placeOf(drive.target) && !!placeOf(drive.actor);
+    /**
+     * NPC 自己的门路（2026-11-28 用户：「改成 npc 可以自由交往」）：
+     * 两边都不是玩家、人物卡上又确有名分（师门/亲族/盟友…），
+     * 就不必等玩家发传音符——他们本来就有联系的办法。
+     * 玩家在里面的每一条路都照旧过 `canChat`，一点没松。
+     */
+    const npcBond = drive.target !== player && !!bondOf(input.bonds, drive.actor, drive.target);
     const res = runSocialCall({
       verb: drive.verb,
       actor: drive.actor,
@@ -212,6 +219,20 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
       round: round + 1,
       seed,
       reason: drive.reason,
+      /**
+       * 「他到底想说什么」——不传这一句，`talk` 会被判成「空话递不出去」。
+       *
+       * 真机现场（三垣江湖第 16 轮）：socialLog 里 NPC 之间的 talk 全是
+       * 「空话递不出去」。查下来不是通道挡的，是**压根没给话**——
+       * `runSocialRound` 只传了 `reason`（为什么想找他），没传 `subject`（想说什么），
+       * 而 `runSocialCall` 的 talk 分支要求 subject 非空。
+       *
+       * 这一句是**本意**，不是台词：台词由 `world-npc-speech` 的 `speechPrompt`
+       * 按各人说话方式重写成人话（那条链早就在，只是一直没话可改）。
+       */
+      ...(drive.verb === "talk" || drive.verb === "ally" || drive.verb === "warn"
+        ? { subject: drive.reason }
+        : {}),
       state: {
         links,
         threads,
@@ -221,6 +242,7 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
         hasItem: input.hasItem !== false,
         byPlayer: false,
         place: placeOf(drive.actor) || input.here,
+        ...(npcBond ? { npcBond: true } : {}),
       },
     });
     patch = applySocialCall(patch, res);

@@ -53,7 +53,7 @@ import { buildNarrationVoiceBlock } from "./role-voice";
 import { extractDestination } from "./jev";
 import { applyRelations, describeChange, type RelationChange, type RelationMap } from "./relation-ledger";
 import { gateLoot, lootNotice, classifyItemCategory, dropDisposalDuplicates } from "./item-gate";
-import { markDead } from "./character-admission";
+import { markDead, shouldAdmitCard } from "./character-admission";
 import { advancePursuit, normalizePursuit, normalizeWorldSettings, pursuitItem, seedPursuit, shouldLive } from "./npc-line";
 import { focusCandidateFromPursuit, pickFocusCandidates } from "./npc-scene";
 import { deriveMood, judgeDeed, moodToPromptLine, normalizeMood } from "./npc-mind";
@@ -3536,6 +3536,35 @@ export async function writeNpcChapter(input: {
       ...(nextSheet.relations ? { relations: nextSheet.relations } : {}),
     };
 
+    /**
+     * 他这一章撞见的人，要**在世上多一行**——不能只挂在他自己的关系栏里。
+     *
+     * 真机（2026-11-28）：他在章里遇到一个没打过交道的人，模型按 `NE|` 标了，
+     * 解析也过了，但上面那段只 push 进「他的 relations」——角色卡库没有这一行。
+     * 于是三件事同时坏掉：交往页认不得这个人（`knownNames = Object.keys(sheets)`）、
+     * 名录里找不到他、下一轮他也不会再出现（`shouldLive` 遍历的是角色卡）。
+     * 用户要的「a 去与没听过的人展开一段 llm 推演」就断在这里：
+     * 推演发生了，人却没留下。
+     *
+     * 准入仍走同一道门（`shouldAdmitCard`）：无名无姓的不立卡。
+     */
+    const minted: string[] = [];
+    for (const e of parsed.newEntities.slice(0, 4)) {
+      const nm = String(e?.name || "").trim();
+      if (!nm || nm === playerName || freshMap[nm]) continue;
+      if (!shouldAdmitCard(nm, { hasBrief: !!(e?.description && e.description.trim()) })) continue;
+      freshMap[nm] = {
+        name: nm,
+        ...(e.type ? { role: String(e.type).slice(0, 20) } : {}),
+        ...(e.description ? { background: String(e.description).slice(0, 200) } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      minted.push(nm);
+    }
+    if (minted.length) {
+      console.log(`[npc-turn] ${name} 这一章见了 ${minted.join("、")}，已立卡`);
+    }
+
     await prisma.gameSaga.update({
       where: { id: sagaId },
       data: { characterSheets: freshMap as any },
@@ -3595,6 +3624,13 @@ export async function ensureSagaCards(
       if (emptyFields(sheets[p.name] as any).length) needFill.push(p);
       continue;
     }
+    /**
+     * 准入这道门以前只挡「玩家点出来的人」，**自动补卡这条路一直在门外面**：
+     * 真机（2026-11-28）里「小字」「小的」「那小厮」清掉之后又长回来三次，
+     * 每次都是这里直接建壳——`looksLikeDescription` 根本没被问到。
+     * 现在所有入口都过同一道门（补扫、NE|、兜底）。
+     */
+    if (!shouldAdmitCard(p.name, { hasBrief: !!(p.hint && p.hint.trim()) })) continue;
     // 新建：先给一个"壳"（名字 + 正文里那一句，当临时来历）
     sheets[p.name] = {
       name: p.name,
