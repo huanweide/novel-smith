@@ -8,6 +8,28 @@ import {
 } from "./character-admission";
 
 describe("角色卡准入：谁配有一张卡", () => {
+  /**
+   * 2026-11-28 真机（三垣江湖 · 第 15 轮）右栏世界卡里躺着四张：
+   * 「小字」「小的」「那小厮」「弹琵琶的姑娘」。
+   * 前两个来自补扫把「一行小字」「小的去办」当称呼，后两个是模型当 NE| 名字报上来。
+   * 「X的Y」与「那X」是**指人**，不是**叫名**。
+   */
+  it("描摹短语不算名字：那小厮 / 弹琵琶的姑娘 / 门外的小子", () => {
+    expect(shouldAdmitCard("那小厮")).toBe(false);
+    expect(shouldAdmitCard("弹琵琶的姑娘")).toBe(false);
+    expect(shouldAdmitCard("门外的小子")).toBe(false);
+    expect(shouldAdmitCard("这姑娘")).toBe(false);
+    expect(shouldAdmitCard("一个挑担的")).toBe(false);
+  });
+
+  it("但真名字照旧放行（不能因为挡描述把人都挡了）", () => {
+    expect(shouldAdmitCard("沈观澜")).toBe(true);
+    expect(shouldAdmitCard("萧照野")).toBe(true);
+    expect(shouldAdmitCard("老周")).toBe(true);
+    expect(shouldAdmitCard("金三娘")).toBe(true);
+    expect(shouldAdmitCard("锈剑翁")).toBe(true);
+  });
+
   it("无名泛称（店小二）不建卡——规则原文的第一案例", () => {
     expect(shouldAdmitCard("店小二")).toBe(false);
     expect(shouldAdmitCard("路人甲")).toBe(false);

@@ -68,12 +68,36 @@ export function scanRepeatedAddresses(
     ..."子儿们家person".split(""),
   ]);
 
+  /**
+   * 老/阿/小 后面这个字必须像「人」才认。
+   *
+   * 2026-11-28 真机：正文写「一行小字被墨涂了又写」，补扫把「小字」当成固定称呼，
+   * 于是正文里"小字"被高亮、右栏多出一张「小字（正文收录）」的角色卡——
+   * 一个普通名词变成了一位常驻角色，之后每轮都在场。
+   *
+   * 判据从「黑名单枚举非人词」翻过来：**白名单只认得出是人的字**——
+   *   ① 常见姓氏（老黄/老周/小李/小张，这类占了绝大多数）；
+   *   ② 小名常用字（小翠/阿蘅/老蔫）。
+   * 其余一律不认。宁可漏掉一个真叫「小满」的路人（他还能点、只是不进卡），
+   * 也不能把「小字」「小的」「小数」变成人。
+   */
+  const NICK_CHARS = new Set(
+    ("翠玉兰莲荷桃杏梅菊竹云霞月星雪霜露珠环玲珑珍宝福禄寿喜顺安平康宁静" +
+      "婉柔巧灵秀英芳芬娟娥妹姐弟哥娃妮仔强壮勇刚斌富贵荣华兴旺发财春秋红青紫" +
+      "甜香蜜糖乐欢蘅蔫倔憨栓柱满仓丰登福来一二三四五六七八九十").split(""),
+  );
+  const isPersonLike = (ch: string | undefined) =>
+    !!ch && (isCommonSurname(ch) || NICK_CHARS.has(ch));
+
   const add = (raw: string) => {
     const name = (raw || "").trim();
     if (name.length < 2 || name.length > 4) return;
     if (STOP_WORDS.has(name) || knownSet.has(name)) return;
-    // 老/阿/小 前缀的，第二字是普通名词字就挡掉
-    if (/^(老|阿|小)/.test(name) && NOT_A_PERSON_TAIL.has(name[1])) return;
+    if (/^(老|阿|小)/.test(name)) {
+      // 老/阿/小 前缀：先过名词尾字黑名单，再要求第二字像人
+      if (NOT_A_PERSON_TAIL.has(name[1])) return;
+      if (!isPersonLike(name[1])) return;
+    }
     // 姓+称谓构词（黄叔/沈掌柜）：首字必须是真姓，否则「大叔/三叔/李哥」全成了人名
     if (name.length === 2 && TITLE_SUFFIX.test(name) && !isCommonSurname(name[0])) return;
     counts.set(name, (counts.get(name) || 0) + 1);
