@@ -32,6 +32,29 @@ describe("R7 · 状态提案校验（模型只提案，应用层裁决）", () =
     expect(r.rejected.every((x) => x.reason.length > 0)).toBe(true);
   });
 
+  it("判别测试：引擎真实支持的 9 种操作全部放行（旧表会拒掉其中 5 种）", () => {
+    // 旧 ALLOWED_OPERATIONS = gain/lose/use/transfer/equip/unequip：
+    // consume / discard / destroy / damage / skip 会被当成「未知操作」丢掉，
+    // 表现就是玩家吃了药、丢了破布，背包纹丝不动——校验器自己制造了静默失效。
+    const ops = ["gain", "consume", "equip", "discard", "unequip", "destroy", "transfer", "damage", "skip"];
+    const r = validateStateProposal({
+      itemChanges: ops.map((operation) => ({ operation, name: `物-${operation}` })),
+    });
+    expect(r.rejected).toHaveLength(0);
+    expect(r.accepted.itemChanges.map((c) => c.operation)).toEqual(ops);
+  });
+
+  it("老别名归一到真实分支，不静默拒绝", () => {
+    const r = validateStateProposal({
+      itemChanges: [
+        { operation: "use", name: "干粮" },
+        { operation: "lose", name: "铜钱" },
+        { operation: "drop", name: "破布" },
+      ],
+    });
+    expect(r.accepted.itemChanges.map((c) => c.operation)).toEqual(["consume", "consume", "discard"]);
+  });
+
   it("数量被夹到合理上限，防一次刷出百万道具", () => {
     const r = validateStateProposal({
       itemChanges: [{ operation: "gain", name: "铜钱", quantity: 99999999 }],

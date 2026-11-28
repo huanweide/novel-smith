@@ -20,6 +20,20 @@ import { sseError } from "@/lib/sse-error";
 export async function POST(req: Request) {
   const body = await req.json();
   const { sessionId, actionType, actionText, selectedOption, targetItem, target, preRolled, declareText, scene, inspectChannel } = body;
+  // 世界层：玩家对自己背包 / 脚步的确定性操作。服务端只认白名单，别让前端塞任意 op 进来。
+  const rawOp = body.worldOp;
+  const worldOp = rawOp && (rawOp.kind === "use" || rawOp.kind === "discard") &&
+    typeof rawOp.item === "string" && rawOp.item.trim()
+    ? {
+        kind: rawOp.kind as "use" | "discard",
+        item: rawOp.item.trim().slice(0, 40),
+        ...(typeof rawOp.owner === "string" ? { owner: rawOp.owner.slice(0, 40) } : {}),
+      }
+    : undefined;
+  const travelTo = typeof body.travelTo === "string" ? body.travelTo.trim().slice(0, 40) : undefined;
+  const costPeriods = Number.isFinite(Number(body.costPeriods))
+    ? Math.max(0, Math.min(8, Math.trunc(Number(body.costPeriods))))
+    : undefined;
 
   if (!sessionId) {
     return NextResponse.json({ error: "缺少 sessionId" }, { status: 400 });
@@ -40,6 +54,19 @@ export async function POST(req: Request) {
         reachable: Array.isArray(scene?.reachable) ? scene.reachable : undefined,
       };
   const intentText = declareText || actionText || "";
+  /**
+   * 诊断一行（2026-11-28）。
+   *
+   * 「正文包括括号就发不出去」那次排查花了一整轮：库里 14 轮没有一条带括号的行动，
+   * 但日志里只有三次 AbortError，看不出是输入侧还是模型侧。
+   * 从此进这行：长度 + 是否含括号，足以区分「只发了个标点」和「模型没写出来」。
+   * 不记全文——玩家写什么是私事，这两个数够定位了。
+   */
+  console.log("[action]", JSON.stringify({
+    type: actionType || "custom",
+    len: String(intentText).length,
+    paren: /[（(]/.test(String(intentText)),
+  }));
   if (actionType !== "declare") {
     const verdict = verifyIntent(
       { actionType: (actionType || "custom") as string, actionText: intentText, target, targetItem },
@@ -107,6 +134,9 @@ export async function POST(req: Request) {
             preRolled,
             light,
             inspectChannel,
+            worldOp,
+            travelTo,
+            costPeriods,
           },
           req.signal
         );

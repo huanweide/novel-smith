@@ -233,20 +233,30 @@ export function RightPanel(props: RightPanelProps) {
         {/* ── 工具箱 tab（内联网格，按用途分组，替代原顶栏 Modal） ── */}
         {topTab === "toolbox" && (
           <div className="flex-1 overflow-y-auto p-3 space-y-4">
-            {/* 快捷入口：游戏模式（跑团扮演）+ 使用教程（v3.1.168） */}
+            {/* 快捷入口：玩着写这一章 + 使用教程（v3.1.168；2026-11-27 改为章节级） */}
             <div className="grid grid-cols-2 gap-2">
               <button
-                onClick={() => router.push(`/gamesaga?projectId=${project?.id ?? ""}&projectName=${encodeURIComponent(project?.name ?? "")}`)}
+                onClick={() => {
+                  if (selectedNode?.id && project?.id) {
+                    router.push(`/workspace/${project.id}/game/${selectedNode.id}`);
+                  } else {
+                    router.push(`/gamesaga?projectId=${project?.id ?? ""}&projectName=${encodeURIComponent(project?.name ?? "")}`);
+                  }
+                }}
                 className="group flex flex-col gap-1.5 rounded-xl border border-[var(--nv-creative-soft)] bg-[var(--nv-creative-soft)]/60 p-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-glass-rest)]"
-                title="跑团式互动扮演：一章一章玩下去，正文随时可导出回小说"
+                title={selectedNode?.id ? "玩着写这一章：边玩边把本章写出来，退出自动收尾成正文" : "还没选章节——先去首页「走进一个世界」开一局跑团"}
               >
                 <div className="flex items-center gap-2">
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
                     <Icon name="gamepad" size={15} />
                   </span>
-                  <span className="text-xs font-medium text-[var(--nv-text-primary)]">游戏模式</span>
+                  <span className="text-xs font-medium text-[var(--nv-text-primary)]">玩着写</span>
                 </div>
-                <p className="line-clamp-2 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">化身角色亲历剧情：掷骰判定、收集道具、跨章连玩，随时导出成章节</p>
+                <p className="line-clamp-2 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                  {selectedNode?.id
+                    ? "就在这一章里玩：掷骰判定、收集道具、人物都在，退出自动收尾成正文"
+                    : "选中章节后进本章；想另开一局自足世界，从首页「走进一个世界」进"}
+                </p>
               </button>
               <button
                 onClick={() => setShowGuide(true)}

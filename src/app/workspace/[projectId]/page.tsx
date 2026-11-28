@@ -1308,9 +1308,18 @@ export default function WorkspacePage() {
         <button onClick={() => setShowProjectSettings(true)} className="text-xs btn-ghost px-3 py-1.5 rounded-xl flex items-center gap-1.5" title="项目设定：骨架 / 配置 / 记忆衰减 / 确认交付，统一入口">
           <Icon name="settings" size={13} /> 项目设定
         </button>
-        {/* 游戏模式常驻入口（v3.1.168：用户点名太隐蔽——顶栏显眼位，与沉浸写作并列） */}
-        <button onClick={() => router.push(`/gamesaga?projectId=${project.id}&projectName=${encodeURIComponent(project.name)}`)} className="text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-[var(--nv-creative)]/40 bg-[var(--nv-creative)]/10 text-[var(--nv-creative)] hover:bg-[var(--nv-creative)]/20 transition-colors" title="游戏模式：跑团式扮演这本书（掷骰/道具/跨章连玩），玩出的正文可导出回章节">
-          <Icon name="gamepad" size={13} /> 游戏模式
+        {/* 玩着写 · 常驻入口（v3.1.168 顶栏显眼位；2026-11-27 改为章节级）
+            以前这里跳 /gamesaga：作者点哪一章都被丢进"重新设一个世界"的门厅，
+            本章上下文与正文全不在。现在直接进本章的玩着写，退出自动收尾回写正文。
+            想要"另开一局、自足世界"的跑团，从首页「走进一个世界」进。 */}
+        <button onClick={() => {
+          if (selectedNode?.id) {
+            router.push(`/workspace/${project.id}/game/${selectedNode.id}`);
+            return;
+          }
+          toastInfo("先在左边选中一个章节，再玩着写");
+        }} className="text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5 border border-[var(--nv-creative)]/40 bg-[var(--nv-creative)]/10 text-[var(--nv-creative)] hover:bg-[var(--nv-creative)]/20 transition-colors" title="玩着写这一章：边玩边把本章写出来（掷骰/道具/人物都在），退出时自动收尾成正文">
+          <Icon name="gamepad" size={13} /> 玩着写
         </button>
         <button onClick={() => setZenMode(true)} className="text-xs btn-ghost px-3 py-1.5 rounded-xl flex items-center gap-1.5" title="沉浸写作模式（⌘/Ctrl + . 进入 · 隐藏全部侧栏并全屏正文）">
           <Icon name="maximize" size={13} /> 沉浸写作
@@ -1414,8 +1423,21 @@ export default function WorkspacePage() {
             genStep={genStep} genStepLabels={genStepLabels} chapterOutlineStatus={chapterOutlineStatus}
             liveMetrics={liveMetrics}
             onOpenGame={() => {
-              // F6 跑团化 P0-1a：游戏模式入口升级为「游戏本中枢」（自足创作空间）；
-              // 旧章级游戏页路由保留但不再从此进入
+              /**
+               * 章节级「玩着写」（2026-11-27 改回来）。
+               *
+               * F6 那轮把这个入口整个指向了游戏本中枢（/gamesaga），于是作者在第一章、
+               * 第二章点「游戏模式」都被丢进"重新设一个世界"的门厅——章节上下文、已有正文、
+               * 本章进度全不在，他要的"玩着写这一章"根本走不到。
+               *
+               * 现在的分工：
+               *   · 选中了章节 → 进本章的玩着写，退出时自动收尾回写本章正文（已有正文进左右对比）；
+               *   · 没选章节 → 才退到游戏本门厅（那是"另开一局"，与写这一章是两件事）。
+               */
+              if (selectedNode?.id) {
+                router.push(`/workspace/${project.id}/game/${selectedNode.id}`);
+                return;
+              }
               router.push(`/gamesaga?projectId=${project.id}&projectName=${encodeURIComponent(project.name)}`);
             }}
             onEditCharacter={(id) => { const c = project.characters.find((x) => x.id === id); if (c) setEditingCharacter(c); }}

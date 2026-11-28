@@ -19,7 +19,8 @@
  *   · 一屏 6 张，超过要滚就等于又变成负担。
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { shouldSendOnKey } from "@/core/game/action-input";
 import { Icon } from "@/components/ui/icons";
 import type { IntentCard } from "@/core/game/intent-deck";
 import type { SceneBundle } from "@/core/game/scene";
@@ -70,6 +71,8 @@ export function FreedomSection({
   onDismissBlocked,
   onPickAlternative,
 }: Props) {
+  /** 输入法组合态（2026-11-28）：打「（」时上屏的 Enter 不是发送键 */
+  const composingRef = useRef(false);
   const [scene, setScene] = useState<SceneBundle>(EMPTY_SCENE);
   const [deck, setDeck] = useState<IntentCard[]>([]);
   const [mode, setMode] = useState<string>("first");
@@ -218,11 +221,15 @@ export function FreedomSection({
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onCompositionStart={() => { composingRef.current = true; }}
+          onCompositionEnd={() => { composingRef.current = false; }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && text.trim()) {
-              send({ actionType: "custom", actionText: text.trim() });
-              setText("");
-            }
+            // 组合态的 Enter 是上屏，不是"发送"（否则打括号就把半句甩出去）
+            if (shouldSendOnKey(e, composingRef.current) !== "send") return;
+            e.preventDefault();
+            if (!text.trim()) return;
+            send({ actionType: "custom", actionText: text.trim() });
+            setText("");
           }}
           maxLength={300}
           placeholder="或者，你自己写一句…"

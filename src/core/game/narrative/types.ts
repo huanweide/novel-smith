@@ -153,12 +153,19 @@ export interface NarrativeLedger {
   stageKey?: string;
 }
 
-/** 提示词预算封顶（不是数据库限制）：超出时保留较新 / 未收束的 */
+/**
+ * 提示词预算封顶（不是数据库限制）：超出时保留较新 / 未收束的。
+ *
+ * worldCards 从 60 提到 400（2026-11-28）：世界卡不再是"游玩中随手登记的几条"，
+ * 而是**作者已写好的整个素材池**（世界书条目 + 结构化表格行整库继承）。
+ * 60 条会把一本写了一百多条设定的书砍掉一半，而且是静默砍——玩家只会觉得"我写的怎么没了"。
+ * 池子大不影响 token：一轮最多注入 14 条，选取由 selectByDepthKeys 负责。
+ */
 export const NARRATIVE_CAPS = {
   storylines: 12,
   eventsPerLine: 60,
   commitments: 40,
-  worldCards: 60,
+  worldCards: 400,
   chronicle: 30,
 } as const;
 

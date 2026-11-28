@@ -36,25 +36,40 @@ export function avatarFilePath(sagaId: string, name: string): string {
 }
 
 /**
- * 立绘提示词：从档案里已经知道的东西拼——外貌为主，身份/性格点睛。
- * 生图模型（Kolors 等）吃中文；不额外调一次 LLM 翻译——档案本身就是人写的。
+ * 立绘提示词：五要素缺一不可（用户 2026-11-25 点名）——
+ *   背景场景 / 男女与年龄 / 外貌 / 身份服饰 / 气质神色。
+ *
+ * 确定性部分从档案拼；性别、年龄段这类档案里没有的，交给 refinePortraitPrompt
+ * 用一次轻 LLM 补齐（人写作档案时常不写"女""二十出头"，规则读不出来，模型能读出来）。
+ * 生图模型（Kolors 等）吃中文，不翻译成英文——档案本身就是人写的中文。
  */
 export function composePortraitPrompt(sheet: PortraitSource, synopsis?: string): string {
-  const parts: string[] = [];
-  const look = (sheet.appearance || "").trim();
-  if (look) parts.push(look.slice(0, 120));
-  const roleBits = [sheet.role, sheet.title].filter(Boolean).join("，");
-  if (roleBits) parts.push(`${sheet.name}，${roleBits}`.slice(0, 60));
-  const nature = (sheet.personality || "").trim();
-  if (nature) parts.push(`气质${nature.slice(0, 30)}`);
-  const bg = (sheet.background || "").trim();
-  if (bg && parts.length < 2) parts.push(bg.slice(0, 80)); // 档案太空时背景顶上
-  if (!parts.length) parts.push(sheet.name || "一位旅人");
-  if (synopsis) parts.push(`画风贴合：${synopsis.slice(0, 60)}`);
-  return `人物立绘插画，半身像，正面微侧，简洁留白背景：${parts.join("；")}。高质量，细节丰富，统一光影。`;
+  const block = (label: string, value: string | undefined, max: number): string | null => {
+    const v = (value || "").trim();
+    return v ? `${label}${v.slice(0, max)}` : null;
+  };
+  const five = [
+    block("身份与衣着", [sheet.role, sheet.title].filter(Boolean).join("、"), 48),
+    block("外貌", sheet.appearance, 110),
+    block("气质神色", sheet.personality, 36),
+    block("来历背景", sheet.background, 70),
+  ].filter(Boolean) as string[];
+  five.unshift(`${sheet.name || "一位旅人"}`);
+  // 能力给出可视线索（剑修带剑、药师携药箱）——不整段抄，只取一项避免提示词臃肿
+  const ability = (sheet.abilities || []).find((a) => (a || "").trim());
+  if (ability) five.push(`随身线索：${ability.trim().slice(0, 28)}`);
+  if (synopsis) five.push(`画风贴合：${synopsis.slice(0, 56)}`);
+
+  return [
+    "中文古风人物立绘插画，竖幅半身像，胸口以上入画，正面微侧，眼睛看向观者。",
+    "画面背景：素净留白，淡墨远山与纸纹质感，不抢人物。",
+    `人物：${five.join("；")}。`,
+    "性别与年龄段以档案描述为准；档案未写明时按姓名与身份合理推断，不得画成无关路人。",
+    "高清，面部细节清晰，光线柔和统一，写实插画风格，不要文字水印。",
+  ].join("\n");
 }
 
-/** 生图尺寸：立绘用竖版（有的服务只认 1:1，失败时由客户端降级重试由调用方决定） */
+/** 生图尺寸：立绘用竖版（768×1024，对标人物卡左侧立绘位） */
 export const PORTRAIT_SIZE = "768x1024";
 
 /**

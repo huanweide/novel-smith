@@ -119,7 +119,10 @@ const GameParticles = forwardRef<GameParticlesHandle, GameParticlesProps>(
       if (rgb) particleRGBRef.current = rgb;
 
       // 粒子池：安静、缓慢；数量随降噪收敛
-      const count = denoiseRef.current ? 18 : 40;
+      // 纸本（2026-11-27）：纸是静的——粒子只当"墨尘"，十来粒、极暗、不聚合；
+      // 数量、半径、透明度三样一起收，否则朱色小点飘在纸面上像红虫子。
+      const isPaper = theme === "paper";
+      const count = isPaper ? (denoiseRef.current ? 6 : 10) : (denoiseRef.current ? 18 : 40);
       const particles: Array<{
         x: number;
         y: number;
@@ -134,10 +137,10 @@ const GameParticles = forwardRef<GameParticlesHandle, GameParticlesProps>(
         particles.push({
           x: Math.random() * canvas.width,
           y: Math.random() * canvas.height,
-          r: Math.random() * 1.5 + 0.5,
-          speedX: (Math.random() - 0.5) * 0.3,
-          speedY: (Math.random() - 0.5) * 0.3 - 0.2,
-          baseAlpha: Math.random() * 0.4 + 0.1,
+          r: isPaper ? Math.random() * 0.6 + 0.3 : Math.random() * 1.5 + 0.5,
+          speedX: (Math.random() - 0.5) * (isPaper ? 0.14 : 0.3),
+          speedY: (Math.random() - 0.5) * (isPaper ? 0.14 : 0.3) - (isPaper ? 0.06 : 0.2),
+          baseAlpha: Math.random() * (isPaper ? 0.1 : 0.4) + (isPaper ? 0.04 : 0.1),
           phase: Math.random() * Math.PI * 2,
           period: 8000 + Math.random() * 7000, // 8–15 秒
         });
@@ -156,7 +159,7 @@ const GameParticles = forwardRef<GameParticlesHandle, GameParticlesProps>(
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
         const rgbStr = particleRGBRef.current;
-        const maxAlpha = denoiseRef.current ? 0.32 : 0.55;
+        const maxAlpha = isPaper ? 0.16 : (denoiseRef.current ? 0.32 : 0.55);
         const mouse = mouseRef.current;
 
         // 背景漂浮粒子
@@ -165,7 +168,8 @@ const GameParticles = forwardRef<GameParticlesHandle, GameParticlesProps>(
           p.y += p.speedY;
 
           // Hover 局部聚合：鼠标附近粒子被轻轻吸引成簇，离开即自然分散
-          if (mouse.active) {
+          // 纸本不做这个——那是"磁场/引力"的视觉语言，纸面上只有落灰，没有吸附
+          if (mouse.active && !isPaper) {
             const dx = mouse.x - p.x;
             const dy = mouse.y - p.y;
             const d2 = dx * dx + dy * dy;

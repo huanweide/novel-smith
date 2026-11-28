@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { buildSagaMap, cellLabel, relationLabel, MAP_PER_CELL } from "./saga-map";
+import { buildSagaMap, relationLabel, MAP_PER_CELL } from "./saga-map";
 
 describe("buildSagaMap —— 位置由数据唯一决定", () => {
   it("空输入不崩，统计为 0", () => {
@@ -29,14 +29,15 @@ describe("buildSagaMap —— 位置由数据唯一决定", () => {
     expect(JSON.stringify(a)).toEqual(JSON.stringify(b));
   });
 
-  it("当前所在排第一格，坐标是 A1", () => {
+  it("当前所在排第一格", () => {
     const m = buildSagaMap({
       places: ["旧城图书馆", "老纺织厂"],
       currentPlace: "老纺织厂",
     });
     expect(m.cells[0]?.place).toBe("老纺织厂");
-    expect(m.cells[0]?.label).toBe("A1");
     expect(m.cells[0]?.isCurrent).toBe(true);
+    // A1/B2 坐标在 2026-11-28 删了：地图是树不是表，玩家记的是"那儿能干什么"
+    expect(m.cells[0]).not.toHaveProperty("label");
   });
 
   it("主角在格内排第一", () => {
@@ -124,8 +125,4 @@ describe("关系分档 —— 数字要翻成人话", () => {
     expect(m.relations[0].label).toBe("不共戴天");
   });
 
-  it("坐标标签：列在前、行在后", () => {
-    expect(cellLabel(0, 0)).toBe("A1");
-    expect(cellLabel(1, 2)).toBe("B3");
-  });
 });
