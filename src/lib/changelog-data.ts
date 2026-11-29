@@ -27,6 +27,47 @@ import type { VersionEntry } from "./changelog-meta";
 /** 完整版本历史（最新在前） */
 export const VERSIONS: VersionEntry[] = [
   {
+    version: "v3.1.182",
+    date: "2026-11-29",
+    title: "代码整理：清残留、正依赖、加架构门禁",
+    sections: [
+      { label: "整理 · 清掉不该留的", items: [
+        "根目录 28 张走查截图 + 10 个 `.yaml`（**不是配置草稿，是浏览器自动化导出的页面 DOM 快照**，350KB 纯垃圾）全部移进 `.trash-2026-11-29/` 隔离区，`.gitignore` 补 `/.trash-*/` 让隔离区永不入库",
+        "从索引移除 3 个文件：`shot_dialogs.cjs` / `shot_stage3.cjs`（v2.59 / v2.60 时代的走查脚本，早已过期）、`src/lib/prisma-serialize.ts`（v3.1.55 起 schema 改回原生 Json，`prisma.ts` 已明确不挂载该扩展，挂上反而双重编码）",
+        "保留 `validate-server.cjs`（无头验证打包产物）与 `proxy-setup.mjs`（LLM 出网代理）——它们今天仍在用",
+        "判据：能再生的直接删；不可再生的先隔离。零 import 不等于死代码——`wcag-contrast.ts` 的唯一消费者是它自己的测试（43 条无障碍契约），删了等于删掉回归",
+      ] },
+      { label: "修正 · 依赖方向", items: [
+        "新增最底层纯类型层 `src/types/`：`ProjectData` / `CharacterData` / `LorebookData` / `StoryNodeData` / `StorylineData` / `ReviewIssue` / `SSEEvent` 从 `components/workspace/types.ts` 下沉至此（零依赖，谁都只能往下看）",
+        "原 `components/workspace/types.ts` 改成桥接：`export * from \"@/types/workspace\"` + 留原处一个 `categoryLabel()`（它有运行时依赖，进纯类型层会把底层污染成又依赖 lib 的一层）——10 个既有引用点一行没改，依赖图已经正了",
+        "`core/workspace-derive.ts`、`lib/character-filter.ts`、`store/index.ts` 及其测试改为直接 import `@/types/workspace`：这三处原先向内层反借类型，编译期被擦除、运行期无症状，所以能安静活很久",
+        "`STEP_LUCIDE`（步骤→图标名映射）从 `core/explore/types.ts` 搬到 `components/explore/step-icons.ts`：实体属于内层、它长什么样属于外层。core 从此不再 import `@/components/ui/icons`",
+        "**不动的例外**：`core/babylore/*` 直连 `@/lib/prisma`，拆开要引 repository 层、改 200+ 处，收益只是「教科书更漂亮」，写进守卫的已知例外并注明理由",
+      ] },
+      { label: "新增 · 架构守卫", items: [
+        "`src/core/architecture.test.ts`：五条断言锁依赖方向（core / lib 不许 import components 或 app；components 不许 import app；types 不许 import 任何内部路径；types 每个文件零 import）",
+        "报错直接给出违规文件名与路径，不是只输出 `expected [] to deeply equal []`",
+        "**门禁自证**：故意往 `src/types/` 塞一个违规 import，五条里红两条、报出 `types/_probe-violation.ts → @/core/types`；撤掉后恢复全绿——从没失败过的测试不算测试",
+        "这类问题 lint 不管、tsc 不管、review 容易漏，只有测试能守住",
+      ] },
+      { label: "修正 · 命名唯一性", items: [
+        "`jsonError` 原名在两个文件各有一个：`lib/api.ts` 接「已知业务错误消息」、`lib/api-error.ts` 接「捕获到的异常并自动翻译」。TS 能挡住传错参，但读代码要先回 import 才知道是哪个",
+        "改引用少的那一侧：`lib/api.ts` 的改为 `jsonFail(msg, status, code)`（8 处引用），127 处的那侧不动；两个文件顶部互相注明分工",
+        "改名时 `api.test.ts` 立刻报错——测试不只验证行为，也锁住了名字",
+      ] },
+      { label: "取舍 · 这轮没做的", items: [
+        "不搬 `lib/` 那 98 个平铺文件：55 个非测试文件、约 800 处 import 改写，纯可发现性收益、零行为收益。**整理的价值来自「结构变了、行为没变」，不是「文件动了」**",
+        "不做前端统一请求层：325 处 `fetch` 散在 52 个文件，要见效必须逐个改、每处行为细节不同（有的要 toast、有的要静默、有的 409 特判），批量改一定出静默 bug。下一轮分批做",
+        "不拆 `SSEEvent`（60+ 可选字段）：拆成判别联合要改 100+ 处生产与消费点，前置条件是先有「事件名→载荷」注册表，顺序不能反",
+      ] },
+      { label: "零行为变化", items: [
+        "本轮全部是内部整理：没有一行业务逻辑改动，游戏本、写作台、探讨模式的界面与行为与 v3.1.181 完全一致",
+        "tsc 0；vitest 317 文件 / 4084 项全绿（新增架构守卫 5 项）；next build 通过",
+        "构建有 7 个既有 warning（`instrumentation.ts` 的 `process.once` 在 Edge Runtime 不支持、`db-snapshot.ts` 动态文件系统访问导致整项目被 trace），与本轮无关，已记录待办",
+      ] },
+    ],
+  },
+  {
     version: "v3.1.181",
     date: "2026-11-28",
     title: "右侧不再空 + 人物卡「交往」页",

@@ -1,5 +1,54 @@
 ﻿# Novel Smith 更新公告
 
+## v3.1.182 — 2026-11-29
+
+**代码整理：清残留、正依赖、加架构门禁。零行为变化。**
+
+### 清掉不该留的
+
+- 根目录 **28 张走查截图 + 10 个 `.yaml`** 移进 `.trash-2026-11-29/` 隔离区。那 10 个 yaml 看着像配置草稿，打开才知道是**浏览器自动化导出的页面 DOM 快照**（`- generic [ref=f2e1]` 这种结构），350 KB 纯垃圾
+- `.gitignore` 补 `/.trash-*/` —— 隔离区永不入库，否则「临时」会变成永久
+- 从索引移除 3 个：`shot_dialogs.cjs` / `shot_stage3.cjs`（v2.59 / v2.60 时代的走查脚本，早已过期）、`src/lib/prisma-serialize.ts`（v3.1.55 起 schema 改回原生 Json，`prisma.ts` 已明确不挂载该扩展，挂上反而双重编码）
+- 留下 `validate-server.cjs`（无头验证打包产物）、`proxy-setup.mjs`（LLM 出网代理）—— 今天仍在用
+
+判据：**能再生的直接删，不可再生的先隔离**。另外零 import ≠ 死代码——`wcag-contrast.ts` 全项目没有 import，但它唯一的消费者是它自己的测试（43 条无障碍契约），删了等于删掉整个回归。
+
+### 修正依赖方向
+
+新增最底层纯类型层 `src/types/`，把 7 个数据结构从 `components/workspace/types.ts` 下沉。原文件改成桥接（`export *` + 留一个 `categoryLabel()`），**10 个既有引用点一行没改，依赖图已经正了**。
+
+三处反向依赖（`core/workspace-derive.ts`、`lib/character-filter.ts`、`store/index.ts` 及其测试）改为直接指向新层。它们原先向内层反借类型，`import type` 编译期被擦除、运行期无症状，所以能安静活很久。
+
+`STEP_LUCIDE`（步骤→图标名）从 `core` 搬到 `components/explore/step-icons.ts`：实体属于内层，它长什么样属于外层。core 从此不再认识图标库。
+
+**刻意保留的例外**：`core/babylore/*` 直连 prisma。拆开要引 repository 层、改 200+ 处，收益只是「教科书更漂亮」——写进守卫的已知例外并注明理由。
+
+### 新增架构守卫
+
+`src/core/architecture.test.ts`，五条断言锁依赖方向。报错直接给文件名与路径，不是只输出 `expected [] to deeply equal []`。
+
+**门禁自证**：故意往 `src/types/` 塞一个违规 import，五条里红两条、精确报出 `types/_probe-violation.ts → @/core/types`；撤掉后恢复全绿。从没失败过的测试不算测试。
+
+### 命名唯一性
+
+`jsonError` 原名在两个文件各有一个（一个接业务错误消息、一个接捕获到的异常）。改引用少的那一侧为 `jsonFail`（8 处），127 处的那侧不动，两个文件顶部互相注明分工。
+
+### 这轮没做的（都写清理由）
+
+| 没做 | 为什么 |
+|---|---|
+| 搬 `lib/` 那 98 个平铺文件 | 55 个非测试文件、约 800 处 import，纯可发现性收益、零行为收益。整理的价值来自「结构变了、行为没变」，不是「文件动了」 |
+| 前端统一请求层（325 处 fetch / 52 文件） | 要见效必须逐个改，每处行为细节不同（toast / 静默 / 409 特判），批量改一定出静默 bug。下一轮分批 |
+| 拆 `SSEEvent`（60+ 可选字段） | 要改 100+ 处，前置条件是先有「事件名→载荷」注册表，顺序不能反 |
+
+### 门禁
+
+tsc 0 · vitest **317 文件 / 4084 项**（新增架构守卫 5 项）· next build 通过 · **零行为变化**
+
+7 个既有构建 warning（`instrumentation.ts` 的 `process.once` 在 Edge Runtime 不支持、`db-snapshot.ts` 动态文件系统访问导致整项目被 trace）与本轮无关，已记录。
+
+---
+
 ## v3.1.181 — 2026-11-28
 
 ### 右侧不再空 + 人物卡「交往」页

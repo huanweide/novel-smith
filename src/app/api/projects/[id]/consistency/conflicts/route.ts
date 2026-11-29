@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
-import { jsonError } from "@/lib/api";
+import { jsonFail } from "@/lib/api";
 import { classifyError } from "@/lib/api-error";
 
 // v1.6.51.4 B 任务：一致性冲突读写端点（与事实基线同属 /api/projects/[id]/consistency 子树）。
@@ -26,7 +26,7 @@ export async function GET(
     return NextResponse.json({ conflicts });
   } catch (e) {
     const info = classifyError(e);
-    return jsonError(info.error, info.status, info.code);
+    return jsonFail(info.error, info.status, info.code);
   }
 }
 
@@ -39,12 +39,12 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const conflictId = String(body?.id ?? "");
     const status = String(body?.status ?? "");
-    if (!conflictId) return jsonError("缺少冲突 id", 400);
-    if (!VALID_STATUS.includes(status)) return jsonError("非法 status", 400);
+    if (!conflictId) return jsonFail("缺少冲突 id", 400);
+    if (!VALID_STATUS.includes(status)) return jsonFail("非法 status", 400);
 
     // 归属校验：冲突必须属于该 project，避免越权改他人数据
     const existing = await prisma.consistencyConflict.findUnique({ where: { id: conflictId } });
-    if (!existing || existing.projectId !== id) return jsonError("冲突不存在或无权访问", 404);
+    if (!existing || existing.projectId !== id) return jsonFail("冲突不存在或无权访问", 404);
 
     const updated = await prisma.consistencyConflict.update({
       where: { id: conflictId },
@@ -53,6 +53,6 @@ export async function POST(
     return NextResponse.json({ ok: true, conflict: updated });
   } catch (e) {
     const info = classifyError(e);
-    return jsonError(info.error, info.status, info.code);
+    return jsonFail(info.error, info.status, info.code);
   }
 }

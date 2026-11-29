@@ -1,7 +1,9 @@
 // ============================================================
 // 探讨模式类型定义
 // ============================================================
-import type { IconName } from "@/components/ui/icons";
+// 2026-11-29：这里原先 import 了 `@/components/ui/icons` 的 IconName，
+// 只为给 STEP_LUCIDE 注解——领域层因此认识了 UI 图标库。
+// 现在图标映射搬到 `@/components/explore/step-icons`，本文件回到纯业务（零 UI 依赖）。
 
 /** 11个构建步骤 */
 export const EXPLORE_STEPS = [
@@ -48,20 +50,7 @@ export const STEP_ICONS: Record<ExploreStep, string> = {
   free_talk: "💬",
 };
 
-/** 步骤导航 Lucide 图标映射（替代 STEP_ICONS 的 emoji，与全站图标体系统一；不污染图标数据层） */
-export const STEP_LUCIDE: Record<ExploreStep, IconName> = {
-  opening: "book",
-  worldview: "globe",
-  protagonist: "user",
-  golden_finger: "sparkles",
-  core_conflict: "swords",
-  factions: "landmark",
-  power_system: "zap",
-  currency: "coins",
-  map: "map",
-  plot_thread: "gitBranch",
-  free_talk: "message",
-};
+/** 步骤导航图标映射已搬到 `@/components/explore/step-icons`（2026-11-29 依赖方向修正） */
 
 export const STEP_DESCRIPTIONS: Record<ExploreStep, string> = {
   opening: "开篇会决定整本书的题材、受众与篇幅定位。告诉AI你想写的大方向（玄幻/都市/科幻/历史/悬疑…），目标读者画像（男频/女频/少年向/成人向），以及期望篇幅（中篇/长篇/超长篇）与核心爽点或卖点。",
