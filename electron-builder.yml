@@ -42,10 +42,24 @@ files:
   - "prisma/**/*"
   - "assets/**/*"
   - ".next/**/*"
+  # ── 生产包里不该有开发缓存（v3.2.0 实测，这是打包体积的头号来源）──
+  # 上一版安装包 883MB / 解压 2.4G，拆开发现 app/.next 里塞了两坨本机开发产物：
+  #   .next/dev    782MB —— `next dev` 的编译缓存，运行时一行都用不到
+  #   .next/cache  317MB —— 构建缓存（webpack/turbopack 中间产物），同上
+  # 用户下 883MB 只为拿 140MB 的真产物。排除规则必须写在包含规则之后。
+  # 注意 .next/server、.next/static、.next/node_modules、BUILD_ID 一个都不能少——
+  # 那是 next start 真正要读的东西，删了应用起不来。
+  - "!.next/dev/**"
+  - "!.next/cache/**"
+  - "!.next/diagnostics/**"
+  - "!.next/trace"
+  - "!.next/trace-build"
   # 显式放行 .next 内的嵌套 node_modules（Turbopack 把 @prisma 解引用后的真实目录放这里）。
   # 不写这一条，electron-builder 默认规则可能把整层 .next/node_modules 剥离 → 运行时找不到 @prisma/client-<hash> → DB 路由 500。
   - ".next/node_modules/**/*"
   - "node_modules/**/*"
+  # npm 的本地缓存目录（如果有）不属于依赖树
+  - "!node_modules/.cache/**"
 electronDownload:
   # 关键修复：mirror 必须以 / 结尾，否则 electron-builder 拼出的下载地址会丢失斜杠
   # （例如 downloadv37.10.3 而非 download/v37.10.3），导致 404。
