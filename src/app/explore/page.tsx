@@ -15,7 +15,8 @@ import type {
   AdoptedItem,
   AdoptCard,
 } from "@/core/explore/types";
-import { DEFAULT_BUILD_CONFIG, EXPLORE_STEPS, STEP_LABELS, STEP_DESCRIPTIONS, STEP_LUCIDE, STEP_PROMPTS, EXPLORE_SNAPSHOT_KIND, EXPLORE_SNAPSHOT_VERSION } from "@/core/explore/types";
+import { DEFAULT_BUILD_CONFIG, EXPLORE_STEPS, STEP_LABELS, STEP_DESCRIPTIONS, STEP_PROMPTS, EXPLORE_SNAPSHOT_KIND, EXPLORE_SNAPSHOT_VERSION } from "@/core/explore/types";
+import { STEP_LUCIDE } from "@/components/explore/step-icons";
 import type { ExploreSnapshot } from "@/core/explore/types";
 import { toastError, toastCreated, toastSubtle } from "@/components/ui/toast";
 import { Modal } from "@/components/ui/Modal";

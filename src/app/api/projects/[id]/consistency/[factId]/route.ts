@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { jsonError } from "@/lib/api";
+import { jsonFail } from "@/lib/api";
 import { classifyError } from "@/lib/api-error";
 import { validateFactInput } from "@/core/consistency/factValidation";
 
@@ -26,7 +26,7 @@ export async function PATCH(
   const { id, factId } = await params;
   try {
     const fact = await loadOwnedFact(id, factId);
-    if (!fact) return jsonError("事实不存在或无权访问", 404);
+    if (!fact) return jsonFail("事实不存在或无权访问", 404);
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const result = validateFactInput(
@@ -51,7 +51,7 @@ export async function PATCH(
       },
     );
     if (!result.ok || !result.data) {
-      return jsonError(result.error ?? "输入校验失败", 400);
+      return jsonFail(result.error ?? "输入校验失败", 400);
     }
 
     const updated = await prisma.consistencyFact.update({
@@ -68,7 +68,7 @@ export async function PATCH(
     return NextResponse.json({ ok: true, fact: updated });
   } catch (e) {
     const info = classifyError(e);
-    return jsonError(info.error, info.status, info.code);
+    return jsonFail(info.error, info.status, info.code);
   }
 }
 
@@ -79,12 +79,12 @@ export async function DELETE(
   const { id, factId } = await params;
   try {
     const fact = await loadOwnedFact(id, factId);
-    if (!fact) return jsonError("事实不存在或无权访问", 404);
+    if (!fact) return jsonFail("事实不存在或无权访问", 404);
 
     await prisma.consistencyFact.delete({ where: { id: factId } });
     return NextResponse.json({ ok: true });
   } catch (e) {
     const info = classifyError(e);
-    return jsonError(info.error, info.status, info.code);
+    return jsonFail(info.error, info.status, info.code);
   }
 }

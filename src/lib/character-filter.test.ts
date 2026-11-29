@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { filterCharacters, isUserTag, type CharacterFilterCriteria } from "./character-filter";
-import type { CharacterData } from "@/components/workspace/types";
+import type { CharacterData } from "@/types/workspace";
 
 // 构造测试夹具：补全 CharacterData 必需字段，其余按需覆盖
 function mk(

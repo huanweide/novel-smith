@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AdoptedItem } from "@/core/explore/types";
-import { STEP_LABELS, STEP_LUCIDE } from "@/core/explore/types";
+import { STEP_LABELS } from "@/core/explore/types";
+import { STEP_LUCIDE } from "@/components/explore/step-icons";
 import { Icon } from "@/components/ui/icons";
 import { toastError } from "@/components/ui/toast";
 

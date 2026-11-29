@@ -3,7 +3,8 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import type { ExploreMessage, ExploreStep, AdoptCard } from "@/core/explore/types";
-import { STEP_LABELS, STEP_LUCIDE, STEP_PROMPTS } from "@/core/explore/types";
+import { STEP_LABELS, STEP_PROMPTS } from "@/core/explore/types";
+import { STEP_LUCIDE } from "@/components/explore/step-icons";
 import { Icon } from "@/components/ui/icons";
 
 interface Props {

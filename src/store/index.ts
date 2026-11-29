@@ -1,10 +1,11 @@
 import { create } from "zustand";
+// 状态层也是基础设施，同样不该向 UI 组件目录借类型（2026-11-29）
 import type {
   ProjectData,
   CharacterData,
   LorebookData,
   StoryNodeData,
-} from "@/components/workspace/types";
+} from "@/types/workspace";
 
 // ─── 项目状态（FE-8：接管 workspace 实体数据，成为唯一数据源，消除本地 project 与 store 并存） ──
 

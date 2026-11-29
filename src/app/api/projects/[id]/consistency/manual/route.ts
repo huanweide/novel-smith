@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { jsonError } from "@/lib/api";
+import { jsonFail } from "@/lib/api";
 import { classifyError } from "@/lib/api-error";
 import { validateFactInput } from "@/core/consistency/factValidation";
 
@@ -18,7 +18,7 @@ export async function POST(
   const { id } = await params;
   try {
     const project = await prisma.project.findUnique({ where: { id } });
-    if (!project) return jsonError("项目不存在", 404);
+    if (!project) return jsonFail("项目不存在", 404);
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const result = validateFactInput({
@@ -29,7 +29,7 @@ export async function POST(
       confidence: body.confidence as number | undefined,
     });
     if (!result.ok || !result.data) {
-      return jsonError(result.error ?? "输入校验失败", 400);
+      return jsonFail(result.error ?? "输入校验失败", 400);
     }
 
     const fact = await prisma.consistencyFact.create({
@@ -46,6 +46,6 @@ export async function POST(
     return NextResponse.json({ ok: true, fact });
   } catch (e) {
     const info = classifyError(e);
-    return jsonError(info.error, info.status, info.code);
+    return jsonFail(info.error, info.status, info.code);
   }
 }
