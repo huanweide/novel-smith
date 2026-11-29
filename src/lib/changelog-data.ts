@@ -80,6 +80,13 @@ export const VERSIONS: VersionEntry[] = [
         "**正文第二人称、角色性格与来历、开局引导问句一律保留**——那是作品的声音，不是界面文案",
         "配套教训：改 UI 文案会打断钉字面量的守卫测试，这轮为此刻意同步了 5 处断言，并注明「换的是措辞，守的是同一件事」",
       ] },
+      { label: "打包 · 安装包 882MB → 309MB", items: [
+        "拆开上一版安装包（882MB / 解压 2.4G），`resources/app/.next` 里塞着两坨本机开发产物：`.next/dev` 782MB（`next dev` 的编译缓存）、`.next/cache` 317MB（构建中间产物）——运行时一行都用不到",
+        "加排除规则后 **309MB**、解压 1.3G，比 GitHub 上 3.1.169 的 389MB 还小 80MB。`.next/server` / `static` / `node_modules` / `BUILD_ID` 一个没动，那是 next start 真正要读的东西",
+        "修符号链接故障：Turbopack 在 `.next/node_modules` 下生成指向本机绝对路径的别名包（`@prisma/client-<hash>`、`@libsql/client-<hash>`），解引用脚本原来只扫 `@prisma`，打包在 `@libsql` 上报 `EPERM: operation not permitted, symlink`。改成扫整个 `.next/node_modules`",
+        "修原生模块下载：`npx prebuild-install` 国内直连 GitHub 超时后**静默退回到旧文件并 exit 0**，dist 尾部的 `rebuild:node` 看着恢复好了、实际把 node-v137 换成别的 ABI，下次 `npm test` 全线 ERR_DLOPEN_FAILED。换成 `scripts/fetch-native.mjs`（npmmirror 直取 + 体积校验 + 失败非零），dist 尾部显式 `--abi=137`",
+        "**真机验过**：打包产物起服务 3 秒内 `/api/health` 返回 v3.2.0 且 `db.ok=true`，内置预设播种完成",
+      ] },
       { label: "门禁 · 真机证据", items: [
         "`tsc --noEmit` 0 错；**327 个文件 4210 项**全绿（新增故事线增长 21 项、工作台接线 12 项、因果链路 15 项、势力卡 8 项、左栏判据 5 项、头像 7 项）；`next build` 通过；构建后确认服务跑的是新产物（PID 换新）",
         "真机走过一遍：记一颗因 → 种子与伏笔双写 → 开成一条线（`lineId` 回写、新线多一条时间轴）→ 标已了（`by=player`、伏笔 `fulfilled`）；势力卡点人物跳到人物卡；关窗后抽屉统计自动刷新",

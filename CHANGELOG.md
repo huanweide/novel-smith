@@ -71,6 +71,24 @@
 
 **正文第二人称、角色性格与来历、开局引导问句一律保留**——那是作品的声音，不是界面文案。
 
+### 打包 · 安装包从 882MB 降到 309MB
+
+拆开上一版安装包（882MB / 解压 2.4G），`resources/app/.next` 里塞了两坨本机开发产物：
+
+| 目录 | 体积 | 是什么 |
+|---|---|---|
+| `.next/dev` | 782MB | `next dev` 的编译缓存，运行时一行都用不到 |
+| `.next/cache` | 317MB | 构建缓存（webpack/turbopack 中间产物），同上 |
+
+用户下 882MB，真正用于运行的只有 140MB。加排除规则后：**309MB**，解压 1.3G，比 GitHub 上 3.1.169 的 389MB 还小 80MB。
+
+同时修了两个一直存在的打包故障：
+
+- **符号链接建不出来**：Turbopack 在 `.next/node_modules` 下生成一批指向本机绝对路径的别名包（`@prisma/client-<hash>`、`@libsql/client-<hash>`）。解引用脚本原来只扫 `@prisma` 一个命名空间，打包在 `@libsql` 上报 `EPERM: operation not permitted, symlink`。改成扫整个 `.next/node_modules`
+- **原生模块下载脚本会静默弄坏环境**：`npx prebuild-install` 在国内直连 GitHub 必然超时，然后**静默退回到旧文件并 exit 0** —— `npm run dist` 尾部那句 `rebuild:node` 看着「恢复好了」，实际把 node-v137 换成别的 ABI，下次 `npm test` 全线 `ERR_DLOPEN_FAILED`。换成 `scripts/fetch-native.mjs`：直接走 npmmirror、校验体积、解压覆盖、失败非零退出；`dist` 尾部显式 `--abi=137`，不再依赖调用它的那个 node 是哪个版本
+
+**真机验过打包产物**：`NovelSmith-3.2.0-setup.exe` 起服务，**3 秒**内 `/api/health` 返回 `{"version":"v3.2.0","db":{"ok":true}}`，内置预设播种完成。
+
 ### 门禁
 
 `tsc --noEmit` 0 错；**327 个文件 4210 项**全绿（本轮新增故事线增长 21 项、工作台接线 12 项、因果链路 15 项、势力卡 8 项、左栏判据 5 项、头像 7 项）；`next build` 通过；构建后服务确认跑的是新产物。
