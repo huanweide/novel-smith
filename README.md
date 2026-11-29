@@ -837,7 +837,7 @@ npx prisma studio      # 数据库面板 (localhost:5555)
 
 **代码健康全家桶**（18 轴零依赖 CLI）：
 
-- 🩺 [family-showcase](https://github.com/huanweide/family-showcase) · 所有 doctor 工具的总览枢纽
+- 🩺 [family-showcase](https://github.com/huanweide/huanweide) · 所有 doctor 工具的总览枢纽
 
 
 **命令行利器**：
