@@ -22,30 +22,7 @@ import {
   PORTRAIT_SIZE,
 } from "@/core/game/avatar";
 import { generateImage, IMAGE_DEFAULTS, sniffMime } from "@/core/llm/image-client";
-import { completeText, getEffectiveConfig } from "@/core/llm/client";
-
-/**
- * 提示词精炼：确定性拼的提示词拼不出性别与年龄段（「苏绾」是女名，但规则读不出来），
- * 交给一次轻 LLM 调用补齐——它只改写提示词，不碰判定、不碰数据。
- * 任何失败都回退确定性提示词（生成链路不因这一步而断）。
- */
-async function refinePortraitPrompt(sheet: Record<string, any>, draft: string): Promise<string> {
-  try {
-    const refined = await completeText(
-      [
-        "你是插画师的提示词作者。根据中文小说角色档案改写一句中文人物立绘提示词。",
-        "五要素必须齐全且明确：①画面背景场景 ②性别与大致年龄段（档案没写也要按名字身份推断，不许含糊）③外貌 ④身份与服饰 ⑤气质神色。",
-        "只输出一句提示词本身，不要解释、不要分点、不要引号，60–110 字。",
-      ].join(""),
-      `角色名：${sheet?.name || "未知"}\n身份：${sheet?.role || "不详"}${sheet?.title ? ` · ${sheet.title}` : ""}\n外貌：${sheet?.appearance || "档案未填，按名字与身份合理推断"}\n性格：${sheet?.personality || "不详"}\n背景：${(sheet?.background || "不详").slice(0, 120)}\n\n初稿（供参考，可改写得更准，尤其补全性别年龄与背景）：${draft}`,
-      { maxTokens: 160, temperature: 0.4 }
-    );
-    const t = (refined || "").trim().replace(/^["「]|["」]$/g, "");
-    return t.length >= 30 && t.length <= 180 ? t : draft;
-  } catch {
-    return draft;
-  }
-}
+import { refinePortraitPrompt } from "@/core/llm/portrait";
 
 type Params = { params: Promise<{ sagaId: string }> };
 

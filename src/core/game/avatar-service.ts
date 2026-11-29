@@ -150,8 +150,14 @@ export async function generateAvatarFor(input: {
   return { ok: true, avatarVersion: nextVersion, prompt };
 }
 
-/** 设置里那个开关关着就不画（引擎建卡时先问这一句） */
+/**
+ * 设置里那个开关（2026-11-29 起默认开，用户定）。
+ *
+ * 判据写 `!== false` 而不是 `=== true`：没有设置行、老库字段读出 null，
+ * 都按「开」——默认值不该被一次读不到就悄悄降级成关（那种失败最难发现：
+ * 玩家没关过，图就是不画）。
+ */
 export async function autoAvatarEnabled(): Promise<boolean> {
   const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { autoAvatar: true } });
-  return s?.autoAvatar === true;
+  return s?.autoAvatar !== false;
 }

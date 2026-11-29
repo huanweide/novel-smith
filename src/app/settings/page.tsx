@@ -62,8 +62,8 @@ export default function SettingsPage() {
   const [imageBaseUrl, setImageBaseUrl] = useState("");
   const [imageApiKey, setImageApiKey] = useState("");
   const [imageModel, setImageModel] = useState("");
-  /** 新角色自动画头像（2026-11-27）：生图要花钱，默认关，玩家自己点开 */
-  const [autoAvatar, setAutoAvatar] = useState(false);
+  /** 新角色自动画头像（2026-11-29 用户定默认开）：与生图模型同一栏，关掉＝只手动画 */
+  const [autoAvatar, setAutoAvatar] = useState(true);
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
   const [bannedSaved, setBannedSaved] = useState(false);
@@ -132,7 +132,8 @@ export default function SettingsPage() {
         setSummarizeModel(s.summarizeModel || "");
         setImageBaseUrl(s.imageBaseUrl || "");
         setImageModel(s.imageModel || "");
-        setAutoAvatar(s.autoAvatar === true);
+        // 缺字段按「开」——老库/老响应不该把默认开悄悄降级成关
+        setAutoAvatar(s.autoAvatar !== false);
         // 生图 Key 不回显（后端只给掩码）；已有就提示一句
         setImageApiKey("");
         setHasExistingKey(!!s.hasKey);
@@ -675,18 +676,18 @@ export default function SettingsPage() {
               />
             </div>
             <div className="flex items-center gap-2.5">
-              <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">自动画头像</span>
+              <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">自动生成角色图</span>
               <label className="flex min-w-0 flex-1 items-start gap-2 text-xs">
                 <input
                   type="checkbox"
                   className="mt-[3px] shrink-0"
                   checked={autoAvatar}
                   onChange={(e) => setAutoAvatar(e.target.checked)}
-                  aria-label="新角色自动画头像"
+                  aria-label="新角色自动生成角色图"
                 />
                 <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
-                  正文里冒出来一个新角色，建卡时顺手按他的档案画一张（会花生图额度）。
-                  关着也行——在角色卡上手动点「画一张」。
+                  新建角色卡、正文里出现新角色时，按档案自动画一张立绘（会消耗生图额度）。
+                  小说角色卡与游戏本共用这一个开关；关掉后仍可在角色卡上手动生成。
                 </span>
               </label>
             </div>

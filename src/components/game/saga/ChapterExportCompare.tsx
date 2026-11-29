@@ -119,13 +119,13 @@ export function ChapterExportCompare({
             本章正文：留哪一版
           </h2>
           <span className="text-[11px] text-[var(--nv-text-tertiary)]">
-            两边都只给前 {PREVIEW_CHARS} 字
+            双方均仅显示前 {PREVIEW_CHARS} 字
           </span>
         </div>
         <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
-          这一章原来就有正文，游戏写的正文已经落进去了。
+          本章原已有正文，游戏生成的正文已写入。
           <strong className="font-medium text-[var(--nv-text-secondary)]">默认保留原正文</strong>
-          ——覆盖是不可逆的，要留游戏写的得你自己点。
+          覆盖不可撤销；如需保留游戏正文，须手动选择。
         </p>
 
         <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2">

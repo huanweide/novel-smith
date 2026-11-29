@@ -62,9 +62,30 @@ interface LedgerResponse {
   here?: string;
   /** 因果种子（与账本同一信封）；老接口可能没有，按空数组处理 */
   causality?: Array<{ subject: string; description?: string; plantedRound?: number; triggered?: boolean }>;
+  /** 能不能看见暗线（上帝/GM 视角才有）；普通视角后端已经过滤掉了 */
+  canSeeHidden?: boolean;
+  /** 线的走法（2026-11-29）：工作台三选一读它 */
+  lineStyle?: "weave" | "slow" | "core";
 }
 
-function useLedger(sagaId: string, refreshKey?: number) {
+/**
+ * 导入的回执要说人话（2026-11-28）：
+ * 「新收 0 条、补全 0 条」和「点了个没反应的按钮」在界面上长得一模一样——
+ * 玩家会以为自己点错了，然后反复点。
+ *
+ * 提到模块级是因为世界卡工作台也要说同样的话：两个界面各写一份，
+ * 迟早一个说「补全 2 条」另一个说「更新 2 条」。
+ */
+export function describeImport(r: { added?: number; filled?: number; scanned?: number }): string {
+  const added = r?.added ?? 0;
+  const filled = r?.filled ?? 0;
+  const scanned = r?.scanned ?? 0;
+  if (!scanned) return "未找到可导入素材：本项目暂无世界书条目或表格。";
+  if (!added && !filled) return `看了 ${scanned} 条素材，都已经在了，没有要补的。`;
+  return `新收 ${added} 条${filled ? `、补全 ${filled} 条` : ""}（共看 ${scanned} 条素材）。`;
+}
+
+export function useLedger(sagaId: string, refreshKey?: number) {
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +127,7 @@ function useLedger(sagaId: string, refreshKey?: number) {
 }
 
 /** 细线小标题：纸本里不用卡片，靠界栏线分组 */
-function Sect({ title, extra, children }: { title: string; extra?: string; children?: React.ReactNode }) {
+export function Sect({ title, extra, children }: { title: string; extra?: string; children?: React.ReactNode }) {
   return (
     <div className="nv-sect">
       <p className="nv-sect-h">{title}{extra && <span>　{extra}</span>}</p>
@@ -115,7 +136,7 @@ function Sect({ title, extra, children }: { title: string; extra?: string; child
   );
 }
 
-function Empty({ text }: { text: string }) {
+export function Empty({ text }: { text: string }) {
   return <p className="nv-empty">{text}</p>;
 }
 
@@ -132,6 +153,11 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
   const [newLine, setNewLine] = useState("");
   const [newPayoff, setNewPayoff] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  /** 起线草稿（2026-11-29）：先出草稿、玩家挑，确认才落库——照小说模式那条链 */
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftBrief, setDraftBrief] = useState("");
+  const [drafts, setDrafts] = useState<Array<{ title: string; description: string; type: "main" | "side"; visibility: "open" | "hidden" }>>([]);
+  const [draftBusy, setDraftBusy] = useState(false);
 
   const act = async (body: Record<string, unknown>, key?: string) => {
     setBusy(key || "act");
@@ -140,14 +166,68 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
     finally { setBusy(null); }
   };
 
+  /**
+   * 起线草稿（2026-11-29）：调一次模型，**不落库**。
+   *
+   * 为什么非要草稿这一层：AI 猜出来的线会立刻开始吃后续事件（锚词挂线），
+   * 玩家若连否掉的机会都没有，等于让模型替他决定"这故事由哪几条线组成"。
+   */
+  const genDrafts = async () => {
+    setDraftBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/narrative`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "draftLines", brief: draftBrief.trim() }),
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j?.ok) throw new Error(j?.error || "没起出来");
+      const list = Array.isArray(j.drafts) ? j.drafts : [];
+      setDrafts(list);
+      if (list.length === 0) setErr("未生成可用故事线，请调整描述后重试。");
+    } catch (e: any) {
+      setErr(e?.message || "没起出来");
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const adoptDraft = async (d: (typeof drafts)[number], i: number) => {
+    await act(
+      {
+        action: "createLine",
+        title: d.title,
+        type: d.type,
+        description: d.description,
+        visibility: d.visibility,
+        origin: "ai",
+      },
+      `draft${i}`,
+    );
+    // 只有真的落库成功才从草稿里拿掉（act 内部失败只 setErr，不抛）
+    setDrafts((prev) => prev.filter((_, k) => k !== i));
+  };
+
   if (loading) return <Empty text="正在翻开叙事账本…" />;
   if (error) return <Empty text={error} />;
   if (!data) return <Empty text="暂无叙事账本" />;
 
   const { ledger, stage, summary } = data;
-  const mains = ledger.storylines.filter((s) => s.type === "main");
-  const sides = ledger.storylines.filter((s) => s.type === "side");
-  const selected = ledger.storylines.find((s) => s.id === selectedId) || mains[0] || ledger.storylines[0] || null;
+  /**
+   * 分组（2026-11-29）：先按"明/暗"分，再按"主线/旁线"分。
+   *
+   * 用户原话：「故事线不是真正主线支线，支持自定义与自我生成线（小说界面都有）
+   * ……支线不一定与主角有关，可能是暗线，只会默默出结果，可能主角一直不知道」。
+   * 所以界面上必须分开的两件事：
+   *   · 明线（主角能感知）——主线 + 旁线，玩家看得到；
+   *   · 暗线（主角不知道）——只有上帝视角能看见，普通视角连标题都不出现（后端已过滤）。
+   */
+  const openLines = ledger.storylines.filter((s) => s.visibility !== "hidden");
+  const hiddenLines = ledger.storylines.filter((s) => s.visibility === "hidden");
+  const mains = openLines.filter((s) => s.type === "main");
+  const sides = openLines.filter((s) => s.type === "side");
+  const selected = ledger.storylines.find((s) => s.id === selectedId) || mains[0] || openLines[0] || null;
   const stats = computePayoffStats(ledger.commitments);
   // 因果种子拆成「埋着的 / 已经回响」——这是玩家自己埋下的伏笔，和账本里的
   // commitments 不是同一批数据：前者由引擎在剧情里种，后者是五状态台账。
@@ -193,9 +273,9 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
       {/* ── 故事线：左树 + 四区 ── */}
       {view === "lines" && (
         <>
-          <Sect title="故事线" extra={`${mains.length} 主线 · ${sides.length} 支线`}>
-            {ledger.storylines.length === 0 ? (
-              <Empty text="还没有故事线。你做过的事会自动长成一条线，也可以自己开一条。" />
+          <Sect title="明线" extra={`${mains.length} 主线 · ${sides.length} 旁线`}>
+            {openLines.length === 0 ? (
+              <Empty text="暂无故事线。已发生的事将自动归线；如需其他走向，可自行创建。" />
             ) : (
               <div className="nv-line-tree">
                 {mains.map((m) => (
@@ -215,17 +295,74 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
               <input
                 className="nv-input"
                 value={newLine}
-                placeholder="新开一条支线（不写就是不派任务）"
+                placeholder="新建故事线，例：盐铁改制"
                 onChange={(e) => setNewLine(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && newLine.trim()) {
-                    act({ action: "createLine", title: newLine.trim(), type: "side" }, "newLine");
+                    act({ action: "createLine", title: newLine.trim(), type: "side", visibility: "open" }, "newLine");
                     setNewLine("");
                   }
                 }}
               />
+              <button
+                className="nv-draft-toggle"
+                onClick={() => setDraftOpen((v) => !v)}
+                aria-expanded={draftOpen}
+                title="基于已发生的事生成故事线草稿，供玩家筛选"
+              >
+                {draftOpen ? "收起" : "让它起线"}
+              </button>
             </div>
+
+            {/* 起线草稿：一句话要求 → 三张候选 → 留下 / 不要。不落库就不吃后续事件 */}
+            {draftOpen && (
+              <div className="nv-draft">
+                <div className="nv-draft-row">
+                  <input
+                    className="nv-input"
+                    value={draftBrief}
+                    placeholder="期望的故事线，可留空。例：盐铁改制暗线"
+                    onChange={(e) => setDraftBrief(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !draftBusy) { e.preventDefault(); void genDrafts(); }
+                    }}
+                  />
+                  <button className="nv-draft-go" disabled={draftBusy} onClick={() => void genDrafts()}>
+                    {draftBusy ? "在想…" : "起线"}
+                  </button>
+                </div>
+                {drafts.map((d, i) => (
+                  <div className="nv-draft-card" key={`${d.title}-${i}`}>
+                    <p className="nv-draft-t">
+                      {d.title}
+                      <span>
+                        {d.type === "main" ? "主线" : "旁线"} · {d.visibility === "hidden" ? "暗" : "明"}
+                      </span>
+                    </p>
+                    {d.description && <p className="nv-draft-d">{d.description}</p>}
+                    <div className="nv-draft-acts">
+                      <button disabled={busy !== null} onClick={() => void adoptDraft(d, i)}>留下</button>
+                      <button disabled={busy !== null} onClick={() => setDrafts((prev) => prev.filter((_, k) => k !== i))}>
+                        不要
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Sect>
+
+          {/* 暗线：主角不知道的线。只有上帝视角能拿到（后端已过滤），这里再标一句为什么看得见 */}
+          {data.canSeeHidden && hiddenLines.length > 0 && (
+            <Sect title="暗线" extra={`${hiddenLines.length} 条 · 仅上帝视角可见`}>
+              <div className="nv-line-tree">
+                {hiddenLines.map((s) => (
+                  <LineRow key={s.id} line={s} selected={selected?.id === s.id} onPick={() => setSelectedId(s.id)} />
+                ))}
+              </div>
+              <p className="nv-hint">这些线主角不知道，但它们自己在往前走。要让它变成明线，就在下面点「转为明线」。</p>
+            </Sect>
+          )}
 
           {selected && (
             <>
@@ -251,7 +388,28 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
                     </button>
                   )}
                   <button disabled={busy !== null} onClick={() => act({ action: "switchLineType", lineId: selected.id, type: selected.type === "main" ? "side" : "main" }, "switch")}>
-                    转为{selected.type === "main" ? "支线" : "主线"}
+                    转为{selected.type === "main" ? "旁线" : "主线"}
+                  </button>
+                  {/* 明暗（2026-11-29）：主角知不知道这条线。改的只是记账口径，不动事件。 */}
+                  <button
+                    disabled={busy !== null}
+                    onClick={() =>
+                      act(
+                        {
+                          action: "setLineVisibility",
+                          lineId: selected.id,
+                          visibility: selected.visibility === "hidden" ? "open" : "hidden",
+                        },
+                        "vis",
+                      )
+                    }
+                    title={
+                      selected.visibility === "hidden"
+                        ? "改成明线：主角之后能察觉这条线的存在"
+                        : "改成暗线：主角不知道它在走，只有上帝视角看得见"
+                    }
+                  >
+                    {selected.visibility === "hidden" ? "转为明线" : "转为暗线"}
                   </button>
                 </div>
                 {(() => {
@@ -262,7 +420,7 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
 
               <Sect title="章节时间轴" extra={`${timeline.length} 条`}>
                 {timeline.length === 0 ? (
-                  <Empty text="时间轴会在你行动时自动记录关键节点——先去做点什么，回来就能看到它长出来。" />
+                  <Empty text="行动时自动记录关键节点。" />
                 ) : (
                   <ol className="nv-timeline">
                     {timeline.slice(-12).map((e) => (
@@ -278,7 +436,7 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
 
               <Sect title="线索集" extra={`${clues.length} 条`}>
                 {clues.length === 0 ? (
-                  <Empty text="伏笔、物证、人物备注都可以记在这里——别漏掉自己挖的坑。" />
+                  <Empty text="伏笔、物证与人物备注均可记录于此。" />
                 ) : (
                   <div className="nv-clues">
                     {clues.map((c) => (
@@ -385,7 +543,7 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
               <input
                 className="nv-input"
                 value={newPayoff}
-                placeholder="自己埋一条伏笔（写一句想以后收的事）"
+                placeholder="记录一条伏笔"
                 onChange={(e) => setNewPayoff(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && newPayoff.trim()) {
@@ -439,12 +597,14 @@ export function NarrativeStoryPanel({ sagaId, refreshKey }: Props) {
   );
 }
 
-function LineRow({ line, child, selected, onPick }: { line: SagaStoryline; child?: boolean; selected: boolean; onPick: () => void }) {
+export function LineRow({ line, child, selected, onPick }: { line: SagaStoryline; child?: boolean; selected: boolean; onPick: () => void }) {
   const p = computeStorylineProgress(line);
   return (
     <button className={`nv-line-row${child ? " child" : ""}${selected ? " on" : ""}`} onClick={onPick}>
       <span className="nv-line-type">{LINE_TYPE_LABEL[line.type]}</span>
       <span className="nv-line-title">{line.title}</span>
+      {/* 暗线（2026-11-29）：只有上帝视角会看到这一格；一个「暗」字就够，不另外解释 */}
+      {line.visibility === "hidden" && <span className="nv-line-vis">暗</span>}
       <span className="nv-line-status">
         {line.status !== "active" ? LINE_STATUS_LABEL[line.status] : `${line.events.filter((e) => e.kind !== "CLUE").length} 事`}
       </span>
@@ -494,6 +654,15 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<WorldCategory | "all">("all");
   const [probe, setProbe] = useState("");
+  /**
+   * 召回预览默认收起（2026-11-29 用户：「显示不全」「用语不好」）。
+   *
+   * 它是个**验证工具**，不是日常动作：玩家十次打开世界页，九次是来改某一条，
+   * 一次才是来问"这句话会带哪几条"。默认摊开一个输入框，等于把工具当门面——
+   * 一屏先被它吃掉两行，真正的列表反而看不见。
+   * 收成一行小字，想验的人点开，不验的人当它不存在。
+   */
+  const [probeOpen, setProbeOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ title: "", content: "", keys: "", category: "custom" as WorldCategory });
   const [newCard, setNewCard] = useState("");
@@ -553,19 +722,7 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
    */
   const here = data?.here || "";
   const probeTicket = [probe.trim(), here].filter(Boolean).join("\n");
-  /**
-   * 导入的回执要说人话（2026-11-28）：
-   * 「新收 0 条、补全 0 条」和「点了个没反应的按钮」在界面上长得一模一样——
-   * 玩家会以为自己点错了，然后反复点。
-   */
-  const importSay = (r: { added?: number; filled?: number; scanned?: number }) => {
-    const added = r?.added ?? 0;
-    const filled = r?.filled ?? 0;
-    const scanned = r?.scanned ?? 0;
-    if (!scanned) return "没找到可搬的素材——这本还没有世界书条目或表格。";
-    if (!added && !filled) return `看了 ${scanned} 条素材，都已经在了，没有要补的。`;
-    return `新收 ${added} 条${filled ? `、补全 ${filled} 条` : ""}（共看 ${scanned} 条素材）。`;
-  };
+  const importSay = describeImport;
   const probed = useMemo(
     () => (probe.trim() ? pickSagaLore(cards, [], probeTicket).cards : []),
     [cards, probeTicket, probe],
@@ -609,13 +766,14 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
           <span className="nv-stage-k">世界素材</span>
           <span className="nv-stage-v">{cards.length} 条</span>
           <span className="nv-mat-kpi">
-            常驻 {residentN} · 按需 {approved.length - residentN}
+            每轮都带 {residentN} · 提到才带 {approved.length - residentN}
             {pendingN > 0 ? ` · 待定 ${pendingN}` : ""}
           </span>
         </div>
+        {/* 一行说清它是什么。旧版三行里有一句「位置有限，骨相才配常驻」——
+            「骨相」是行话，玩家不知道那是"地理/势力/力量体系"的意思，等于没说。 */}
         <p className="nv-stage-note">
-          作者已经写好的设定都在这里：进游戏那一刻整库搬过来，之后改哪条、下一轮 AI 就用哪条。
-          「常驻」每轮都带；「按需」只有正文写到它才带——位置有限，骨相才配常驻。
+          作者写好的设定都在这儿。改哪一条，下一轮 AI 就按哪一条来。
         </p>
       </div>
 
@@ -635,30 +793,43 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
         </div>
       )}
 
-      {/* ② 召回预览：让"会不会被用上"变成看得见的事 */}
+      {/* ② 召回预览：收成一行。点开才占位置——它不是门面，是验证工具 */}
       <div className="nv-mat-probe">
-        <div className="nv-mat-probe-row">
+        <button
+          className="nv-mat-probe-toggle"
+          onClick={() => setProbeOpen((v) => !v)}
+          aria-expanded={probeOpen}
+        >
           <span className="nv-mat-probe-k">会带哪几条</span>
-          <input
-            className="nv-input"
-            value={probe}
-            placeholder="写一句你打算做的事，比如「我去天临城北宅」"
-            onChange={(e) => setProbe(e.target.value)}
-          />
-        </div>
-        {probe.trim() ? (
-          probed.length === 0 ? (
-            <p className="nv-mat-probe-out">一条都不命中——本轮只会带常驻设定。换个具体的名字试试。</p>
-          ) : (
-            <p className="nv-mat-probe-out">
-              <em>{probed.length} 条</em>
-              {probed.slice(0, 8).map((c) => (
-                <span key={c.id} className="nv-mat-chip">{c.title}</span>
-              ))}
-              {probed.length > 8 && <span className="nv-mat-chip">…</span>}
-            </p>
-          )
-        ) : null}
+          <span className="nv-mat-probe-lead">
+            {probe.trim() && !probeOpen ? `已试「${probe.trim()}」` : "输入试探内容"}
+          </span>
+          <span className="nv-mat-probe-caret">{probeOpen ? "收起" : "试试"}</span>
+        </button>
+        {probeOpen && (
+          <div className="nv-mat-probe-body">
+            <input
+              className="nv-input"
+              value={probe}
+              placeholder="比如：我去北门城楼"
+              autoFocus
+              onChange={(e) => setProbe(e.target.value)}
+            />
+            {probe.trim() ? (
+              probed.length === 0 ? (
+                <p className="nv-mat-probe-out">一条都不命中——本轮只会带每轮都带的设定。换个具体的名字试试。</p>
+              ) : (
+                <p className="nv-mat-probe-out">
+                  <em>{probed.length} 条</em>
+                  {probed.slice(0, 8).map((c) => (
+                    <span key={c.id} className="nv-mat-chip">{c.title}</span>
+                  ))}
+                  {probed.length > 8 && <span className="nv-mat-chip">…</span>}
+                </p>
+              )
+            ) : null}
+          </div>
+        )}
       </div>
 
       {/* ③ 工具行 */}
@@ -684,21 +855,6 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
         </select>
       </div>
 
-      <div className="nv-mat-acts">
-        <button
-          disabled={busy === "import"}
-          onClick={() => act({ action: "importMaterials" }, "import", importSay)}
-          title="把作者写的世界书条目和表格行再搬一次进来（只补空白，不覆盖）"
-        >
-          再导一次
-        </button>
-        {pendingN > 0 && (
-          <button disabled={busy === "approve"} onClick={() => act({ action: "bulkApprove" }, "approve", "全部确认了。")}>
-            全确认（{pendingN}）
-          </button>
-        )}
-      </div>
-
       {err && <p className="nv-err">{err}</p>}
       {note && <p className="nv-mat-note">{note}</p>}
 
@@ -716,10 +872,10 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
                 <button className="nv-mat-row" onClick={() => toggleOpen(c)}>
                   <span className="nv-mat-t">{c.title}</span>
                   <span className="nv-mat-cat">{shortCat(c.category)}</span>
-                  <span className={`nv-mat-d${c.depth <= 2 ? " res" : ""}`}>{c.depth <= 2 ? "常驻" : "按需"}</span>
-                  {/* 「会带」而不是「命中」：常驻的卡这轮会被带，不代表这轮提到了它。
+                  <span className={`nv-mat-d${c.depth <= 2 ? " res" : ""}`}>{c.depth <= 2 ? "每轮" : "提到"}</span>
+                  {/* 「会带」而不是「命中」：每轮都带的卡这轮会被带，不代表这轮提到了它。
                       标"命中"会让八条常驻都亮红标，玩家以为句句都在提这些名字。 */}
-                  {hit && <span className="nv-mat-hit">会带</span>}
+                  {hit && <span className="nv-mat-hit">用上</span>}
                   {c.reviewStatus === "pending" && <span className="nv-mat-pend">待定</span>}
                 </button>
 
@@ -755,7 +911,7 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
                       className="nv-mat-body"
                       rows={5}
                       value={draft.content}
-                      placeholder="这条设定是什么？写清「是什么」就够，AI 自己会用它。"
+                      placeholder="该条目的内容。叙事会据此理解世界。"
                       onChange={(e) => setDraft({ ...draft, content: e.target.value })}
                     />
                     <div className="nv-mat-btns">
@@ -786,12 +942,12 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
                           act(
                             { action: "patchCard", id: c.id, patch: { depth: c.depth <= 2 ? 3 : 2 } },
                             c.id,
-                            c.depth <= 2 ? "改成按需：提到才带。" : "改成常驻：每轮都带。",
+                            c.depth <= 2 ? "改成提到才带：正文写到才用。" : "改成每轮都带：每轮都进提示词。",
                           )
                         }
-                        title="常驻每轮都进提示词；按需只有正文写到才进。位置有限，别让太多东西常驻。"
+                        title="每轮携带：始终注入；按需携带：正文提及时注入。"
                       >
-                        {c.depth <= 2 ? "改按需" : "改常驻"}
+                        {c.depth <= 2 ? "改提到才带" : "改每轮都带"}
                       </button>
                       <button
                         disabled={busy === c.id}
@@ -826,11 +982,28 @@ export function NarrativeLorePanel({ sagaId, refreshKey }: Props) {
         </div>
       )}
 
+      {/* 工具动作沉到底部（2026-11-29）：它们是低频动作，摆在统计下面会把列表往下推，
+          一屏就看不到几张卡。放在「加一条」旁边，找的时候在同一个地方。 */}
+      <div className="nv-mat-acts">
+        <button
+          disabled={busy === "import"}
+          onClick={() => act({ action: "importMaterials" }, "import", importSay)}
+          title="把作者写的世界书条目和表格行再搬一次进来（只补空白，不覆盖）"
+        >
+          再导一次
+        </button>
+        {pendingN > 0 && (
+          <button disabled={busy === "approve"} onClick={() => act({ action: "bulkApprove" }, "approve", "全部确认了。")}>
+            全确认（{pendingN}）
+          </button>
+        )}
+      </div>
+
       <div className="nv-add-row">
         <input
           className="nv-input"
           value={newCard}
-          placeholder="加一条自己的设定（名字就够，类别自动归）"
+          placeholder="新增条目（名称即可，分类自动判定）"
           onChange={(e) => setNewCard(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;

@@ -523,7 +523,7 @@ function WorldSetupInner() {
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="给世界起个名（可不填）"
+            placeholder="世界名称，可不填"
             className="w-44 shrink-0 border-b border-transparent bg-transparent px-0.5 py-1 text-sm font-semibold outline-none placeholder:font-normal placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50"
           />
           {/* 前置地理骨架：一行一条链，最外面的在前。留空就退回"走到才长"。 */}

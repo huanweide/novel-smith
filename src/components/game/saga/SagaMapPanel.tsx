@@ -3,13 +3,18 @@
 /**
  * 游戏本地图（右栏「地图」页签）
  *
- * 移植自 novel-forge 的世界地图，判据原样保留：
- *   · 走格子表，不做力导向——同一份数据每次打开都在同一格，玩家能对着念、能核对；
- *   · 人物在格内按固定顺序排（主角 → 关系权重），不交给布局引擎；
- *   · 不知道在哪的人进「行踪不明」，不推测、不硬塞。
+ * 2026-11-29 用户定了口径：「地图系统不太需要关注 NPC 具体在哪，只要有地图即可」。
+ * 所以这一版把人物层整个拿掉——格内不再列人名、没有「空无一人」、顶部不报人数、
+ * 也不再列「行踪不明」。地图只回答三件事：
+ *   · 这一层有哪些地方（一个字的装置类型 + 名字）
+ *   · 我在哪（朱框）
+ *   · 这地方里有什么（「这儿有什么」）
+ * 人在哪去看「人」那一栏和走动面板——一张图不该同时当户口册。
  *
- * 数据全部来自 /api/game/scene（与意图盘同源），不额外请求、不另算一次，
- * 否则会出现"左栏说他在场、地图说他在别处"这种自相矛盾。
+ * 嵌套判据原样保留（世界 › 域 › 州 › 城 › 处）：
+ *   点别处＝前往（真的走一趟），点自己脚下＝进入（换角度，不动人）。
+ *
+ * 数据全部来自 /api/game/scene（与意图盘同源），不额外请求、不另算一次。
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,8 +48,6 @@ interface Props {
   round: number;
   /** 点格子 → 真的移动（位置写进存档），不是只往输入框打一行字 */
   onGoto?: (name: string) => void;
-  /** 点人名 → 打开这个人的人物卡 */
-  onPerson?: (name: string) => void;
   /** 后端权威当前位置（故事里的时间由叙事决定，地图不再冒充算得准） */
   currentPlace?: string;
 }
@@ -58,7 +61,7 @@ const EMPTY: SagaMap = {
   stats: { places: 0, people: 0, placed: 0, unplaced: 0 },
 };
 
-export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace }: Props) {
+export function SagaMapPanel({ sessionId, round, onGoto, currentPlace }: Props) {
   const [map, setMap] = useState<SagaMap>(EMPTY);
   const [current, setCurrent] = useState<string | undefined>();
   const [loaded, setLoaded] = useState(false);
@@ -148,8 +151,6 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
   const nest = map.nest;
   const crumb = nest?.breadcrumb || [];
   const enterable = new Set(nest?.enterable || []);
-  /** 这一层有多少人：用后端算的全量（格子封顶 12 个，自己数会少报） */
-  const hereHeads = nest?.heads ?? 0;
 
   /**
    * 点一格做什么：
@@ -188,10 +189,10 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
               两行同一个名字会让人以为"这一层就叫天临城" */}
           {crumb.length ? crumb[crumb.length - 1] : focus ? focus : "这一带"}
         </span>
-        <span className="shrink-0 text-[9px] text-[var(--nv-text-tertiary)]" title={`全图 ${map.stats.places} 处 · ${map.stats.people} 人`}>
+        <span className="shrink-0 text-[9px] text-[var(--nv-text-tertiary)]" title={`全图 ${map.stats.places} 处`}>
           {/* 处数用这一层的**全部**地方，不是画出来的格子数——格子上限 12，
               超过就少报，玩家会以为这一层只有十二个地方 */}
-          {(nest?.level?.length || map.cells.filter(Boolean).length)} 处{hereHeads > 0 ? ` · ${hereHeads} 人` : ""}
+          {(nest?.level?.length || map.cells.filter(Boolean).length)} 处
         </span>
       </div>
 
@@ -246,12 +247,12 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") tapCell(cell.place); }}
                 title={
                   here && canEnter
-                    ? `你就在${cell.place}——点一下进去看看里面`
+                    ? `当前位于${cell.place}。点击进入查看。`
                     : canEnter
                       ? `前往${cell.place}（到了之后可以再进去）`
                       : `前往${cell.place}`
                 }
-                className={`flex min-h-[64px] cursor-pointer flex-col rounded-lg px-2 py-1.5 text-left transition-colors ${
+                className={`flex min-h-[46px] cursor-pointer flex-col rounded-lg px-2 py-1.5 text-left transition-colors ${
                   here
                     ? "bg-[var(--nv-creative)]/[0.12] ring-1 ring-[var(--nv-creative)]/40"
                     : "bg-[var(--nv-surface-2)] hover:bg-[var(--nv-surface-3)]"
@@ -277,28 +278,11 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
                     <span className="shrink-0 text-[8.5px] text-[var(--nv-text-tertiary)]" title="到了之后还能进去">▸</span>
                   ) : null}
                 </span>
-                <span className="mt-1 flex flex-wrap gap-1">
-                  {cell.people.length === 0 && (
-                    <span className="text-[9px] text-[var(--nv-text-tertiary)]">空无一人</span>
-                  )}
-                  {cell.people.map((p) => (
-                    <button
-                      key={p.name}
-                      onClick={(e) => { e.stopPropagation(); onPerson?.(p.name); }}
-                      title={`打开${p.name}的人物卡`}
-                      className={`rounded px-1 py-0.5 text-[9px] transition-colors ${
-                        p.isPlayer
-                          ? "bg-[var(--nv-creative)]/20 text-[var(--nv-creative)]"
-                          : "bg-[var(--nv-surface-3)] text-[var(--nv-text-secondary)] hover:bg-[var(--nv-creative)]/15 hover:text-[var(--nv-text-primary)]"
-                      }`}
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                  {cell.overflow > 0 && (
-                    <span className="self-center text-[9px] text-[var(--nv-text-tertiary)]">+{cell.overflow}</span>
-                  )}
-                </span>
+                {/* 格子里不再列人名（2026-11-29）：一张地图不该同时当户口册。
+                    只在自己脚下那一格留一句「你在这里」，其余全是地方本身。 */}
+                {here && (
+                  <span className="mt-auto text-[8.5px] leading-none text-[var(--nv-creative)]">当前所在</span>
+                )}
               </div>
             );
           })}
@@ -306,11 +290,11 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
       )}
 
       {/* 没上图的地方（2026-11-28）：不是漏了，是它还没分量——
-          世界书只写了一行、没人待着、也不是当前所在。列出来备查，不静默吞掉。 */}
+          世界书只写了一行、也不是当前所在。列出来备查，不静默吞掉。 */}
       {(map.unshown?.length || 0) > 0 && (
         <section>
           <p className="mb-1 text-[9px] text-[var(--nv-text-tertiary)]">
-            还没成地方（只提过名字，没写进去过，也没人在）
+            还没成地方（只提过名字）
           </p>
           <div className="flex flex-wrap gap-1">
             {map.unshown!.slice(0, 10).map((u) => (
@@ -326,18 +310,9 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
         </section>
       )}
 
-      {map.unplaced.length > 0 && (
-        <section>
-          <p className="mb-1 text-[9px] text-[var(--nv-text-tertiary)]">行踪不明（档案里没有记位置）</p>
-          <div className="flex flex-wrap gap-1">
-            {map.unplaced.slice(0, 8).map((p) => (
-              <span key={p.name} className="rounded bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[9.5px] text-[var(--nv-text-tertiary)]">
-                {p.name}
-              </span>
-            ))}
-          </div>
-        </section>
-      )}
+      {/* 「行踪不明」与「与你的关系」两块已删（2026-11-29）。
+          前者是"谁不知道在哪"，后者是人物好感——都不是地图该回答的事。
+          地图只回答：这一层有哪些地方、我在哪、这地方里有什么。 */}
 
       {/* 这儿有什么（P3）：地图回答"我在哪"，这一块回答"这地方有什么" */}
       <PlaceContent sessionId={sessionId} round={round} />
@@ -365,9 +340,8 @@ export function SagaMapPanel({ sessionId, round, onGoto, onPerson, currentPlace 
       )}
 
       <p className="text-[9px] leading-snug text-[var(--nv-text-muted)]">
-        位置来自存档，不是猜的；空着就是不知道，不硬塞。点别处的格子是真的去一趟，
-        点自己脚下那一格是进去看里面（有「进」字的那种）。点人名打开人物卡。
-        这个地方本身写在什么，去左抽屉「世界」里看——那里能改。
+        位置来自存档，不是猜的。点别处的格子是真的去一趟，点脚下这一格是进去看里面（有「进」字的那种）。
+        人在哪看左栏「角色」——这张图只管地方。
       </p>
     </div>
   );

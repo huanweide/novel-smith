@@ -20,9 +20,10 @@ import {
   plantFromSeeds,
 } from "./foreshadow";
 import { adoptMilestones, ensureAutoMain } from "./storyline";
+import { growLines } from "./grow";
 import { recordChapter, stageOf } from "./worldline";
 import { registerEntities, registerCard } from "./worldcard";
-import type { NarrativeLedger, SagaWorldCard } from "./types";
+import type { NarrativeLedger, SagaLineStyle, SagaWorldCard } from "./types";
 import { emptyLedger, normalizeLedger } from "./ledger";
 
 /** 引擎一轮的真实产出（字段全部来自 game_done / parsed，不臆造） */
@@ -44,6 +45,26 @@ export interface RoundSignals {
   triggeredSeeds: CausalitySeed[];
   /** 上一轮账本里的阶段 key（用于判断是否跨阶段） */
   prevStageKey?: string;
+  /**
+   * 线的走法（2026-11-29）：工作台三选一，默认 core。
+   * 只影响「开新线的门槛」，不影响正文怎么写、不影响已有线。
+   */
+  lineStyle?: SagaLineStyle;
+  /**
+   * 本轮要检查的专名（角色名录 + 新实体 + 称号）。
+   *
+   * 为什么不是只传新实体：主题第一次出现时是"新"的，之后几轮不再是新实体，
+   * 只统计新实体的话，一条线永远等不到第二轮的证据。名录是稳定的事实源。
+   */
+  knownNames?: string[];
+  /** 主角名：判断一条线是不是「主角根本不在场」时要用 */
+  playerName?: string;
+  /**
+   * 这一拍（2026-11-29）：模型给的 BEAT| 一行，本轮实际发生了什么。
+   * 只进时间轴，不进因果、不派任务。写空就空着——不拿玩家行动兜底，
+   * 否则时间轴会变成 15 条「我去了某地」的流水账。
+   */
+  beat?: string;
 }
 
 export interface NarrativeDiscovery {
@@ -124,6 +145,11 @@ export function syncRound(previous: NarrativeLedger | null | undefined, sig: Rou
 
   // ── 4. 真实发生的大事 → 故事线时间轴（协同点 D）───────────────
   const milestones: Array<{ title: string; kind?: "MILESTONE" | "CLUE"; tag?: string; content?: string }> = [];
+  // 这一拍先放：它是本轮自身发生的事，比「种下某因」更该占时间轴第一格。
+  // 原来这里只有因果/伏笔/称号，普通玩法（既不种因也不得号）的时间轴永远是空的。
+  if (sig.beat && sig.beat.trim().length >= 2) {
+    milestones.push({ title: sig.beat.trim().slice(0, 60), kind: "MILESTONE" });
+  }
   for (const s of sig.plantedSeeds || []) {
     milestones.push({
       title: `种下${s.type}·${s.subject}`.slice(0, 80),
@@ -154,6 +180,36 @@ export function syncRound(previous: NarrativeLedger | null | undefined, sig: Rou
     discoveries.push(disc("event", `里程碑·${e.title}`));
   }
 
+  // ── 4.5 自己长线（2026-11-29，用户第二条路）─────────────────────
+  // 不调模型：同一个专名跨了至少两轮、累计够多，才配有一条自己的线；
+  // 一次对话 / 一次赶路只出现在一轮里，永远成不了线。
+  const grow = growLines(storylines, {
+    round,
+    style: sig.lineStyle || "core",
+    milestones,
+    names: [
+      ...(sig.newEntities || []).map((e) => e.name).filter(Boolean),
+      ...(sig.knownNames || []),
+      ...(sig.titles || []),
+      /**
+       * 本轮正文真的提到的势力 / 地名（世界卡）。
+       * 没有这一路，自动线只能围着人名转——「盐铁改制」「东宫易储」这种
+       * 主题既不是人也不是新实体，永远长不出来。
+       * 只取正文里出现过的，不做全库扫描。
+       */
+      ...worldCards
+        .filter((c) => c.reviewStatus === "approved" && narrativeText.includes(c.title))
+        .slice(0, 12)
+        .map((c) => c.title),
+    ],
+    playerName: sig.playerName,
+    narrative: narrativeText,
+  });
+  storylines = grow.storylines;
+  for (const l of grow.opened.slice(0, 2)) {
+    discoveries.push(disc("event", `新线·${l.title}`));
+  }
+
   // ── 5. 跨章编年 + 6 阶段（协同点 E）───────────────────────────
   const ch = recordChapter(base.chronicle, {
     chapterIndex: sig.chapterIndex,
@@ -176,6 +232,8 @@ export function syncRound(previous: NarrativeLedger | null | undefined, sig: Rou
     detected.recovered.length > 0 ||
     entReg.added.length > 0 ||
     adopted.added.length > 0 ||
+    grow.opened.length > 0 ||
+    grow.enriched.length > 0 ||
     ch.added ||
     base.updatedRound !== round;
 
@@ -219,6 +277,14 @@ export interface EngineTurnSignals {
   /** markSeedTriggered 之后的完整种子库（含历史已兑现的） */
   settledSeeds: CausalitySeed[];
   meta?: { chapterIndex: number; chapterTitle: string; totalChapters: number; worldTime?: string };
+  /** 线的走法（2026-11-29）：工作台三选一 */
+  lineStyle?: SagaLineStyle;
+  /** 要统计的专名（角色名录） */
+  knownNames?: string[];
+  /** 主角名：判断暗线用 */
+  playerName?: string;
+  /** 这一拍（2026-11-29）：模型给的 BEAT| 一行 */
+  beat?: string;
 }
 
 export function toRoundSignals(x: EngineTurnSignals): RoundSignals {
@@ -237,5 +303,9 @@ export function toRoundSignals(x: EngineTurnSignals): RoundSignals {
     triggeredSeeds: (x.settledSeeds || []).filter(
       (s) => s.triggered && s.triggeredRound === x.round,
     ),
+    lineStyle: x.lineStyle,
+    knownNames: x.knownNames,
+    playerName: x.playerName,
+    beat: x.beat,
   };
 }

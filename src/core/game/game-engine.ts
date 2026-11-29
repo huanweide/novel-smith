@@ -19,7 +19,7 @@ import { STATUS_COMPLETED, STATUS_CONFIRMED, STATUS_DRAFTING } from "@/core/stor
 import { buildGameSystemPrompt, buildActionPrompt, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
 import { combatConstraint } from "./combat";
 import { arbitrateRoll, computeAdjustments, nextRollStats, judgeRoll, rateLabel, type RollStats } from "./roll-arbiter";
-import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary } from "./types";
+import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary, CausalitySeed } from "./types";
 import { validateStateProposal } from "./state-proposal";
 // R9 自由度扩展：因果链 / 声明事实 / 目标 / 扩展态容器
 import { extractCausalitySeeds, markSeedTriggered, mergeSeeds } from "./causality-ledger";
@@ -73,7 +73,8 @@ import {
   deathSettlementAllowed, attemptLabel, attemptHint,
 } from "./attempt";
 // 叙事系统移植：账本信封 / 提示词上下文 / 每轮协同推进
-import { readNarrative, writeEnvelope } from "./narrative/ledger";
+import { readNarrative, writeEnvelope, envelopeSeeds } from "./narrative/ledger";
+import { noteNpcChapter } from "./narrative/storyline";
 import { buildNarrativeContext } from "./narrative/context";
 import { selectByDepthKeys, type DepthKeyItem } from "./narrative/worldcard";
 import { buildLoreTicketText, type LoreTicketState } from "./narrative/lore-ticket";
@@ -738,6 +739,9 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
       text: recentText,
       // 世界设定统一由下面的 worldLore 注入（同一批卡），这里不再写第二遍
       skipWorldCards: true,
+      // 因果种子与账本同住一个信封的两个键（2026-11-29）：只给 ledger 会漏掉「因」，
+      // 提示词里就只剩伏笔那一半，玩家在工作台手记的因永远进不去。
+      seeds: envelopeSeeds(saga.causality) as CausalitySeed[],
     });
 
     let snap: any = {};
@@ -2262,7 +2266,9 @@ async function* runLockedTurn(
   if (session.sagaId) {
     const prevSaga = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
-      select: { causality: true },
+      // worldSettings 只为了拿「线的走法」（2026-11-29）：工作台选的那一档决定
+      // 本轮允不允许自己开新线、多容易开；它不影响正文。
+      select: { causality: true, worldSettings: true },
     });
     const prevRaw = prevSaga?.causality;
     // 胶水逻辑抽成纯函数（toRoundSignals），可单测，不需跑 LLM 回合验证
@@ -2278,6 +2284,13 @@ async function* runLockedTurn(
       plantedSeeds,
       settledSeeds,
       meta: ctx.sagaMeta,
+      // 线自己长（2026-11-29）：走法来自工作台；候选专名来自角色名录——
+      // 只统计新实体永远等不到第二轮的证据（第二轮它就不新了）。
+      lineStyle: normalizeWorldSettings(prevSaga?.worldSettings).lineStyle,
+      knownNames: (ctx.characters || []).map((c) => c.name).filter(Boolean),
+      playerName: ctx.playAsName || "",
+      // 这一拍（2026-11-29）：时间轴从此有东西可挂，不再只有因果/称号才记
+      beat: parsed.beat,
     }));
     narrativeDiscoveries = capDiscoveries(sync.discoveries);
     // 信封写回：保留因果种子 + 叙事账本，老存档的其它键也原样保留
@@ -3061,6 +3074,10 @@ export async function endGameAndExport(sessionId: string): Promise<{
   qualityScore: number | null;
   /** v3.1.133 对比模式：作者进入游戏时刻的原正文快照（供导出后二选一保留） */
   originalContent: string;
+  /** 收尾时自动起的章名（玩家自己改过名、或风格设为 off 时为空） */
+  chapterTitle?: string;
+  /** 收尾后备好的下一章章号（游戏本模式才有） */
+  nextChapterIndex?: number;
 }> {
   const session = await prisma.gameSession.findUnique({
     where: { id: sessionId },
@@ -3111,10 +3128,17 @@ export async function endGameAndExport(sessionId: string): Promise<{
 
   // 收尾口径必须跟当前叙事视点一致，否则上帝/第三人称收尾突然变回「你」会跳戏
   let endingPersonaRule = "";
+  /**
+   * 章名（2026-11-29 用户：「每章自动给章名（可自定义选择风格）」）。
+   *
+   * 不额外调一次模型——收尾这次本来就在写正文，让它顺带交三个候选。
+   * 风格存在 saga.worldSettings.chapterTitleStyle，玩家改风格只影响之后收的章。
+   */
+  let titleStyle = "classic";
   if (isSaga) {
     const book = await prisma.gameSaga.findUnique({
       where: { id: session.sagaChapter!.sagaId },
-      select: { narrativeMode: true, playAsName: true },
+      select: { narrativeMode: true, playAsName: true, worldSettings: true },
     });
     const emode = book?.narrativeMode || "first";
     const elens = (book?.playAsName || "主角").trim();
@@ -3123,7 +3147,22 @@ export async function endGameAndExport(sessionId: string): Promise<{
       : emode === "third"
         ? `本章收尾用第三人称写「${elens}」（${elens}／他／她），不要用「你」。`
         : "本章收尾用第二人称「你」写主角。";
+    const ws = (book?.worldSettings || {}) as Record<string, unknown>;
+    titleStyle = typeof ws.chapterTitleStyle === "string" ? ws.chapterTitleStyle : "classic";
   }
+
+  /** 章名风格：只影响"叫什么"，不影响正文怎么写 */
+  const TITLE_STYLE_RULE: Record<string, string> = {
+    classic: "章名走旧小说回目的味道：四到七个字，可用意象（如「雪夜叩门」「灯下无书」），不要写成一句话，不带标点。",
+    plain: "章名白描：直接写这一章真正发生的那件事（如「北门城楼」「交割盐引」），四到七个字，不修饰、不抒情。",
+    suspense: "章名留悬念：点出这一章里那个没说破的东西（如「他没说那把钥匙」），四到七个字，不解释。",
+    off: "",
+  };
+  const titleRule = titleStyle === "off"
+    ? ""
+    : `\n\n${TITLE_STYLE_RULE[titleStyle] || TITLE_STYLE_RULE.classic}
+正文写完后，另起一行，只输出三个章名候选，格式严格如下（不要引号、不要解释、不要编号）：
+#章名# 候选1｜候选2｜候选3`;
 
   // 3. 调用 LLM 生成结尾
   const llmConfig = await getEffectiveConfig();
@@ -3149,6 +3188,8 @@ export async function endGameAndExport(sessionId: string): Promise<{
 
 要求：自然、有画面感、像正常小说章节一样收尾。不要出现任何游戏标记。`;
   }
+  // 章名要求挂在两种收尾口径之后：有钩子也好、没钩子也好，都要交三个候选
+  if (titleRule) endingPrompt += titleRule;
 
   const messages = [
     {
@@ -3174,7 +3215,21 @@ export async function endGameAndExport(sessionId: string): Promise<{
     }
   } catch {
     // 如果 LLM 调用失败，用一个简单的收尾
-    endingNarrative = "\n\n——本章完——";
+    // 2026-11-29：不再写「本章完」——章是停顿，不是全书结束
+    endingNarrative = "\n\n——本章收束——";
+  }
+
+  // 剥出章名候选（只认行首独立那一行；模型偶尔会把它混进正文中间，那种不动）
+  let titleCandidates: string[] = [];
+  const nameLine = endingNarrative.match(/^[ \t]*[#＃]章名[#＃][ \t]*(.+)$/m);
+  if (nameLine) {
+    titleCandidates = nameLine[1]
+      .split(/[｜|、,，/]/)
+      .map((s) => s.trim().replace(/^[「『"'“]|[」』"'”]$/g, ""))
+      .filter((s) => s.length > 0 && s.length <= 20)
+      .slice(0, 3);
+    // 章名那行不能留在正文里——玩家读到最后突然看到「#章名# 雪夜叩门｜灯下无书」
+    endingNarrative = endingNarrative.replace(nameLine[0], "").replace(/\n{3,}/g, "\n\n").trimEnd();
   }
 
   // 4. 拼接最终内容（纯正文，无游戏标记）
@@ -3190,6 +3245,10 @@ export async function endGameAndExport(sessionId: string): Promise<{
   let autoFilled = false;
   let qualityScore: number | null = null;
 
+  // 章名候选与下一章：在 saga 分支里产生，返回给前端即时上屏
+  let endingAutoTitle: string | undefined;
+  let nextChapterIndex: number | undefined;
+
   if (isSaga) {
     const el = evaluateConfirmEligibility(
       { content: finalContent, qualityScore: null },
@@ -3197,11 +3256,21 @@ export async function endGameAndExport(sessionId: string): Promise<{
       true,
     );
     qualityScore = el.score ?? null;
+    /**
+     * 章名只在"还是占位名"时才覆盖（2026-11-29）。
+     * 玩家自己改过的名字不许被模型顶掉——他写「雪夜叩门」是件作品，
+     * 模型给的是建议，不是判决。
+     */
+    const placeholderTitle = /^\s*(未命名章节|第\s*\d+\s*章)?\s*$/.test(session.sagaChapter?.title || "");
+    const autoTitle = titleCandidates[0] && placeholderTitle ? titleCandidates[0] : undefined;
+    endingAutoTitle = autoTitle;
+
     await prisma.gameSagaChapter.update({
       where: { id: session.sagaChapterId! },
       data: {
         content: finalContent,
         status: "archived",
+        ...(autoTitle ? { title: autoTitle } : {}),
       },
     });
 
@@ -3248,6 +3317,28 @@ export async function endGameAndExport(sessionId: string): Promise<{
         where: { id: sessionId },
         data: { currentRound: endingRound, totalWords: tailWords },
       });
+    }
+
+    /**
+     * 自动备好下一章（2026-11-29 用户选的第一条：「自动建下一章，停在出发前」）。
+     *
+     * 「每一章只是一次停顿，东西自然是保留的」——所以收尾不该读成"故事结束"。
+     * 这里只**建章**，不切会话、不写正文、不烧模型：
+     * 人还停在本章读收尾，目录里已经能看见第 N+1 章「未开始」；
+     * 点「继续下一程」就坐过去（openNextChapter 已建则直接坐进去）。
+     */
+    const nextIndex = (session.sagaChapter?.index ?? 0) + 1;
+    if (nextIndex > 0) {
+      nextChapterIndex = nextIndex;
+      const nextExists = await prisma.gameSagaChapter.findFirst({
+        where: { sagaId: session.sagaChapter!.sagaId, index: nextIndex },
+        select: { id: true },
+      });
+      if (!nextExists) {
+        await prisma.gameSagaChapter.create({
+          data: { sagaId: session.sagaChapter!.sagaId, index: nextIndex, title: `第${nextIndex}章` },
+        });
+      }
     }
   } else {
     const nodeId = session.nodeId!;
@@ -3326,6 +3417,8 @@ export async function endGameAndExport(sessionId: string): Promise<{
     autoFilled,
     qualityScore,
     originalContent,
+    ...(endingAutoTitle ? { chapterTitle: endingAutoTitle } : {}),
+    ...(nextChapterIndex ? { nextChapterIndex } : {}),
   };
 }
 
@@ -3522,7 +3615,7 @@ export async function writeNpcChapter(input: {
      */
     const fresh = await prisma.gameSaga.findUnique({
       where: { id: sagaId },
-      select: { characterSheets: true },
+      select: { characterSheets: true, causality: true },
     });
     const freshMap: Record<string, any> =
       fresh?.characterSheets && typeof fresh.characterSheets === "object"
@@ -3565,9 +3658,36 @@ export async function writeNpcChapter(input: {
       console.log(`[npc-turn] ${name} 这一章见了 ${minted.join("、")}，已立卡`);
     }
 
+    /**
+     * 他这一章也是**世界的一条暗线**（2026-11-29）。
+     *
+     * 用户原话：「支线不一定与主角有关……可能是暗线，只会默默出结果，
+     * 可能主角一直不知道，已经结束皇子已经夺权成功了」。
+     * 所以这里不只写他的卡，还把他的章记进叙事账本的一条 hidden 线：
+     * 上帝视角打开「故事」能看见他走到哪一步，普通视角看不到（不剧透）。
+     * 零模型：不额外调用，只用这一章已经写出来的文字。
+     */
+    const ledger = readNarrative(fresh?.causality);
+    const noted = noteNpcChapter(
+      ledger.storylines,
+      { name, title: chapter.title, text: chapter.text, round },
+      round,
+    );
+
     await prisma.gameSaga.update({
       where: { id: sagaId },
-      data: { characterSheets: freshMap as any },
+      data: {
+        characterSheets: freshMap as any,
+        ...(noted.added
+          ? {
+              causality: writeEnvelope(
+                fresh?.causality,
+                envelopeSeeds(fresh?.causality),
+                { ...ledger, storylines: noted.storylines, updatedRound: round },
+              ) as any,
+            }
+          : {}),
+      },
     });
 
     // 物品写回最新那一轮（独立一次写，避免和主流程抢同一行）
@@ -3651,7 +3771,7 @@ export async function ensureSagaCards(
     /**
      * 新角色自动画一张脸（2026-11-27 用户定）。
      *
-     * 开关在设置里（`AppSettings.autoAvatar`），默认关——生图要花钱。
+     * 开关在设置里（`AppSettings.autoAvatar`），2026-11-29 起**默认开**（用户定）。
      * 串行画：一次并发四张图容易把服务商打回 429，而且玩家也看不出四张同时在画。
      * 失败就算了：这一张没画成，玩家可以在卡上点「重画」。
      */

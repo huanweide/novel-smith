@@ -133,8 +133,8 @@ describe("npc-line · 他自己那条线", () => {
  * 判据：全开时角色卡上的每个人都动；关掉才退回"只有 live 的人动"。
  */
 describe("npc-line · 世界开关", () => {
-  const all = { allLive: true, chaptersPerRound: 3 };
-  const off = { allLive: false, chaptersPerRound: 3 };
+  const all = { ...DEFAULT_WORLD_SETTINGS, allLive: true };
+  const off = { ...DEFAULT_WORLD_SETTINGS, allLive: false };
 
   it("默认就是全开——省 token 是玩家主动关的路径，不是默认把人关掉", () => {
     expect(DEFAULT_WORLD_SETTINGS.allLive).toBe(true);

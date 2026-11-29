@@ -187,7 +187,19 @@ export async function PATCH(req: Request, { params }: Params) {
 
     // 世界开关单独走一条：它不属于任何一张卡，是整个世界的事（2026-11-27）
     if (body?.world && typeof body.world === "object") {
-      const next = normalizeWorldSettings(body.world);
+      /**
+       * 合并而不是替换（2026-11-29）。
+       * 旧版直接 normalize(body.world)：前端只想改「章名风格」时，
+       * allLive / chaptersPerRound 会被默认值悄悄冲掉——玩家没动过的开关自己变了。
+       */
+      const prev = await prisma.gameSaga.findUnique({
+        where: { id: sagaId },
+        select: { worldSettings: true },
+      });
+      const next = normalizeWorldSettings({
+        ...normalizeWorldSettings((prev as any)?.worldSettings),
+        ...(body.world as Record<string, unknown>),
+      });
       await prisma.gameSaga.update({
         where: { id: sagaId },
         data: { worldSettings: next as any },

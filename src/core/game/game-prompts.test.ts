@@ -434,10 +434,13 @@ describe("叙事账本注入提示词 · 协同闭环", () => {
     });
     const context = buildNarrativeContext(r.ledger, { chapterIndex: 0, totalChapters: 1 });
     const prompt = buildGameSystemPrompt({ ...baseCtx, narrativeContext: context });
-    expect(prompt).toContain("## 待收伏笔");
+    // 2026-11-29：因果与伏笔合成一段（原来「## 待收伏笔」与「## 因果脉络」是相邻两段同义话）
+    expect(prompt).toContain("## 因果与伏笔");
+    expect(prompt).not.toContain("## 待收伏笔");
     expect(prompt).toContain("老陈");
     expect(prompt).toContain("## 故事线");
     expect(prompt).not.toContain("{narrativeSection}");
+    expect(prompt).not.toContain("## 因果脉络");
   });
 
   it("不传上下文时该段为空，模板其它内容不受影响", () => {

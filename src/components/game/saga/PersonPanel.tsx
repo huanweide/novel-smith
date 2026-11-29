@@ -56,9 +56,9 @@ import { AttributeLayersPanel } from "./AttributeLayersPanel";
  * 全部走正文回合——过程写在正文里，不再有卡内一键吐清单的黑箱。
  */
 const INSPECT_WAYS: Array<{ key: InspectChannel; hint: string }> = [
-  { key: "observe", hint: "只看外貌、举止、气质——都是你的主观印象" },
+  { key: "observe", hint: "仅及外貌、举止、气质，属主观印象" },
   { key: "inquire", hint: "向旁人打听公开身份，必须说出问了谁" },
-  { key: "sense", hint: "修仙世界里，只有你修为更高才探得出深浅" },
+  { key: "sense", hint: "修为高于对方方可探知深浅" },
   { key: "background", hint: "顺着旧线索追底细，极小概率才查得到一点" },
 ];
 
@@ -261,18 +261,36 @@ export function PersonPanel({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [avatarBusy, setAvatarBusy] = useState<null | "import" | "gen">(null);
   const [avatarMsg, setAvatarMsg] = useState<string | null>(null);
-  /** 自动生成开关（localStorage，不碰数据库）：开＝新角色首次打开还没头像时自动生一张 */
-  const AUTO_AVATAR_KEY = "novel-smith:auto-avatar";
-  const [autoAvatar, setAutoAvatar] = useState(false);
+  /**
+   * 自动生成开关（2026-11-29）：**只有一份**，就是设置里「生图 · 自动生成角色图」。
+   * 以前这里另存一个 localStorage 开关，默认还是关的——设置里开了、面板里关着，
+   * 两边各说各话。现在读同一处、写同一处（/api/settings），默认开。
+   */
+  const [autoAvatar, setAutoAvatar] = useState(true);
   const [autoTried, setAutoTried] = useState<string>("");
   useEffect(() => {
-    if (typeof window !== "undefined") setAutoAvatar(localStorage.getItem(AUTO_AVATAR_KEY) === "1");
-  }, []);
+    if (!open) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/settings");
+        const d = await res.json();
+        if (alive && typeof d.autoAvatar === "boolean") setAutoAvatar(d.autoAvatar);
+      } catch {
+        /* 读不到就按默认开——不该因为一次请求失败把功能关掉 */
+      }
+    })();
+    return () => { alive = false; };
+  }, [open]);
   const toggleAutoAvatar = () => {
     const next = !autoAvatar;
     setAutoAvatar(next);
-    if (typeof window !== "undefined") localStorage.setItem(AUTO_AVATAR_KEY, next ? "1" : "0");
     setAvatarMsg(next ? "已开自动生成：新角色首次打开会生一张" : "已关自动生成");
+    void fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoAvatar: next }),
+    }).catch(() => {});
   };
   // 定义关系（鬼谷红框「定义关系」的等价物）：玩家自己记「我和他是什么关系」
   const [relNote, setRelNote] = useState("");
@@ -922,7 +940,7 @@ export function PersonPanel({
                     <input
                       value={s.text}
                       maxLength={60}
-                      placeholder="真说出口的话（他/她会换成名字）"
+                      placeholder="实际说出的话，系统将替换为姓名"
                       onChange={(e) =>
                         onExtChange(extSlots.map((x) => (x.slot === s.slot ? { ...x, text: e.target.value } : x)))
                       }
@@ -992,7 +1010,7 @@ export function PersonPanel({
                   )}
                   {!self && (
                     <div className="zp-inspect-ways">
-                      <p className="zp-hint">看一眼只是看一眼：外貌气质是你的印象，底细靠慢慢聊。选个方式，过程写在正文里。</p>
+                      <p className="zp-hint">观察只给印象；底细需往来才能得知。选择方式后，过程写入正文。</p>
                       <div className="zp-inspect-way-btns">
                         {INSPECT_WAYS.map((w) => (
                           <button
@@ -1029,7 +1047,7 @@ export function PersonPanel({
                       className="zp-fill-hint"
                       value={fillHint}
                       onChange={(e) => setFillHint(e.target.value)}
-                      placeholder="补全要求（可留空）：如「按反派写，别太软弱」"
+                      placeholder="补全要求，可留空。例：按反派设定，不宜软弱"
                       maxLength={200}
                     />
                     <div className="zp-fill-row">
@@ -1045,10 +1063,10 @@ export function PersonPanel({
               {/* ── 背包：他有什么 + 送/摸（点物品即动手） ── */}
               {tab === "carry" && (
                 <div className="zp-sect">
-                  <p className="zp-sect-h">{self ? "你的背包" : "他的背包"}<span>{theirs.length + extraSeen.length > 0 ? `　${theirs.length + extraSeen.length} 件` : self ? "　（只有你自己知道）" : "　看不出来"}</span></p>
+                  <p className="zp-sect-h">{self ? "你的背包" : "他的背包"}<span>{theirs.length + extraSeen.length > 0 ? `　${theirs.length + extraSeen.length} 件` : self ? "　仅本人可见" : "　未能看清"}</span></p>
                   {theirs.length + extraSeen.length === 0 ? (
                     <p className="zp-empty">
-                      {self ? "身上没带什么。" : "两手空空——也可能只是没让你看见。左栏「探查」能看清一些。"}
+                      {self ? "未携带物品。" : "未见携带物品，或未对玩家显露。可通过「探查」进一步查看。"}
                     </p>
                   ) : (
                     <div className="zp-chips">
@@ -1156,7 +1174,7 @@ export function PersonPanel({
                       <span className="zp-relsum-t">
                         {sheet?.lastAct?.line
                           ? `${sheet.lastAct.line}${sheet.lastAct.round ? `（第 ${sheet.lastAct.round} 轮）` : ""}`
-                          : "还没单独打过交道——在正文里跟他说句话，这里就会记下来。"}
+                          : "尚无单独往来。与其对话后，记录将显示于此。"}
                       </span>
                     </div>
                   </div>
@@ -1248,7 +1266,7 @@ export function PersonPanel({
                       </div>
                       {reqWant && (
                         <div className="zp-askbox">
-                          <p className="zp-hint">你想怎么开口，求他{BOND_ASK_LABEL[reqWant.key]}？（可空着，他替你想）</p>
+                          <p className="zp-hint">开口方式（可留空，由角色自行应答）：求他{BOND_ASK_LABEL[reqWant.key]}</p>
                           <div className="zp-relnote-row">
                             <input
                               className="zp-input"
@@ -1321,7 +1339,7 @@ export function PersonPanel({
                   用户要"工整的一行一件"，也要"完整过程不是一堆流水账"。
                   两者不矛盾，只是**分两层**：
                     上：他走过来的那几段（有全文，能读，是他这一阵的样子）
-                    下：细碎往来（递话、得物、打听——折叠起来，扫一眼就够）
+                    细碎往来（递话、得物、打听，已折叠）
                   所以这一页不是日志，是**传记目录 + 附录**。 */}
               {tab === "trace" && (() => {
                 const rows = trace?.entries || [];

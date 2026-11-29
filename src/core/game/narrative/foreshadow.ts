@@ -130,6 +130,9 @@ export function commitmentFromSeed(seed: CausalitySeed, round: number): SagaComm
     statusHistory: [hist("none", "pending", "causality_seed", round, `因果种子种下：${seed.type}`)],
     plantedRound: round,
     linkedSeedId: seed.id,
+    // 种子若已经归到某条线（工作台「用它开一条线」之后），伏笔跟着归线，
+    // 否则提示词里同一件事一处按线分组、一处散着，模型会当成两笔账。
+    ...(seed.lineId ? { lineId: seed.lineId } : {}),
   };
 }
 
@@ -247,6 +250,8 @@ export function createCommitment(
     priority?: "high" | "medium" | "low";
     closureConditions?: string[];
     round: number;
+    /** 直接归到某条线（2026-11-29）：手动埋的因也可以当场说清它属于哪条线 */
+    lineId?: string;
   },
 ): { commitments: SagaCommitment[]; added: SagaCommitment | null } {
   const description = (input.description || "").trim().slice(0, 300);
@@ -266,6 +271,7 @@ export function createCommitment(
     entityIds: [],
     statusHistory: [hist("none", "pending", "manual", input.round, "玩家手动埋下")],
     plantedRound: input.round,
+    ...(input.lineId ? { lineId: input.lineId } : {}),
   };
   return { commitments: [...(commitments || []), c], added: c };
 }

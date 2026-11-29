@@ -421,14 +421,16 @@ describe("提示词上下文 · 让 AI 也看得见这套系统", () => {
     expect(buildNarrativeContext(emptyLedger())).not.toContain("## 故事线");
   });
 
-  it("待收伏笔 / 已确认世界卡 / 故事线时间轴都进上下文；未确认卡不进", () => {
+  it("因果与伏笔 / 已确认世界卡 / 故事线时间轴都进上下文；未确认卡不进", () => {
     const s = seed("cs_1", "老陈", "当年欠他一条命");
     const r = syncRound(null, emptySig({
       plantedSeeds: [s],
       newEntities: [{ name: "青云宗", type: "faction", description: "山门大派" }],
     }));
     const pendingCtx = buildNarrativeContext(r.ledger);
-    expect(pendingCtx).toContain("## 待收伏笔");
+    // 2026-11-29：原来的「## 待收伏笔」并进了「## 因果与伏笔」（与因果种子合成一段）
+    expect(pendingCtx).toContain("## 因果与伏笔");
+    expect(pendingCtx).not.toContain("## 待收伏笔");
     expect(pendingCtx).toContain("老陈");
     expect(pendingCtx).toContain("## 故事线");
     expect(pendingCtx).not.toContain("青云宗"); // 待审卡不注入

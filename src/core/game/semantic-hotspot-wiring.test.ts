@@ -158,7 +158,9 @@ describe("语义热点 · 接线（正文人名可点 → 弹角色卡 → 新�
     // 2026-11-26：入口从「交互/社会关系」改叫「走动」——它装的是 13 个动作，
     // 不是一张关系表；NPC 也会自己动，不是只等玩家点。
     expect(page).toContain("<b>交</b><small>走动</small>");
-    expect(page).toContain("他也会按自己的动机走动");
+    // 2026-11-29 文案规范（用户：「不能使用口语化前端」）：这句改成书面，
+    // 但守的还是同一件事——NPC 有自主行动，不是站在原地等指令。
+    expect(page).toContain("NPC 依自身动机行动，并非原地等待指令");
     const css = read("src/app/globals.css");
     expect(css).toContain(".zm-edge-btn-voice {");
     expect(css).toContain(".zm-edge-btn-social {");

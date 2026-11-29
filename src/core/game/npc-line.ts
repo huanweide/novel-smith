@@ -22,6 +22,7 @@
  */
 
 import type { GameItem } from "./types";
+import type { SagaLineStyle } from "./narrative/types";
 
 export type PursuitCategory = "equipment" | "quest" | "consumable" | "currency";
 
@@ -299,13 +300,34 @@ export function hasOwnLife(name: string): boolean {
 export interface WorldSettings {
   allLive: boolean;
   chaptersPerRound: number;
+  /**
+   * 章名风格（2026-11-29 用户：「每章自动给章名（可自定义选择风格）」）。
+   * 只影响收尾时让模型起的那三个候选叫什么，不影响正文怎么写。
+   *   classic 古典回目 / plain 白描 / suspense 悬念 / off 不起名（留「第N章」）
+   */
+  chapterTitleStyle: ChapterTitleStyle;
+  /**
+   * 线的走法（2026-11-29 用户：「在工作台，可选择倾向」）：
+   *   weave 多线交汇 / slow 慢节奏 / core 核心主线。
+   * 只决定引擎开新线的门槛，不决定正文怎么写。
+   */
+  lineStyle: SagaLineStyle;
 }
+
+export type ChapterTitleStyle = "classic" | "plain" | "suspense" | "off";
+
+export const CHAPTER_TITLE_STYLES: ChapterTitleStyle[] = ["classic", "plain", "suspense", "off"];
+
+const LINE_STYLES: SagaLineStyle[] = ["weave", "slow", "core"];
 
 export const DEFAULT_WORLD_SETTINGS: WorldSettings = {
   // 默认就全开：用户要的是"活生生的世界"，省 token 是**他主动关**才有的路径，
   // 不是默认把人都关掉再让他一个个点开。
   allLive: true,
   chaptersPerRound: 3,
+  chapterTitleStyle: "classic",
+  // 默认核心主线：先把故事讲清楚；多线交汇是玩家主动选的口味，不是默认塞给他的。
+  lineStyle: "core",
 };
 
 export function normalizeWorldSettings(raw: unknown): WorldSettings {
@@ -313,9 +335,17 @@ export function normalizeWorldSettings(raw: unknown): WorldSettings {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_WORLD_SETTINGS };
   const o = raw as Record<string, unknown>;
   const n = Math.floor(Number(o.chaptersPerRound));
+  const style = typeof o.chapterTitleStyle === "string" ? o.chapterTitleStyle : "";
+  const lineStyle = typeof o.lineStyle === "string" ? o.lineStyle : "";
   return {
     allLive: typeof o.allLive === "boolean" ? o.allLive : DEFAULT_WORLD_SETTINGS.allLive,
     chaptersPerRound: Number.isFinite(n) ? Math.min(8, Math.max(0, n)) : DEFAULT_WORLD_SETTINGS.chaptersPerRound,
+    chapterTitleStyle: (CHAPTER_TITLE_STYLES as string[]).includes(style)
+      ? (style as ChapterTitleStyle)
+      : DEFAULT_WORLD_SETTINGS.chapterTitleStyle,
+    lineStyle: (LINE_STYLES as string[]).includes(lineStyle)
+      ? (lineStyle as SagaLineStyle)
+      : DEFAULT_WORLD_SETTINGS.lineStyle,
   };
 }
 

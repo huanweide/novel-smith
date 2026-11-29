@@ -47,9 +47,11 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
     expect(person).toContain('action: "request-bond"');
   });
 
-  it("请求要能写想说的话（可空着让他替你想）", () => {
+  it("请求要能写想说的话（可留空，由角色自行应答）", () => {
+    // 2026-11-29：只换文案口径（口语 → 书面），能力没变；
+    // 断言跟着改成新钉法，不是放宽。
     expect(social).toContain("bondWords");
-    expect(social).toContain("可空着，他替你想");
+    expect(social).toContain("可留空，由角色自行应答");
     expect(person).toContain("bondWords");
   });
 
@@ -94,11 +96,19 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
     expect(css).toContain(".al-card.open");
     expect(css).toContain(".al-grid {");
 
-    // NPC 主动行动的「结果/展开」分层也要真接进交互面板
+    // NPC 主动行动的「结果 / 详情」分层也要真接进交互面板。
+    // 2026-11-29 用户改口径：删掉「让他动」与「详推」开关，过程改成另开一页——
+    // 所以这里钉的从 detailProcess 换成"详情页 + 生成经过"这条接线。
     const social = read("src/components/game/saga/SocialPanel.tsx");
     expect(social).toContain("expandOutcome");
     expect(social).toContain("/api/game/world/process");
-    expect(social).toContain("detailProcess");
+    expect(social).toContain("setDetailFor");
+    expect(social).toContain("生成这段经过");
+    // 不许再把「让他动」这颗按钮加回来（NPC 自己过日子，不靠玩家催）。
+    // 注释里引用了用户原话，所以钉的是"不再是按钮文案"这个形态。
+    expect(social).not.toContain('"让他动"');
+    expect(social).not.toContain('action: "step"');
+    expect(css).toContain(".zc-detail");
     expect(css).toContain(".zc-outcome-stages");
   });
 });

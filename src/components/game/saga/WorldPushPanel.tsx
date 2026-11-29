@@ -299,7 +299,7 @@ export function WorldPushPanel({ sessionId, sagaId, turns, places, onPull, onClo
               if (e.key === "Enter" && pullText.trim() && onPull) { onPull(pullText.trim()); setPullText(""); }
             }}
             disabled={!onPull}
-            placeholder={onPull ? "牵引：想让故事往哪边偏（可留空）" : "开局之后才能牵引故事"}
+            placeholder={onPull ? "牵引：期望的走向，可留空" : "开局后方可使用牵引"}
             className="min-w-0 flex-1 border border-[var(--nv-border-2)] bg-transparent px-2 py-1 font-serif text-[11px] text-[var(--nv-text-primary)] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)] disabled:opacity-50"
           />
           <button
@@ -351,7 +351,7 @@ export function WorldPushPanel({ sessionId, sagaId, turns, places, onPull, onClo
               >{m === "consequence" ? "种后果" : "种意图"}</button>
             ))}
             <span className="ml-auto truncate text-[9px] text-[var(--nv-text-muted)]">
-              {seedMode === "consequence" ? "会发生什么｜几拍后｜地点（可省）" : "势力｜地点｜想做什么"}
+              {seedMode === "consequence" ? "预期结果｜间隔轮次｜地点" : "势力｜地点｜目的"}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -384,7 +384,7 @@ export function WorldPushPanel({ sessionId, sagaId, turns, places, onPull, onClo
         {/* 城里的动静：只在你脚下这块地方出现，而且第一眼只给环境异常。
             没人会告诉你"你被通缉了"——那种写法把暗流变成了公告。 */}
         {marks.length > 0 && (
-          <Section title="城 里 的 动 静" hint="只在你脚下的地方 · 要不要看清，你自己定" count={marks.length}>
+          <Section title="城 里 的 动 静" hint="仅限当前位置 · 查看与否由玩家决定" count={marks.length}>
             {marks.map((m) => (
               <div key={m.id} className="border-l border-[var(--nv-border-2)] pl-2.5">
                 <p className="text-[11px] leading-5 text-[var(--nv-text-secondary)]">{m.hint || (m.seen ? m.notice : "")}</p>
@@ -418,12 +418,12 @@ export function WorldPushPanel({ sessionId, sagaId, turns, places, onPull, onClo
         >
           {!world && (
             <p className="text-[10px] text-[var(--nv-text-muted)]">
-              {sessionId ? "还没有世界态（开局要走一轮）。" : "还没开局：进一章开始游玩，世界才会自己走。"}
+              {sessionId ? "暂无世界状态，推进一轮后生成。" : "尚未开局。进入章节游玩后，世界开始运转。"}
             </p>
           )}
           {world && world.events.length === 0 && (
             <p className="text-[10px] leading-4 text-[var(--nv-text-muted)]">
-              这世界还没发生过你知道的大事。不是没有——是<b>你还不知道</b>：信息不是大家共享的，得走到那儿、或者有人告诉你。
+              尚未发生玩家已知的大事。并非没有发生，而是<b>尚未得知</b>：信息并不共享，需抵达当地或经他人告知。
             </p>
           )}
           {world?.events.slice(0, 20).map((e) => (
@@ -435,7 +435,7 @@ export function WorldPushPanel({ sessionId, sagaId, turns, places, onPull, onClo
                 <span className="min-w-0 flex-1 text-[11px] leading-5 text-[var(--nv-text-secondary)]">{e.text}</span>
               </p>
               <p className="text-[9px] text-[var(--nv-text-tertiary)]">
-                {e.place || "不在某处"} · {e.awareness === "present" ? "你当时在场" : e.awareness === "witness" ? "你到这儿看见了" : "听来的"}
+                {e.place || "不在某处"} · {e.awareness === "present" ? "在场" : e.awareness === "witness" ? "目击" : "传闻"}
                 {" · "}第 {e.round} 轮起
               </p>
             </div>
@@ -528,7 +528,7 @@ export function WorldPushPanel({ sessionId, sagaId, turns, places, onPull, onClo
         <p className="pb-3 pt-3 text-[9px] leading-4 text-[var(--nv-text-muted)]">
           已记 {view.recorded} 轮（只是计数，不是「第几日」）。<br />
           这里陈列的是<b>已经发生</b>的世界大事——它会写进存档，正文必须与之相符。
-          你看到补全不了的部分，不是因为没发生，是因为你<b>还不知道</b>。
+          未能补全的部分并非未发生，而是<b>尚未得知</b>。
         </p>
       </div>
     </div>

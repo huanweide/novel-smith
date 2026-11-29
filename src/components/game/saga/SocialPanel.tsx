@@ -1,21 +1,25 @@
 "use client";
 
 /**
- * SocialPanel —— 交互（关系与动作的唯一页面）
+ * SocialPanel —— 交往（关系与动作的唯一页面）
  *
  * 用户定调（2026-11-17 夜）：
  *   「所有角色（含 NPC 与 NPC、NPC 与玩家）均通过同一交互页面和交互函数进行操作，
  *     交互内容包括战斗、切磋、添加好友等」
  *   「默认流程为 NPC 先发起交互函数，加好友成功后才能互相传音」
  *   「接收方如果发生什么之类可主动销毁传音符（玩家也可以）」
- *   「玩家独有权限为开设群聊阵盘并拉好友加入」
  *
- * 所以这一页不是"聊天页的另一种皮"，而是**动作页**：传音只是其中一个动词。
- * 四条界面上必须成立的规矩：
+ * 2026-11-29 用户改口径：
+ *   · 「阵盘先删除」——群聊整块从界面拿掉；
+ *   · 「让他动这种描述太土，不需要让他动这种 ui，npc 会自然自主行动」——
+ *     删掉那颗按钮，NPC 的行动只由每轮世界推演发生，玩家不催；
+ *   · 「展开过程一堆太慢了」——列表只留一句结果，细节另开一页再让 LLM 推演。
+ *
+ * 所以这一页只剩三件事：**他为什么找你 / 你能对他做什么 / 关系的现状**。
+ * 三条界面上必须成立的规矩：
  *   ① 动词永远全在——不能点的灰着，并把**理由**写在旁边（好感只改难度，不删选项）；
  *   ② 关系状态与通道状态分开显示（"他是你师兄"与"传音通了没"是两件事）；
- *   ③ 他自己为什么来找你，要说出来（不许变成"系统随机给你发消息"）；
- *   ④ 群聊阵盘的建群按钮只对玩家出现——NPC 只能被拉进去。
+ *   ③ 他自己为什么来找你，要说出来（不许变成"系统随机给你发消息"）。
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -219,30 +223,21 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
   const [data, setData] = useState<Payload | null>(null);
   const [active, setActive] = useState(initialWith || "");
   const [subject, setSubject] = useState("");
-  const [members, setMembers] = useState<string[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState<null | "load" | "call" | "respond" | "sever" | "bond" | "unbind" | "step">(null);
+  const [busy, setBusy] = useState<null | "load" | "call" | "respond" | "sever" | "bond" | "unbind">(null);
   /** 正在请求哪一项关系（点 chip 后展开输入框） */
   const [reqWant, setReqWant] = useState<{ key: string; label: string } | null>(null);
   /** 你想怎么开口——这句话会被送进去，也可以空着让他替你想 */
   const [bondWords, setBondWords] = useState("");
   /** 上一次请求的过程（成没成都摆在这里，不只给一个结果） */
   const [bondProc, setBondProc] = useState<BondProc | null>(null);
-  /** NPC 主动行动：这一拍的结果 + 玩家点开的全程推演 */
-  const [outcomes, setOutcomes] = useState<ActionOutcome[]>([]);
+  /**
+   * 详情页（2026-11-29）：列表只留一句结果，点「详情」另开一页再让 LLM 推演。
+   * 缓存按「人|动作|轮」存，同一条不必重复烧 token。
+   */
+  const [detailFor, setDetailFor] = useState<ActionOutcome | null>(null);
   const [expanded, setExpanded] = useState<Record<string, ExpandedProcess>>({});
   const [expanding, setExpanding] = useState<string | null>(null);
-  /** 详细推演开关：默认关（省 token），开了就每拍自动展开 */
-  const [detailProcess, setDetailProcess] = useState(false);
-  useEffect(() => {
-    if (typeof window !== "undefined") setDetailProcess(localStorage.getItem("novel-smith:detail-process") === "1");
-  }, []);
-  const toggleDetailProcess = () => {
-    const next = !detailProcess;
-    setDetailProcess(next);
-    if (typeof window !== "undefined") localStorage.setItem("novel-smith:detail-process", next ? "1" : "0");
-    setMsg(next ? "详细推演已开：每一拍都会复现全程（多花 token）" : "详细推演已关：默认只给结果，点展开才推演");
-  };
 
   const load = async (withName?: string) => {
     if (!sessionId) return;
@@ -292,11 +287,11 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
     setActive(name);
     setMsg(null);
     setSubject("");
-    setMembers([]);
     // 换人就把上一个人的请求过程与草稿清掉——别让张三的拒绝挂在李四头上
     setReqWant(null);
     setBondWords("");
     setBondProc(null);
+    setDetailFor(null);
     void load(name);
   };
 
@@ -304,10 +299,6 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
     if (!active) return;
     if ((verb.id === "talk" || verb.id === "ally" || verb.id === "warn") && !subject.trim()) {
       setMsg(`先说一句要${verb.label}的话。`);
-      return;
-    }
-    if (verb.id === "group" && members.length < 2) {
-      setMsg("阵盘至少拉两个人。");
       return;
     }
     // 发帖/寄信要有内容——空帖子、白纸寄不出去，这一条在本地就挡掉，不白烧模型
@@ -323,7 +314,7 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
     if (onAct && NARRATED_VERBS.has(verb.id)) {
       onAct(actedLine(verb.id, active, subject));
       setSubject("");
-      setMsg("这一步已经写进正文了——关掉这扇窗就能看。");
+      setMsg("本步已写入正文，关闭本窗口即可查看。");
       onClose();
       return;
     }
@@ -332,11 +323,10 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
       verb: verb.id,
       text: subject.trim() || undefined,
       subject: subject.trim() || undefined,
-      members: verb.id === "group" ? members : undefined,
     }, "call");
     if (d) {
       setMsg(d.note || "办成了。");
-      if (verb.id !== "group") setSubject("");
+      setSubject("");
       await load(active);
     }
   };
@@ -403,26 +393,11 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
     }
   };
 
-  const step = async () => {
-    const d = await post({ action: "step" }, "step");
-    if (!d) return;
-    setMsg(d.note || "");
-    // 这一拍的结果：默认只落结论，不推演；展开是玩家主动点的事
-    const list: ActionOutcome[] = (d.towardPlayer || []).map((t: any, i: number) => ({
-      actor: String(t.actor || ""), target: active || "", verb: `${String(t.verb || "交互")}#${i}`, // 序号让 key 唯一，展示时再剥
-      result: String(t.line || t.note || ""), reason: String(t.reason || ""),
-      round: Number(d.round || 0),
-    }));
-    setOutcomes(list);
-    setExpanded({});
-    await load(active);
-    if (detailProcess && list.length) {
-      // 详细推演开着：一次展开最近一件，其余仍可手动点（避免一拍烧多次 token）
-      await expandOutcome(list[list.length - 1]);
-    }
-  };
-
-  /** 点开才推演：一次调用复现全程，写进亲历者记忆（服务端做） */
+  /**
+   * 点「详情」才推演：一次调用复现全程，写进亲历者记忆（服务端做）。
+   * 2026-11-29：从行内展开改成**另一个界面**——行内展开一段带阶段的长文，
+   * 十行列表就变成十篇文章，用户原话「展开过程一堆太慢了」。
+   */
   const expandOutcome = async (o: ActionOutcome) => {
     const key = `${o.actor}|${o.verb}|${o.round}`;
     if (expanded[key] || expanding === key) return;
@@ -441,7 +416,7 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
       });
       const d = await res.json().catch(() => null);
       if (!res.ok || !d?.ok) {
-        setMsg(d?.error || "这一次没能复现出过程——结果仍有效，可再试一次");
+        setMsg(d?.error || "本次未复现过程，结果仍然有效，可重试。");
         return;
       }
       setExpanded((prev) => ({ ...prev, [key]: { stages: d.stages || [], text: d.text || "", summary: d.summary || "" } }));
@@ -454,71 +429,75 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
 
   const byGroup = useMemo(() => {
     const map: Record<string, Verb[]> = { 关系: [], 往来: [], 交手: [], 事务: [] };
-    for (const v of data?.verbs || []) (map[v.group] || (map[v.group] = [])).push(v);
+    for (const v of data?.verbs || []) {
+      // 阵盘已下线（2026-11-29）：后端还留着这个动词，界面这一层直接不显示。
+      if (v.id === "group") continue;
+      (map[v.group] || (map[v.group] = [])).push(v);
+    }
     return map;
   }, [data?.verbs]);
+
+  /** 他找过你：接口里现成的 towardPlayer，一行一条，不做二次加工 */
+  const toward = useMemo<ActionOutcome[]>(
+    () =>
+      (data?.towardPlayer || []).map((t, i) => ({
+        actor: String(t.actor || ""),
+        target: data?.me || "",
+        verb: `${String(t.verb || "交互")}#${i}`,
+        result: String(t.line || ""),
+        reason: String(t.reason || ""),
+        round: Number(data?.round || 0),
+      })),
+    [data],
+  );
 
   if (!open || !sessionId) return null;
 
   const contacts = data?.friends || [];
   const knownList = (data?.known || []).filter((n) => n !== data?.me);
   const t = data?.target || null;
-  const canGroup = (data?.verbs || []).some((v) => v.id === "group" && v.allowed);
+  const detailKey = detailFor ? `${detailFor.actor}|${detailFor.verb}|${detailFor.round}` : "";
+  const detailEx = detailKey ? expanded[detailKey] : undefined;
 
   return (
     <div className="zc-mask" onClick={onClose}>
       <div className="zc-panel" onClick={(e) => e.stopPropagation()}>
         <header className="zc-head">
           <div className="min-w-0">
-            <p className="zc-title">走 动</p>
+            <p className="zc-title">往 来</p>
+            {/* 2026-11-29：删掉「他也会自己动」——一句给玩家看的解释，读起来像在邀功。
+                他自己过日子是底层的事，不该写在门牌上。 */}
             <p className="zc-sub">
-              你和 NPC 用同一套动作 · 先递{data?.labels.ticket || "传音符"}才能传音 · 不想理就断 · 他也会自己动
+              关系都走这一页 · 先递{data?.labels.ticket || "传音符"}才通传音 · 不想理就断联
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              className={`zc-btn${detailProcess ? " on" : ""}`}
-              disabled={!!busy}
-              onClick={toggleDetailProcess}
-              title="详细推演：开＝每拍自动复现最近一件（多花 token）；关＝默认只给结果，点展开才推演"
-            >
-              {detailProcess ? "详推 · 开" : "详推"}
-            </button>
-            <button className="zc-btn" disabled={!!busy} onClick={() => void step()} title="让 NPC 按自己的动机走一步（同一批函数）">
-              {busy === "step" ? "…" : "让他动"}
-            </button>
             <button className="zc-x" onClick={onClose} title="收起">✕</button>
           </div>
         </header>
 
-        {/* 这一拍的结果：默认只给一行有逻辑的结论；点「展开」才让 LLM 复现全程 */}
-        {outcomes.length > 0 && (
+        {/* 他找过你（2026-11-29）：不再是"点一下推进一拍"，而是把已经发生的事摆出来。
+            每行只给一句结果，细节点「详情」另开一页推演——行内展开会把列表变成十篇文章。 */}
+        {toward.length > 0 && (
           <div className="zc-outcomes">
-            <p className="zc-outcomes-h">这一拍发生了什么<span>　结果先摆着，过程点开才推演</span></p>
-            {outcomes.map((o) => {
-              const key = `${o.actor}|${o.verb}|${o.round}`;
-              const ex = expanded[key];
-              return (
-                <div key={key} className="zc-outcome">
-                  <div className="zc-outcome-row">
-                    <span className="zc-outcome-line">{o.actor}{o.target ? ` → ${o.target}` : ""} · {o.verb.replace(/#\d+$/, "")}：{o.result}</span>
-                    <button
-                      className="zc-outcome-btn"
-                      disabled={!!expanding}
-                      onClick={() => void expandOutcome(o)}
-                      title="让 LLM 复现这一件的全程，写进亲历者记忆（只调一次）"
-                    >
-                      {expanding === key ? "推演中…" : ex ? "收起过程" : "展开过程"}
-                    </button>
-                  </div>
-                  {ex && (
-                    <ol className="zc-outcome-stages">
-                      {ex.stages.map((s, i) => <li key={i}>{s}</li>)}
-                    </ol>
-                  )}
+            <p className="zc-outcomes-h">他找过你<span>　只看结果，细节另开一页</span></p>
+            {toward.map((o) => (
+              <div key={`${o.actor}|${o.verb}|${o.round}`} className="zc-outcome">
+                <div className="zc-outcome-row">
+                  <span className="zc-outcome-line">
+                    {o.actor}{o.target && o.target !== o.actor ? ` → ${o.target}` : ""}
+                    {o.result ? `：${o.result}` : ""}
+                  </span>
+                  <button
+                    className="zc-outcome-btn"
+                    onClick={() => setDetailFor(o)}
+                    title="另开一页看这一件怎么发生的"
+                  >
+                    详情
+                  </button>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
 
@@ -527,7 +506,7 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
           <aside className="zc-list">
             {(data?.incoming || []).length > 0 && (
               <div className="zc-apply" style={{ borderBottom: "1px solid var(--nv-border-2, #ddd)" }}>
-                <p className="zc-apply-h">等你应</p>
+                <p className="zc-apply-h">待回应</p>
                 {(data?.incoming || []).map((r) => (
                   <div key={r.from} className="zc-req">
                     <Avatar name={r.from} sagaId={sagaId} size={24} />
@@ -670,24 +649,8 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
                     </div>
                   ))}
 
-                  {canGroup && (
-                    <>
-                      <div className="zs-sec">阵盘里拉谁（群聊是你的权限，至少两人）</div>
-                      <div className="zc-chips">
-                        {contacts.map((f) => (
-                          <button
-                            key={f.name}
-                            className={`zc-chip${members.includes(f.name) ? " on" : ""}`}
-                            onClick={() =>
-                              setMembers((p) => (p.includes(f.name) ? p.filter((x) => x !== f.name) : [...p, f.name]))
-                            }
-                          >
-                            {f.name}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
+                  {/* 阵盘（群聊）整块已下线（2026-11-29 用户：「功能先删除，之后再说」）。
+                      后端能力还在，界面这一层不露入口——恢复时把这段和 byGroup 的 group 过滤一起撤掉。 */}
 
                   <div className="zs-sec">
                     求一段关系（不是点一下就成——他得应）
@@ -718,7 +681,7 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
                     <div className="zc-reqbox">
                       <p className="zc-reqbox-h">
                         你想怎么开口，求他{reqWant.label === "拜师" ? "收你为徒" : reqWant.label === "收徒" ? "做你的徒弟" : reqWant.label}？
-                        <span className="text-[var(--nv-text-muted)]">（可空着，他替你想）</span>
+                        <span className="text-[var(--nv-text-muted)]">（可留空，由角色自行应答）</span>
                       </p>
                       <input
                         className="zc-field"
@@ -808,6 +771,40 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
             )}
           </section>
         </div>
+
+        {/* 详情页（2026-11-29）：行内只留一句结果，这一页才做推演。
+            同一个面板内覆盖一层，不新开窗口、不改路由——点「✕」就回到往来。 */}
+        {detailFor && (
+          <div className="zc-detail" role="dialog" aria-modal="true" aria-label="这一件的经过">
+            <div className="zc-detail-head">
+              <span className="zc-detail-t">经 过</span>
+              <button className="zc-x" onClick={() => setDetailFor(null)} title="回到往来">✕</button>
+            </div>
+            <p className="zc-detail-line">
+              {detailFor.actor}
+              {detailFor.target && detailFor.target !== detailFor.actor ? ` → ${detailFor.target}` : ""}
+              {detailFor.result ? `：${detailFor.result}` : ""}
+            </p>
+            {detailFor.reason && <p className="zc-detail-note">他为什么这么做：{detailFor.reason}</p>}
+            {detailEx ? (
+              <>
+                {detailEx.summary && <p className="zc-detail-sum">{detailEx.summary}</p>}
+                {detailEx.stages.length > 0 ? (
+                  <ol className="zc-detail-stages">
+                    {detailEx.stages.map((s, i) => <li key={i}>{s}</li>)}
+                  </ol>
+                ) : (
+                  <p className="zc-detail-text">{detailEx.text}</p>
+                )}
+              </>
+            ) : (
+              <button className="zc-detail-gen" disabled={!!expanding} onClick={() => void expandOutcome(detailFor)}>
+                {expanding ? "正在推演…" : "生成这段经过"}
+              </button>
+            )}
+            <p className="zc-detail-foot">只写这一段怎么发生的，写进当事人的记忆；结果不会因此变。</p>
+          </div>
+        )}
       </div>
     </div>
   );

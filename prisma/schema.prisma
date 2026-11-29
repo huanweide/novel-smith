@@ -110,6 +110,9 @@ model CharacterCard {
   arcProgress   String @default("")
   tags          Json   @default(dbgenerated("'[]'"))
   reviewStatus  String @default("approved") // 自动填表待审：pending=待确认 approved=已确认
+  // 角色立绘版本号（2026-11-29）：图片落 data/avatars/character-<id>/，这里只记版本供前端缓存失效。
+  // 不把图片塞 JSON——一张 768×1024 的 PNG 进 charaterCards 会把整张档案撑到几 MB。
+  avatarVersion Int    @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -687,9 +690,10 @@ model AppSettings {
   imageBaseUrl    String   @default("") // 生图 API Base URL（留空=https://api.siliconflow.cn/v1）
   imageApiKey     String   @default("") // 生图 API Key（留空=跟随 llmApiKey）
   imageModel      String   @default("") // 生图模型（留空=Kwai-Kolors/Kolors）
-  // 新角色自动画头像（2026-11-27）：正文里冒出来一个人，建卡时顺手按他的档案画一张。
-  // 默认关——生图要花钱，不该在玩家不知情的时候扣。开关在设置里，玩家自己点开。
-  autoAvatar      Boolean  @default(false)
+  // 新角色自动画头像（2026-11-27 加，2026-11-29 改默认开，用户定「现在我们默认开」）：
+  // 正文里冒出一个人 / 名录里新建一张卡，建卡时顺手按档案画一张。
+  // 开关就在设置「生图」那一栏（与生图模型同一处），关掉＝只在卡上手动点「画一张」。
+  autoAvatar      Boolean  @default(true)
   updatedAt       DateTime @updatedAt
 }
 
