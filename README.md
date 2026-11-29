@@ -21,6 +21,8 @@
 
 
 # 🔨 Novel Smith — AI 长篇网文写作工坊
+> 🌐 English: [README_EN.md](./README_EN.md)
+
 
 
 > **中文**：聊天窗口是健谈的陌生人，Novel Smith 是住在你电脑里、帮你写长篇网文的 AI 写作工坊——从一句话灵感到成书，AI 起草、你拍板。
