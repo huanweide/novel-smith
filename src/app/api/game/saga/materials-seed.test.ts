@@ -81,7 +81,11 @@ describe("面板动作", () => {
 
   it("读素材要回源头：派生本读项目、独立本读快照", () => {
     expect(api).toContain("materialsForSaga({ projectId: saga.projectId, snapshot })");
-    expect(api).toContain("select: { causality: true, projectId: true, sourceSnapshot: true }");
+    // 2026-11-29：PATCH 的 select 扩了（起线草稿要标题/主角/章数），
+    // 所以不再钉整行字面量，改钉"三列确实都在 select 里"。
+    expect(api).toMatch(/causality:\s*true/);
+    expect(api).toMatch(/projectId:\s*true/);
+    expect(api).toMatch(/sourceSnapshot:\s*true/);
   });
 });
 

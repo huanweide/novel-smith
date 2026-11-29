@@ -26,11 +26,16 @@ export function TagChip({
   title?: string;
   size?: "sm" | "xs";
 }) {
-  const pad = size === "xs" ? "px-1 py-0" : "px-1.5 py-0.5";
-  const cls = `inline-flex items-center gap-0.5 ${pad} rounded-full transition-colors leading-none ${
+  const pad = size === "xs" ? "px-1.5 py-[2px]" : "px-2 py-[3px]";
+  /**
+   * 质感（2026-11-29 用户：「这个地方的 ui 太素，增添效果与按钮 ui 同步其他 ui」）：
+   * 统一走「细描边 + 极浅底 + 悬停抬一档 + 按下缩一档」，与其他按钮同一套手感；
+   * 选中态用主色描边 + 淡填充（不是实心块）——纸面上实心块会像补丁。
+   */
+  const cls = `inline-flex items-center gap-1 ${pad} rounded-full border leading-none transition-all duration-150 active:scale-[0.96] ${
     active
-      ? "bg-[var(--nv-primary)] text-[var(--nv-text-primary)]"
-      : "bg-[var(--nv-surface-1)] text-[var(--nv-text-secondary)] hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)]"
+      ? "border-[var(--nv-primary)] bg-[var(--nv-primary-soft)] text-[var(--nv-text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+      : "border-[var(--nv-border-1)] bg-[var(--nv-surface-1)] text-[var(--nv-text-secondary)] hover:-translate-y-[1px] hover:border-[var(--nv-border-2)] hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)] hover:shadow-[0_2px_6px_rgba(0,0,0,0.06)]"
   }`;
   const content = (
     <>

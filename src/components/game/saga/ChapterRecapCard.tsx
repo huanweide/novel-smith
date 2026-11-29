@@ -116,7 +116,12 @@ export function ChapterRecapCard({
             <span className="truncate text-[11px] text-[var(--nv-text-tertiary)]">{chapterLabel}</span>
           )}
         </div>
-        <p className="mt-1 text-[11px] text-[var(--nv-text-tertiary)]">本章已收束归档，这一程的账目如下。</p>
+        {/* 2026-11-29：语气从"归档/结束"改成"停一下"。
+            用户原话：「每一章只是一次停顿，东西自然是保留的」——
+            收尾卡若写着"已收束归档"，读起来就像故事到此为止。 */}
+        <p className="mt-1 text-[11px] text-[var(--nv-text-tertiary)]">
+          本章停在这里，东西都带着。{onNext ? "下一章已经备好，从这儿接着走。" : "想续，随时开下一章。"}
+        </p>
 
         <div className="mt-4 divide-y divide-[var(--nv-border-1)] border-y border-[var(--nv-border-1)]">
           <Row label="轮次" icon="history">
@@ -167,7 +172,7 @@ export function ChapterRecapCard({
               onClick={onNext}
               className="rounded-[var(--radius)] bg-[var(--nv-creative)] px-4 py-1.5 text-xs text-[var(--nv-bg)] transition-opacity hover:opacity-90"
             >
-              去第 {(chapterIndex ?? 0) + 1} 章
+              继续第 {(chapterIndex ?? 0) + 1} 章
             </button>
           )}
           <button
@@ -176,7 +181,7 @@ export function ChapterRecapCard({
             autoFocus={!onNext}
             className="rounded-[var(--radius)] border border-[var(--nv-border-2)] px-4 py-1.5 text-xs text-[var(--nv-text-secondary)] transition-colors hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)]"
           >
-            留在这章
+            再待一会儿
           </button>
         </div>
       </div>

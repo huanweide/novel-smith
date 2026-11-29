@@ -201,7 +201,7 @@ function SagaGateInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "派生失败");
-      toastSuccess("世界已开（前传已冻结）");
+      toastSuccess("世界已创建，前传已冻结");
       router.push(`/gamesaga/${data.saga.id}?fresh=1`);
     } catch (e: any) {
       toastError(e.message || "派生失败");

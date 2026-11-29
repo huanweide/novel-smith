@@ -394,12 +394,12 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
             </div>
             {incoming.length > 0 && (
               <>
-                <p className="zc-apply-h" style={{ marginTop: 8 }}>等你应</p>
+                <p className="zc-apply-h" style={{ marginTop: 8 }}>待回应</p>
                 {incoming.map((r) => (
                   <div key={r.id} className="zc-req">
                     <Avatar name={r.from} sagaId={sagaId} size={26} />
                     <span className="min-w-0 flex-1 truncate">
-                      <b>{r.from}</b> 递了{r.ticket}，想跟你通消息
+                      <b>{r.from}</b> 递来{r.ticket}，请求建立联络
                     </span>
                     <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, true)}>应</button>
                     <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, false)}>不应</button>
@@ -457,7 +457,7 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
                           const left = Math.max(0, (doc.lastRound || 0) + 2 - (currentRound || 0));
                           return left > 0 ? `信在路上 · 约 ${left} 回合后到` : "信已送到，等他拆";
                         }
-                        return linked ? "已通" : pendingFromMe ? "他递了名帖，等你应" : "还没通";
+                        return linked ? "已通" : pendingFromMe ? "对方已递名帖，待回应" : "尚未建立";
                       })()}
                       {mood ? ` · 此刻：${mood}` : ""}
                       {doc?.topic ? ` · ${doc.topic}` : ""}
@@ -483,7 +483,7 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
                         className={`zc-tag${p.status === "due" ? " due" : ""}${p.status === "broken" ? " done" : ""}`}
                         title={p.line}
                       >
-                        {p.by === me ? "你应了" : "他应了"}：{p.what}
+                        {p.by === me ? "己方应下" : "对方应下"}：{p.what}
                         {p.status === "due" ? "·到期" : p.status === "broken" ? "·没做到" : ""}
                       </span>
                     ))}
@@ -554,7 +554,7 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
                   </div>
                   <div className="zc-foot">
                     <span className="zc-hint">
-                      发出去就会回；想聊多久聊多久。他真不想接话，会给你一句理由。
+                      发出即会收到回复；对方若不愿接话，会给出理由。
                     </span>
                   </div>
                   {trace.length > 0 && (

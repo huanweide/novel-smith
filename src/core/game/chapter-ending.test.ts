@@ -66,7 +66,9 @@ describe("收尾之后停在原地，下一章由玩家自己点", () => {
   it("回顾卡上那颗按钮也是同一件事（不是偷偷开写）", () => {
     const card = read("src/components/game/saga/ChapterRecapCard.tsx");
     expect(card).toContain("onNext?: () => void;");
-    expect(card).toContain("去第 {(chapterIndex ?? 0) + 1} 章");
+    // 2026-11-29 改文案：从「去第 N 章」变成「继续第 N 章」——
+    // 「去」像换一本书，「继续」才是同一程接着走。
+    expect(card).toContain("继续第 {(chapterIndex ?? 0) + 1} 章");
     expect(page).toContain("onNext={() => void openNextChapter(chapterReview?.chapterIndex ?? activeChapter?.index ?? 1)}");
   });
 });
@@ -74,9 +76,11 @@ describe("收尾之后停在原地，下一章由玩家自己点", () => {
 describe("归档章能回看，且是只读", () => {
   const page = read("src/app/gamesaga/[sagaId]/page.tsx");
 
-  it("章节列表给归档章一颗「回看」", () => {
-    expect(page).toContain('{c.status === "archived" && c.sessionId && activeChapter?.id !== c.id && (');
-    expect(page).toContain("回看");
+  it("章节列表里归档章点得进去（2026-11-29 改成整行可点，不再挂一颗「回看」）", () => {
+    // 旧断言钉的是那颗按钮；这一版把章节目录压成一行一章，归档章靠整行点击回看，
+    // 所以钉的东西换成"点行真的进回看 + 标题写明只读"。
+    expect(page).toContain("if (started || archived) resumeChapter(c);");
+    expect(page).toContain("回看第 ${c.index} 章（只读）");
   });
 
   it("回看进来是 idle（行动框不渲染），不是 playing", () => {
@@ -92,7 +96,9 @@ describe("归档章能回看，且是只读", () => {
   });
 
   it("回看态给一条去下一章的路（不然只能自己找目录）", () => {
-    expect(page).toContain("本章已收束，收尾就在这段正文里。这是回看——想接着写，去下一章。");
+    // 2026-11-29：文案从「本章已收束」改成「本章停在这里」——
+    // 用户原话「每一章只是一次停顿」，收束/结束这类词读起来像全书完了。
+    expect(page).toContain("本章停在这里，收尾就在这段正文里。东西都带着——想接着走，去下一章。");
     expect(page).toContain("去第 {activeChapter.index + 1} 章");
   });
 
@@ -107,14 +113,49 @@ describe("归档章能回看，且是只读", () => {
   });
 });
 
+describe("章是停顿，不是全书结束（2026-11-29 用户第 4 条）", () => {
+  const engine = read("src/core/game/game-engine.ts");
+  const card = read("src/components/game/saga/ChapterRecapCard.tsx");
+
+  it("收尾后备好下一章：只建章，不切会话、不写正文、不烧模型", () => {
+    expect(engine).toContain("const nextIndex = (session.sagaChapter?.index ?? 0) + 1;");
+    expect(engine).toContain("await prisma.gameSagaChapter.create({");
+    expect(engine).toContain("data: { sagaId: session.sagaChapter!.sagaId, index: nextIndex, title: `第${nextIndex}章` },");
+    // 收尾里绝不许调开局：那会多烧一次模型，还把玩家从收尾上撬到空白新章
+    const start = engine.indexOf("自动备好下一章");
+    expect(start).toBeGreaterThan(-1);
+    const block = engine.slice(start, start + 1200);
+    expect(block).not.toContain("/api/game/start");
+    expect(block).not.toContain("prisma.gameSession.update");
+  });
+
+  it("章名跟着收尾走：只覆盖占位名，玩家自己改过的不动", () => {
+    expect(engine).toContain('const placeholderTitle = /^\\s*(未命名章节|第\\s*\\d+\\s*章)?\\s*$/.test(session.sagaChapter?.title || "");');
+    expect(engine).toContain("#章名# 候选1｜候选2｜候选3");
+    // 章名那行必须从正文里剥掉，不许让玩家读到「#章名# 雪夜叩门｜灯下无书」
+    expect(engine).toContain("endingNarrative.replace(nameLine[0], \"\")");
+  });
+
+  it("回顾卡不许再用「已收束归档」这种全书收尾的语气", () => {
+    expect(card).not.toContain("本章已收束归档");
+    expect(card).toContain("本章停在这里，东西都带着。");
+  });
+});
+
 describe("缩放：版心与案头随屏宽长", () => {
   const css = read("src/app/globals.css");
 
-  it("版心不再写死 720（写死会让大屏两侧越来越空）", () => {
-    // 2026-11-28 第五轮：这一条从「只在 ≥1181 生效」挪进基础层，
-    // 并且下限那一档从 45vw 抬到 72vw——因为 901~1180 那一档书口被藏了，
-    // 版心还卡 720，1100 的窗口右边就挂 157px 死白（用户：「右侧很空 修复」）。
-    expect(css).toContain("max-width: clamp(680px, 72vw, 860px);");
+  it("版心跟随屏宽长到 1080，不许再被固定上限盖住", () => {
+    // 2026-11-29 第六轮（用户第四次说「界面填不满」）：
+    // 上一版 clamp(680px,72vw,860px)——比例项在 1194 以上就永久失效，
+    // 1920 的窗口里正文两侧各空 259，2560 各空 383。
+    // 现在 60vw / 上限 1080：1280→768、1440→864、1920→1080。
+    expect(css).toContain("max-width: clamp(680px, 60vw, 1080px);");
+    // 守"不许写回固定值"：只要比例项还在、上限还够大，宽屏就不会再空
+    const m = css.match(/main\.zm-col > \* \{[\s\S]{0,120}?max-width: clamp\((\d+)px, (\d+)vw, (\d+)px\)/);
+    expect(m).not.toBeNull();
+    expect(Number(m![2])).toBeGreaterThanOrEqual(50);
+    expect(Number(m![3])).toBeGreaterThanOrEqual(1000);
   });
 
   it("版心宽度只有一处定义：zm-col 本身不再卡死宽", () => {
@@ -126,8 +167,8 @@ describe("缩放：版心与案头随屏宽长", () => {
     expect(css).toContain("main.zm-col > * {");
   });
 
-  it("案头上限跟着长到 420，否则新版心又会多出两条白", () => {
-    expect(css).toContain("flex: 0 1 clamp(302px, 22vw, 420px); min-width: 248px; align-self: stretch;");
+  it("案头跟着长到 460，否则新版心又会多出两条白", () => {
+    expect(css).toContain("flex: 0 1 clamp(320px, 23vw, 460px); min-width: 248px; align-self: stretch;");
   });
 
   /**

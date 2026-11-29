@@ -367,11 +367,18 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
    - 「丧命」只在正文确实写了人断气时才允许，写了才会标记退场；
    - 这行是记账凭据，不是给玩家看的判词——正文里不要出现「系统判定」「检定成功」这类腔调；
    - **不写也按未定处理**，但每轮都要写，好让玩家在回执里看见「这一轮到哪儿了」。
+16. **这一拍（每轮必须写一行）**：在 RESULT| 那一行之后另起一行写：
+   BEAT|一句话，不超过 24 字
+   只说这一轮**发生了什么**（「夜探北门城楼，撞见换防」「替苏问渠挡了一刀」），
+   不写评价、不写「接下来要」，也不要在这里剧透还没发生的事。
+   它是给故事线时间轴记账用的凭据，正文里不要复述这一行，也不要向玩家解释它。
 
 ## 输出顺序（照这个结构写）
 1) 叙事正文（**尝试的过程写在这儿**）
 2) 【情节进度：X%】
-   紧接下一行**必写** RESULT|… 一行；若本轮埋了因，再各占一行写 CAUSE|… / CAUSE_DONE|…
+   紧接下一行**必写** RESULT|… 一行；
+   紧跟再写一行 BEAT|…（这一拍的一句话，不超过 24 字，只说发生了什么）；
+   若本轮埋了因，再各占一行写 CAUSE|… / CAUSE_DONE|…
 3) 3-4 个编号选项
 4) 实体表与物品变动（**写完正文回头核一遍，别凭印象**）：
    · 这一轮出现了谁（有名有姓 / 有固定称呼）→ 必须有 ===新实体===
@@ -477,8 +484,19 @@ export function buildMemorySummary(ctx: GameSessionContext): string {
 /**
  * 组装游戏模式的系统提示词
  */
-export function buildGameSystemPrompt(ctx: GameSessionContext): string {
-  const outlineSection = ctx.outline
+/**
+ * 老的「因果脉络」段（2026-11-29 起基本不再输出）。
+ *
+ * 因果与伏笔已经并进叙事账本那一段（`buildNarrativeContext`），按故事线分组输出。
+ * 这里只在**账本没有覆盖到**的时候兜底：章节模式（node 路径）没有叙事账本，
+ * 它的因果种子仍然只能走这段老渲染。
+ */
+function causalLegacySection(ctx: GameSessionContext): string {
+  if ((ctx.narrativeContext || "").includes("## 因果与伏笔")) return "";
+  return buildCausalityContext(ctx.causalitySeeds || []);
+}
+
+export function buildGameSystemPrompt(ctx: GameSessionContext): string {  const outlineSection = ctx.outline
     ? `\n## 本章章纲（必须遵循的情节规划）\n${ctx.outline}`
     : "\n（本章暂无章纲，请根据世界观和角色自由展开剧情，但需要逐渐收束到有意义的情节方向）";
 
@@ -669,7 +687,7 @@ ${ctx.worldFacts}
     .replace("{worldFactsSection}", worldFactsSection)
     .replace("{memorySection}", buildMemorySummary(ctx))
     .replace("{historySection}", historySection)
-    .replace("{causalitySection}", buildCausalityContext(ctx.causalitySeeds || []))
+    .replace("{causalitySection}", causalLegacySection(ctx))
     // 叙事账本（故事线 / 伏笔 / 世界卡 / 阶段）：空账本时为空串，不污染 prompt
     .replace("{narrativeSection}", ctx.narrativeContext || "")
     .replace("{declaredFactsSection}", buildDeclaredFactsContext(ctx.declaredFacts || []))
@@ -791,6 +809,11 @@ export function parseGameOutput(rawOutput: string): {
   causality: Array<{ type: string; subject: string; description: string }>;
   /** R9 因果兑现：CAUSE_DONE|相关实体|类型——AI 明确让某因果回响，引擎标记种子已触发 */
   causalityDone: Array<{ subject: string; type?: string }>;
+  /**
+   * 这一拍（2026-11-29）：BEAT|一句话——本轮实际发生了什么，不超过 24 字。
+   * 只给故事线时间轴记账用；写空就空着（不编、不拿玩家行动兜底）。
+   */
+  beat: string;
   /** 尝试律：本轮结果档位（默认「未定」= 什么都不结算）。引擎只认这个，不认玩家输入 */
   attempt: AttemptResult;
 } {
@@ -803,6 +826,8 @@ export function parseGameOutput(rawOutput: string): {
   const causality: Array<{ type: string; subject: string; description: string }> = [];
   const causalityDone: Array<{ subject: string; type?: string }> = [];
   let plotProgress = -1;
+  /** 这一拍（BEAT|）：只取第一条，多余的忽略——一轮只该有一拍 */
+  let beat = "";
 
   // ── 提取选项（阿游 P1-1 重写）──
   // 基于「连续编号行块」判定选项区：避免把正文里的编号列表（如"1. 首先…"）误当选项；
@@ -945,15 +970,21 @@ export function parseGameOutput(rawOutput: string): {
       if (parts.length >= 3 && parts[0] && parts[1] && parts[2]) {
         causality.push({ type: parts[0], subject: parts[1], description: parts[2] });
       }
+    } else if (!beat && line.includes("BEAT|")) {
+      // 这一拍：与 CAUSE 同一条「模型只肯写在正文流里」的通道。
+      // 用 indexOf 而不是 startsWith——实测它会把标记接在句子后面（「他抬头看了一眼。BEAT|…」），
+      // 只认行首就会既截掉了正文又没拿到内容，白丢一拍。
+      const at = line.indexOf("BEAT|");
+      beat = line.slice(at + "BEAT|".length).trim().slice(0, 60);
     }
   }
   // 结构行与段头一律不进正文（RESULT| 是记账凭据，不是给玩家看的判词）
   narrative = narrative
     .replace(/===因果(兑现)?===\s*\n?/g, "")
     .split("\n")
-    // 行内截断：RESULT| / CAUSE| 是记账凭据不是叙事，模型把它写在句子中间也从标记处截掉
+    // 行内截断：RESULT| / CAUSE| / BEAT| 是记账凭据不是叙事，模型把它写在句子中间也从标记处截掉
     //（此前只滤行首，段中误写会整行残留进正文）
-    .map((l) => l.replace(/(RESULT|CAUSE_DONE|CAUSE)\s*\|[\s\S]*$/, ""))
+    .map((l) => l.replace(/(RESULT|CAUSE_DONE|CAUSE|BEAT)\s*\|[\s\S]*$/, ""))
     .filter((l) => l.trim() && !/^===/.test(l))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -972,7 +1003,7 @@ export function parseGameOutput(rawOutput: string): {
   // 尝试律：结算证据只从正文里取。上帝档由引擎再覆盖（作者权例外）。
   const attempt = resolveAttempt(rawOutput, itemChanges, false);
 
-  return { narrative, options, newEntities, itemChanges, plotProgress, newTricks, newReveals, causality, causalityDone, attempt };
+  return { narrative, options, newEntities, itemChanges, plotProgress, newTricks, newReveals, causality, causalityDone, beat, attempt };
 }
 
 /**

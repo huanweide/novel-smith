@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Collapse } from "@/components/ui/collapse";
+import { CharacterPortrait } from "./CharacterPortrait";
 import { DialogField, DialogInput } from "./DialogUI";
 import { Modal } from "@/components/ui/Modal";
 import type { CharacterData } from "./types";
@@ -340,6 +341,30 @@ export function CharacterDialog({
 
       {isEdit ? (
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* 立绘（2026-11-29）：与游戏本同一套头像后端，只是入口在角色卡里 */}
+          {isEdit && character && (
+            <section className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-4">
+              <div className="flex gap-4">
+                <CharacterPortrait
+                  key={character.id}
+                  characterId={character.id}
+                  name={form.name || character.name}
+                  version={character.avatarVersion}
+                  onChanged={() => onSave()}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-[var(--nv-text-primary)]">立绘</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                    按左侧档案生成，或导入本地图片。头像会出现在角色列表与角色卡上。
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                    改完档案再点「换一张」，即按新档案重画；生图服务在「设置 → 生图」里配置。
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* 基本标识 */}
           <section className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-4">
             <Collapse title="基本标识" icon="user" size="md">

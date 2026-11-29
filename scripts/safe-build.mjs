@@ -171,31 +171,42 @@ async function startServer() {
   }
   ensureCrlf(cmdPath);
 
-  const tr = `cmd.exe /c "${cmdPath}"`;
+  /**
+   * 只 /Run 已有任务，**不再 /Create**（2026-11-29 真机踩坑）。
+   *
+   * 旧版每次都 `schtasks /Create /RU SYSTEM /RL HIGHEST /F`：
+   *   · 重建会把任务身份改成 SYSTEM，服务从此是 SYSTEM 进程，普通 taskkill
+   *     一律「拒绝访问」——只能借这个任务自己杀自己；
+   *   · /Create 在当前权限下其实常失败，任务身份没变，但 /Run 也跟着不生效；
+   *   · 于是 startServer 只要探测到「端口有人在听」就报「服务已恢复」，
+   *     其实跑的是构建前的旧进程，旧 HTML 引用新构建里不存在的 chunk → 页面 500。
+   *
+   * 现在：任务由用户自己维护（Administrator + Highest），这里只负责启动它；
+   * launch-3001.mjs 会按 data/serve-3001.pid 杀掉上一版再起新的。
+   */
   try {
     execFileSync(
-      "schtasks.exe",
-      ["/Create", "/TN", TASK_NAME, "/SC", "ONSTART", "/RU", "SYSTEM", "/RL", "HIGHEST", "/TR", tr, "/F"],
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", `Start-ScheduledTask -TaskName '${TASK_NAME}'`],
       { stdio: "ignore", windowsHide: true, timeout: 30_000 },
     );
-    execFileSync("schtasks.exe", ["/Run", "/TN", TASK_NAME], {
-      stdio: "ignore",
-      windowsHide: true,
-      timeout: 30_000,
-    });
   } catch {
-    /* 任务可能已存在或被策略拦；下面靠探测端口判断实际结果 */
+    console.warn(`[safe-build] 启动计划任务 ${TASK_NAME} 失败，将靠端口探测判断`);
   }
 
-  // 给它起来的时间，最多等 40s
-  for (let i = 0; i < 8; i++) {
-    await new Promise((r) => setTimeout(r, 5000));
+  // 成功判据不是「端口有人听」，而是「监听者换了一个 PID」——
+  // 旧进程还在听等于没恢复，这正是上面那次假成功的成因。
+  const before = new Set(pidsOnPort(PORT));
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
     const pids = pidsOnPort(PORT);
-    if (pids.length > 0) {
-      console.log(`[safe-build] 服务已恢复（计划任务 ${TASK_NAME}，PID ${pids.join(", ")}）`);
+    const fresh = pids.filter((p) => !before.has(p));
+    if (fresh.length > 0) {
+      console.log(`[safe-build] 服务已恢复（计划任务 ${TASK_NAME}，PID ${fresh.join(", ")}）`);
       return true;
     }
   }
+  console.warn("[safe-build] 端口上的进程没换——很可能旧服务权限更高杀不掉，需要手动重启");
   return false;
 }
 

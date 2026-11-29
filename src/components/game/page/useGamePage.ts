@@ -15,7 +15,7 @@ import type { GameParticlesHandle } from "@/components/game/GameParticles";
 import type { GameOption, GameEntity, GameItem } from "@/core/game/types";
 import { reconcileFromSummary, applyFrontendItemChanges } from "@/core/game/reconcile";
 import type { GameState, TurnRecord } from "./types";
-import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS } from "./constants";
+import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS, entityTypeLabel } from "./constants";
 import { shouldEnterCompare, type CompareSide } from "@/lib/compare-mode";
 
 export function useGamePage() {
@@ -48,7 +48,8 @@ export function useGamePage() {
   const [compareBusy, setCompareBusy] = useState(false);
   const [turns, setTurns] = useState<TurnRecord[]>([]);
   const [rightTab, setRightTab] = useState<"text" | "backpack" | "world">("text");
-  const [leftTab, setLeftTab] = useState<"plot" | "characters" | "factions">("plot");
+  // 势力页 2026-11-29 删除（同游戏本口径），左栏只剩情节与角色
+  const [leftTab, setLeftTab] = useState<"plot" | "characters">("plot");
   const [endingNarrative, setEndingNarrative] = useState("");
   const [showOutlineEditor, setShowOutlineEditor] = useState(false);
   const [nodeOutline, setNodeOutline] = useState<string | null>(null);
@@ -344,7 +345,8 @@ export function useGamePage() {
         y: 96,
       });
       const id = ++discoveryIdRef.current;
-      const typeLabel = ne.type === "角色" ? "角色" : ne.type === "势力" ? "势力" : ne.type === "物品" ? "物品" : ne.type === "地点" ? "地点" : "实体";
+      // 类型标签中英都认——旧写法只判中文，引擎入库的英文 type 全落到「实体」
+      const typeLabel = entityTypeLabel(ne.type);
       const label = `${typeLabel}·${ne.name}`;
       setDiscoveries((prev) => [...prev, { id, label, color }]);
       setTimeout(() => {

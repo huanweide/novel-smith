@@ -292,6 +292,18 @@ export interface CausalitySeed {
   plantedRound: number; // 埋下轮次
   triggered: boolean;   // 是否已兑现（回响）
   triggeredRound?: number;
+  /**
+   * 归到哪条故事线（2026-11-29）。
+   * 用户原话：「因果伏笔本身就可能是一条线的一个契机」——所以一颗因可以开成一条线，
+   * 也可以事后挂到某条已有的线上。空 = 还没归线（工作台把它列在「还没归线的」）。
+   */
+  lineId?: string;
+  /**
+   * 这颗因是被谁标成"已了"的（2026-11-29）。
+   * engine = 正文里确定性命中；player = 玩家在工作台手动点。
+   * 分开记的原因：手标可以不演就销账，事后要能看出哪些账是这么销的。
+   */
+  triggeredBy?: "engine" | "player";
 }
 
 /** 玩家声明事实：玩家用"作者权"直接声明一个世界既定事实（FATE Core 式"declare a story detail"） */

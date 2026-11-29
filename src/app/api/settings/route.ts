@@ -29,6 +29,9 @@ export async function GET() {
       imageBaseUrl: settings.imageBaseUrl,
       imageApiKey: maskKey(settings.imageApiKey),
       imageModel: settings.imageModel,
+      // 新角色自动画头像（2026-11-29 默认开）。设置页与角色卡面板共用这一个值——
+      // 以前设置页勾了发上来，PUT 不认、GET 也不回，勾了等于没勾。
+      autoAvatar: settings.autoAvatar !== false,
       hasKey: !!settings.llmApiKey,
       hasImageKey: !!settings.imageApiKey || !!settings.llmApiKey,
     });
@@ -41,7 +44,7 @@ export async function PUT(request: Request) {
   try {
     const body = await request.json();
     const { llmProvider, llmApiKey, llmModel, llmBaseUrl, disableThinking, writerModel, reviewerModel, summarizeModel, streaming,
-      imageBaseUrl, imageApiKey, imageModel } = body;
+      imageBaseUrl, imageApiKey, imageModel, autoAvatar } = body;
 
     const data: Record<string, string | boolean> = {};
     if (typeof llmProvider === "string") data.llmProvider = llmProvider;
@@ -58,6 +61,8 @@ export async function PUT(request: Request) {
     if (typeof imageBaseUrl === "string") data.imageBaseUrl = imageBaseUrl.trim();
     if (typeof imageApiKey === "string" && imageApiKey.trim()) data.imageApiKey = imageApiKey.trim();
     if (typeof imageModel === "string") data.imageModel = imageModel.trim();
+    // 自动画头像：显式布尔才写。缺省（老客户端没带这个字段）不动库里的值
+    if (typeof autoAvatar === "boolean") data.autoAvatar = autoAvatar;
     // 预设 provider（非 custom/local）的 Base URL 由代码固定（PROVIDER_BASE_URLS），
     // 忽略前端可能误传的残留 baseUrl，避免污染后续生成请求（根因：残留 URL 致生成打到错误地址）。
     if (typeof data.llmProvider === "string" && ["siliconflow", "deepseek", "openai", "groq"].includes(data.llmProvider)) {

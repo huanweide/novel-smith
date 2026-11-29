@@ -69,6 +69,8 @@ export interface CharacterData {
   currentStatus: string;
   tags?: string[];
   reviewStatus?: string; // 自动填表待审：pending=待确认 approved=已确认（v1.6.24 审批闭环）
+  /** 立绘版本号（2026-11-29）：0 = 没画过；>0 时前端用它做图片缓存失效 */
+  avatarVersion?: number;
 }
 
 export interface LorebookData {

@@ -24,6 +24,13 @@ import type { SagaWorldCard } from "./types";
 
 export { ALL_WORLD_CATEGORIES, WORLD_CATEGORY_LABELS };
 
+/**
+ * 一张卡正文的字数上限（2026-11-29 从 500 提到 1200）。
+ * 势力这类要写「类型 / 宗旨 / 区域 / 人物 / 特殊 / 关系 / 处境」七段，500 字写不下。
+ * 注入侧不受影响：提示词里每条仍只取前 80 字，卡本体是给作者和玩家看的。
+ */
+export const CARD_CONTENT_CAP = 1200;
+
 /** 引擎实体类型 → 15 类（抄 entity-auto-creator.ts:23-43 的映射，不 import 以避开 prisma 依赖） */
 const ENTITY_TYPE_MAP: Record<string, WorldCategory> = {
   character: "character_relationship",
@@ -79,7 +86,7 @@ export function registerCard(
     title,
     category: input.category || suggestCategory(title, input.entityType),
     keys: [title],
-    content: (input.content || "").trim().slice(0, 500),
+    content: (input.content || "").trim().slice(0, CARD_CONTENT_CAP),
     // 玩家亲手写进「设定」的东西是世界观地基——默认常驻（2）；
     // 引擎自动登记的（实体/物品）默认关键词触发（3），免得一局下来 prompt 被杂物塞满。
     depth: input.depth ?? (input.source === "player" ? 2 : 3),
@@ -124,7 +131,7 @@ export function patchCard(
     const next = { ...c };
     if (typeof patch.title === "string" && patch.title.trim()) next.title = patch.title.trim().slice(0, 120);
     if (patch.category && ALL_WORLD_CATEGORIES.includes(patch.category)) next.category = patch.category;
-    if (typeof patch.content === "string") next.content = patch.content.trim().slice(0, 500);
+    if (typeof patch.content === "string") next.content = patch.content.trim().slice(0, CARD_CONTENT_CAP);
     if (typeof patch.depth === "number") next.depth = Math.max(0, Math.min(4, Math.trunc(patch.depth)));
     // keys（2026-11-26）：触发卡靠它命中；去掉空串与超短词，最多 8 个
     if (Array.isArray(patch.keys)) {

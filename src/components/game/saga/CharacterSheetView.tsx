@@ -309,7 +309,7 @@ export function CharacterSheetView({
               </>
             ) : (
               <p className="py-3 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
-                档案还空着——点左边「缺的让他自己补」，他按这个世界给自己长一份
+                档案尚未填写。点击左侧「补全设定」，由模型依据世界观生成。
               </p>
             )}
           </Frame>
@@ -365,7 +365,7 @@ export function CharacterSheetView({
         <Frame title="本事" sub={abilities.length ? `${abilities.length} 项 · 按加成分档 · 检定时真加成` : "还没有"}>
           {abilities.length === 0 ? (
             <p className="py-6 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
-              还没记着什么本事——点左边「缺的让他自己补」
+              尚无能力记录。点击左侧「补全设定」。
             </p>
           ) : (
             <div className="grid gap-1.5 sm:grid-cols-2">

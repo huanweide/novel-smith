@@ -144,6 +144,17 @@ export function CharacterSheetPanel({
     chaptersPerRound: 3,
   });
   const [worldSaving, setWorldSaving] = useState(false);
+  /** 名录的筛与分：把小说侧 CharacterList 那套（搜索 / 定位筛选 / 分组）搬过来。
+      游戏本没有「主角/重要/配角/龙套」这种定位字段——role 是身份（铁匠、探子），
+      所以筛的是更贴游戏的三件事：我 / 活着的人 / 已殁 / 手上有事。 */
+  const [q, setQ] = useState("");
+  const [flt, setFlt] = useState<"all" | "self" | "live" | "dead" | "busy">("all");
+  /** 收起来的势力组（默认全展开：藏人比挤人更糟） */
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  /** 名录底部的「+ 新建人物」 */
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addBrief, setAddBrief] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -240,7 +251,7 @@ export function CharacterSheetPanel({
       if (!res.ok) throw new Error(data.error || "保存失败");
       setSheets((prev) => ({ ...prev, [name]: data.sheet }));
       setEditing(false);
-      toastSubtle("角色卡已保存——之后每一轮 AI 都会参考这份档案");
+      toastSubtle("角色卡已保存。后续每轮叙事均参考此档案。");
     } catch (e: any) {
       toastError(e.message || "保存失败");
     } finally {
@@ -268,7 +279,7 @@ export function CharacterSheetPanel({
       if (!res.ok) throw new Error(data.error || "没改上");
       setSheets((prev) => ({ ...prev, [name]: data.sheet }));
       toastSubtle(next
-        ? `${name}会自己过日子了——你点「推进一拍」时他可能做点什么`
+        ? `${name}已进入自主生活：推进时可能产生自己的行动`
         : `${name}不再自己行动`);
     } catch (e: any) {
       toastError(e.message || "没改上");
@@ -371,13 +382,52 @@ export function CharacterSheetPanel({
       if (!res.ok) throw new Error(data.error || "没改上");
       if (data.world) setWorld(data.world);
       toastSubtle(next
-        ? "整座城都活了——角色卡上的每个人都在过自己的日子"
+        ? "全城人物均已进入自主运转，各自生活。"
         : "只留下自己开了「他自己会动」的人");
     } catch (e: any) {
       setWorld((w) => ({ ...w, allLive: !next }));
       toastError(e.message || "没改上");
     } finally {
       setWorldSaving(false);
+    }
+  };
+
+  /**
+   * 建一个人：先落一张空卡，再让模型按你那一句话把设定写出来（2026-11-27 用户定）。
+   * 空态和名录底部两处共用——两边各写一遍，迟早一处会忘了带 prompt。
+   */
+  const createPerson = async (newName: string, prompt: string, opts?: { protagonist?: boolean }) => {
+    try {
+      const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        // 第一张卡才是主角；后面新建的都是这个世界里的人，不抢主角位
+        body: JSON.stringify({ name: newName, patch: opts?.protagonist ? { role: "主角" } : {} }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "创建失败");
+      setSheets((prev) => ({ ...prev, [newName]: data.sheet }));
+      setName(newName);
+      setEditing(false);
+      setAutofilling(true);
+      try {
+        const fr = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/autofill`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: newName, ...(prompt ? { prompt } : {}) }),
+        });
+        const fd = await fr.json();
+        if (fr.ok && fd.sheet) {
+          setSheets((prev) => ({ ...prev, [newName]: fd.sheet }));
+          toastSubtle(fd.message || `已创建《${newName}》并按描述生成设定`);
+        } else {
+          toastSubtle(`已创建《${newName}》，设定未补全；可在角色卡使用「补全设定」`);
+        }
+      } finally {
+        setAutofilling(false);
+      }
+    } catch (e: any) {
+      toastError(e.message || "创建失败");
     }
   };
 
@@ -424,6 +474,51 @@ export function CharacterSheetPanel({
   if (!open) return null;
 
   const roster = Object.keys(sheets);
+  /**
+   * 筛 + 分（纯派生，不进 state）：
+   *   · 搜索打在名字 / 身份 / 势力 / 位置上——玩家想找"漕帮那个"比想找"第 7 号"多；
+   *   · 组按势力，组内把「我」顶到最前，其余按名字排（不按轮次：轮次一跳，整栏就重排）；
+   *   · 没写势力的进「未写归属」，不并进别的组——那是在替玩家编归属。
+   */
+  const visibleNames = (() => {
+    const kw = q.trim();
+    return roster.filter((n) => {
+      const sh = sheets[n];
+      if (flt === "self" && n !== playAsName) return false;
+      if (flt === "live" && sh?.dead) return false;
+      if (flt === "dead" && !sh?.dead) return false;
+      if (flt === "busy" && !(sh?.pursuit?.what || "").trim()) return false;
+      if (!kw) return true;
+      return (
+        n.includes(kw) ||
+        (sh?.role || "").includes(kw) ||
+        (sh?.faction || "").includes(kw) ||
+        (sh?.status?.location || "").includes(kw)
+      );
+    });
+  })();
+  const nameGroups = (() => {
+    const m = new Map<string, string[]>();
+    for (const n of visibleNames) {
+      const g = (sheets[n]?.faction || "").trim() || "未写归属";
+      if (!m.has(g)) m.set(g, []);
+      m.get(g)!.push(n);
+    }
+    return [...m.entries()]
+      .map(([g, list]) => [
+        g,
+        [...list].sort((a, b) => {
+          if (a === playAsName) return -1;
+          if (b === playAsName) return 1;
+          return a.localeCompare(b, "zh");
+        }),
+      ] as [string, string[]])
+      .sort((a, b) => {
+        if (a[0] === "未写归属") return 1;
+        if (b[0] === "未写归属") return -1;
+        return b[1].length - a[1].length || a[0].localeCompare(b[0], "zh");
+      });
+  })();
   const isSelf = !!name && name === playAsName;
 
   return (
@@ -433,7 +528,7 @@ export function CharacterSheetPanel({
        遮罩改用全站同一个 --nv-veil（纸本是暖纱），面板换成实底纸色。 */
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[var(--nv-veil)] p-3" onClick={onClose}>
       <div
-        className="flex h-[88vh] max-h-[880px] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-abyss)] shadow-2xl"
+        className="nv-sheet flex h-[88vh] max-h-[880px] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-abyss)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── 头部：只放名字与动作。身份/位置不在这儿重复（左栏与右栏各有归属） ── */}
@@ -443,7 +538,7 @@ export function CharacterSheetPanel({
           </h3>
           {isSelf && (
             <span className="shrink-0 rounded-full bg-[var(--nv-primary)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--nv-primary)]">
-              你正在扮演
+              当前扮演
             </span>
           )}
           {sheet?.dead && (
@@ -471,7 +566,7 @@ export function CharacterSheetPanel({
 
         <div className="flex min-h-0 flex-1">
           {/* ── 左栏：认人的东西。不滚、不重复、不抢正文 ── */}
-          <aside className="hidden w-[214px] shrink-0 overflow-y-auto border-r border-[var(--nv-border-2)] px-3 py-3 md:block">
+          <aside className="hidden w-[240px] shrink-0 overflow-y-auto border-r border-[var(--nv-border-2)] px-3 py-3 md:block">
             {/* 脸：44px 的缩略图是上一版最大的浪费，这里给它整栏宽 */}
             <button
               onClick={() => void drawAvatar()}
@@ -541,43 +636,155 @@ export function CharacterSheetPanel({
               disabled={autofilling}
               className="mt-2 w-full rounded-lg border border-dashed border-[var(--nv-border-2)] py-1 text-[10px] text-[var(--nv-text-muted)] hover:border-[var(--nv-creative)]/45 hover:text-[var(--nv-text-secondary)] disabled:opacity-50"
             >
-              {autofilling ? "按这个世界给他补齐…" : "缺的让他自己补"}
+              {autofilling ? "正在补全设定…" : "补全设定"}
             </button>
 
-            {/* 名录：一栏看完所有人，不用横向滑 */}
-            {roster.length > 0 && (
-              <div className="mt-3 border-t border-[var(--nv-border-2)] pt-2">
-                <p className="mb-1 text-[9.5px] tracking-wider text-[var(--nv-text-muted)]">名录 {roster.length}</p>
-                <div className="max-h-[212px] space-y-0.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
-                  {roster.map((n) => {
-                    const s = sheets[n];
-                    const on = n === name;
-                    return (
-                      <button
-                        key={n}
-                        onClick={() => { setName(n); setEditing(false); }}
-                        className={`flex w-full items-baseline gap-1 rounded px-1.5 py-1 text-left transition-colors ${
-                          on ? "bg-[var(--nv-creative)]/12" : "hover:bg-[var(--nv-surface-2)]"
-                        }`}
-                      >
-                        <span
-                          className={`min-w-0 flex-1 truncate text-[11px] ${
-                            on ? "font-medium text-[var(--nv-creative)]" : s?.dead ? "text-[var(--nv-text-muted)] line-through" : "text-[var(--nv-text-secondary)]"
-                          }`}
-                        >
-                          {n}
-                        </span>
-                        <span className="shrink-0 text-[9px] text-[var(--nv-text-muted)]">
-                          {n === playAsName ? "你" : ""}
-                          {s?.marked ? " ◆" : ""}
-                          {s?.dead ? " 殁" : ""}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* ── 名录（2026-11-29 平移小说侧 CharacterList）──────────────
+                小说那一栏做对的四件事：能搜、能按定位筛、按组看、行里带身份。
+                游戏本的定位字段是身份（铁匠/探子）不是主角/配角，所以筛的是
+                「我 / 活着 / 已殁 / 手上有事」；分组按势力——它才是这个世界真正的结构。 */}
+            <div className="mt-3 border-t border-[var(--nv-border-2)] pt-2">
+              <div className="mb-1 flex items-baseline justify-between">
+                <p className="text-[9.5px] tracking-wider text-[var(--nv-text-muted)]">
+                  名录 {visibleNames.length}
+                  {visibleNames.length !== roster.length ? ` / ${roster.length}` : ""}
+                </p>
+                <button
+                  onClick={() => setAddOpen((v) => !v)}
+                  className="text-[9.5px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)]"
+                  title="新建一个人物：给个名字，剩下的交给他自己长"
+                >
+                  + 新建
+                </button>
               </div>
-            )}
+
+              {roster.length > 2 && (
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="搜名字 / 身份 / 势力 / 位置"
+                  aria-label="搜索角色"
+                  className="mb-1 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50"
+                />
+              )}
+
+              {/* 筛：四种状态，按需要才出现——只有两个人的本子不需要一排按钮 */}
+              {roster.length > 2 && (
+                <div className="mb-1.5 flex flex-wrap gap-1">
+                  {([
+                    ["all", "全部"],
+                    ["self", "我"],
+                    ["live", "活着"],
+                    ["dead", "已殁"],
+                    ["busy", "手上有事"],
+                  ] as const).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => setFlt(k)}
+                      className={`rounded-full px-1.5 py-[1px] text-[9px] transition-colors ${
+                        flt === k
+                          ? "bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]"
+                          : "text-[var(--nv-text-muted)] hover:text-[var(--nv-text-secondary)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {addOpen && (
+                <div className="mb-1.5 rounded-md border border-dashed border-[var(--nv-border-2)] p-1.5">
+                  <input
+                    value={addName}
+                    onChange={(e) => setAddName(e.target.value)}
+                    placeholder="名字"
+                    autoFocus
+                    className="w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                  />
+                  <input
+                    value={addBrief}
+                    onChange={(e) => setAddBrief(e.target.value)}
+                    placeholder="一句话概述，可留空"
+                    className="mt-1 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                  />
+                  <div className="mt-1 flex gap-1">
+                    <button
+                      disabled={autofilling || !addName.trim()}
+                      onClick={async () => {
+                        const nm = addName.trim();
+                        if (!nm) return;
+                        await createPerson(nm, addBrief.trim(), { protagonist: roster.length === 0 });
+                        setAddName("");
+                        setAddBrief("");
+                        setAddOpen(false);
+                      }}
+                      className="flex-1 rounded bg-[var(--nv-creative)]/12 py-0.5 text-[10px] text-[var(--nv-creative)] disabled:opacity-40"
+                    >
+                      {autofilling ? "写着…" : "建"}
+                    </button>
+                    <button onClick={() => setAddOpen(false)} className="rounded px-1.5 py-0.5 text-[10px] text-[var(--nv-text-muted)]">
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="max-h-[248px] space-y-0.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
+                {visibleNames.length === 0 && (
+                  <p className="px-1 py-2 text-[10px] text-[var(--nv-text-muted)]">
+                    {roster.length === 0 ? "暂无角色。使用「新建」创建。" : "无匹配结果，请清除搜索或调整筛选。"}
+                  </p>
+                )}
+                {nameGroups.map(([g, list]) => (
+                  <div key={g}>
+                    <button
+                      onClick={() => setFolded((p) => ({ ...p, [g]: !p[g] }))}
+                      className="mt-1 flex w-full items-baseline gap-1 px-1 text-left text-[9px] tracking-wider text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-text-secondary)]"
+                      title={folded[g] ? "展开这一组" : "收起这一组"}
+                    >
+                      <Icon name={folded[g] ? "chevronRight" : "chevronDown"} size={9} className="shrink-0 opacity-70" />
+                      <span className="min-w-0 flex-1 truncate">{g}</span>
+                      <span className="shrink-0">{list.length}</span>
+                    </button>
+                    {!folded[g] &&
+                      list.map((n) => {
+                        const sh = sheets[n];
+                        const on = n === name;
+                        // 组头已经是势力了，行里再写一遍势力是白占一行——这里给身份与境界
+                        const sub = [sh?.role, sh?.realm].filter(Boolean).join(" · ");
+                        return (
+                          <button
+                            key={n}
+                            onClick={() => { setName(n); setEditing(false); }}
+                            className={`flex w-full flex-col gap-0 rounded px-1.5 py-1 text-left transition-colors ${
+                              on ? "bg-[var(--nv-creative)]/12" : "hover:bg-[var(--nv-surface-2)]"
+                            }`}
+                          >
+                            <span className="flex items-baseline gap-1">
+                              <span
+                                className={`min-w-0 flex-1 truncate text-[11px] ${
+                                  on ? "font-medium text-[var(--nv-creative)]" : sh?.dead ? "text-[var(--nv-text-muted)] line-through" : "text-[var(--nv-text-secondary)]"
+                                }`}
+                              >
+                                {n}
+                              </span>
+                              <span className="shrink-0 text-[9px] text-[var(--nv-text-muted)]">
+                                {n === playAsName ? "你" : ""}
+                                {sh?.marked ? " ◆" : ""}
+                                {sh?.dead ? " 殁" : ""}
+                              </span>
+                            </span>
+                            {sub && (
+                              <span className="w-full truncate text-[9px] leading-tight text-[var(--nv-text-muted)]">{sub}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* 世界开关 + 卡的进出：都在左栏，不占正文高度 */}
             <div className="mt-3 space-y-1.5 border-t border-[var(--nv-border-2)] pt-2">
@@ -637,42 +844,7 @@ export function CharacterSheetPanel({
             {loading ? (
               <p className="py-16 text-center text-xs text-[var(--nv-text-muted)]">读取角色卡…</p>
             ) : roster.length === 0 && !name ? (
-              <CreateSheet onCreate={async (newName, prompt) => {
-                try {
-                  const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name: newName, patch: { role: "主角" } }),
-                  });
-                  const data = await res.json();
-                  if (!res.ok) throw new Error(data.error || "创建失败");
-                  setSheets((prev) => ({ ...prev, [newName]: data.sheet }));
-                  setName(newName);
-                  /**
-                   * 建完就让 LLM 按玩家那句话写设定（2026-11-27 用户定）。
-                   * 玩家不该"先建个空壳再自己填"——他说一句"青楼出身的探子"，剩下的该模型补。
-                   */
-                  setAutofilling(true);
-                  try {
-                    const fr = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/autofill`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ name: newName, ...(prompt ? { prompt } : {}) }),
-                    });
-                    const fd = await fr.json();
-                    if (fr.ok && fd.sheet) {
-                      setSheets((prev) => ({ ...prev, [newName]: fd.sheet }));
-                      toastSubtle(fd.message || `已建「${newName}」并按你的话写好设定`);
-                    } else {
-                      toastSubtle(`已建「${newName}」——设定没补上，可以点卡上的「缺的让他自己补」`);
-                    }
-                  } finally {
-                    setAutofilling(false);
-                  }
-                } catch (e: any) {
-                  toastError(e.message || "创建失败");
-                }
-              }} />
+              <CreateSheet onCreate={(newName, prompt) => void createPerson(newName, prompt || "", { protagonist: true })} />
             ) : editing && form ? (
               <EditForm form={form} setForm={setForm} saving={saving} onSave={save} onCancel={() => setEditing(false)} />
             ) : (
@@ -723,7 +895,7 @@ export function CharacterSheetPanel({
         )}
         {!editing && name && name === playAsName && (
           <div className="shrink-0 border-t border-[var(--nv-border-2)] px-5 py-1.5 text-center text-[10px] text-[var(--nv-text-muted)]">
-            这是你当前扮演的角色{isPlayerView ? " · 叙事以第二人称「你」展开" : ""}
+            当前扮演角色{isPlayerView ? " · 叙事以第二人称「你」展开" : ""}
           </div>
         )}
       </div>
@@ -759,11 +931,11 @@ function CreateSheet({ onCreate }: { onCreate: (name: string, prompt?: string) =
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           rows={3}
-          placeholder={"（可选）你想让他是个什么样的人？\n比如：青楼出身的探子，嘴很甜，谁也不信，左手小指缺一截"}
+          placeholder={"人物设定要点（可选）\n例：青楼出身的探子，言辞甜密，不轻信他人，左手小指残缺"}
           className="w-full resize-none rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
         />
         <p className="mt-1 text-center text-[10px] text-[var(--nv-text-muted)]">
-          不写也行——建完点卡上的「缺的让他自己补」，他按这个世界给自己长一份
+          可留空：创建后在角色卡使用「补全设定」，由模型依据世界观生成
         </p>
       </div>
     </div>
@@ -824,19 +996,19 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
           value={form.core?.want || ""}
           onChange={(e) => setCore({ want: e.target.value })}
           className={inputCls}
-          placeholder="他此刻最想要的一件事（不是理想，是此刻）"
+          placeholder="此刻最想要的一件事"
         />
         <input
           value={form.core?.fear || ""}
           onChange={(e) => setCore({ fear: e.target.value })}
           className={inputCls}
-          placeholder="他最不愿被提起的一件事（留空＝不写，别编，编了他会演一个假秘密）"
+          placeholder="最不愿被提起的事；留空则不写"
         />
         <input
           value={form.core?.toward || ""}
           onChange={(e) => setCore({ toward: e.target.value })}
           className={inputCls}
-          placeholder="他对你什么态度：欠你一次 / 你是外人但他需要人手"
+          placeholder="对玩家的态度：欠一次人情 / 外人但需人手"
         />
       </div>
       <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">说话方式（聊天与正文都按这个演，如：短句、爱反问、不叫全名）</span>
@@ -844,14 +1016,14 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
       <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">背景</span>
         <textarea rows={3} value={form.background || ""} onChange={(e) => set({ background: e.target.value })} className={inputCls} /></label>
       <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">
-        长期记忆 —— 他自己的第一人称自述（"我记得……"）。模型会在他攒够经历后惰性重写，你随时可以改
+        长期记忆 —— 他自己的第一人称自述（"我记得……"）。模型会在他攒够经历后惰性重写，可随时修改
       </span>
         <textarea
           rows={4}
           value={form.memory || ""}
           onChange={(e) => set({ memory: e.target.value })}
           className={inputCls}
-          placeholder="留空＝还没总结过（他攒够经历后会自动写一份；杂鱼一辈子都空着）"
+          placeholder="留空则未总结；积累足够经历后自动生成"
         /></label>
       <label className="block">
         <span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">能力 / 金手指（一行一个，检定时作为加成依据）</span>
@@ -863,7 +1035,7 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
           placeholder={"如：\n寒潭剑意（近战 +15）\n过目不忘（调查 +10）"}
         />
       </label>
-      <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">备注（你自己记的）</span>
+      <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">备注（玩家自记）</span>
         <textarea rows={2} value={form.notes || ""} onChange={(e) => set({ notes: e.target.value })} className={inputCls} /></label>
       <div className="flex gap-2 pt-1">
         <button onClick={onSave} disabled={saving} className="flex-1 rounded-xl bg-[var(--nv-creative-fill)] px-4 py-2 text-xs font-semibold text-[var(--nv-creative-text)] hover:opacity-90 disabled:opacity-60">

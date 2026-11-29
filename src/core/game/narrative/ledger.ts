@@ -25,8 +25,10 @@ import type {
   SagaCommitmentStatus,
   SagaEventKind,
   SagaLineEvent,
+  SagaLineOrigin,
   SagaLineStatus,
   SagaLineType,
+  SagaLineVisibility,
   SagaNarrativeEnvelope,
   SagaNarrativeRole,
   SagaStatusHistoryEntry,
@@ -61,6 +63,8 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T)
 
 const LINE_TYPES: SagaLineType[] = ["main", "side"];
 const LINE_STATUSES: SagaLineStatus[] = ["active", "completed", "abandoned"];
+const LINE_VISIBILITIES: SagaLineVisibility[] = ["open", "hidden"];
+const LINE_ORIGINS: SagaLineOrigin[] = ["auto", "player", "ai", "npc"];
 const EVENT_KINDS: SagaEventKind[] = ["MILESTONE", "EVENT", "CLUE"];
 const ROLES: SagaNarrativeRole[] = ["advance", "probe", "vote"];
 const COMMIT_STATUSES: SagaCommitmentStatus[] = [
@@ -110,6 +114,19 @@ export function normalizeStoryline(raw: unknown): SagaStoryline | null {
     .filter((e): e is SagaLineEvent => !!e)
     .sort((a, b) => a.position - b.position)
     .slice(-NARRATIVE_CAPS.eventsPerLine);
+  /**
+   * 涉及人物 / 发展脉络（2026-11-29）：老存档没有，归一化时缺省不写这两个键。
+   * cast 去重截断；beats 只收有标题的，最多 6 条——它只是走向参考，不是大纲仓库。
+   */
+  const cast = Array.from(new Set(arr(raw.cast).map((n) => str(n, 20)).filter(Boolean))).slice(0, 8);
+  const beats = arr(raw.beats)
+    .filter(isObj)
+    .map((b) => ({
+      title: str(b.title, 80),
+      ...(str(b.content, 200) ? { content: str(b.content, 200) } : {}),
+    }))
+    .filter((b) => b.title)
+    .slice(0, 6);
   return {
     id,
     type: oneOf(raw.type, LINE_TYPES, "side"),
@@ -122,6 +139,11 @@ export function normalizeStoryline(raw: unknown): SagaStoryline | null {
     events,
     createdRound: Math.trunc(num(raw.createdRound, 0)),
     updatedRound: Math.trunc(num(raw.updatedRound, 0)),
+    // 明暗与来源（2026-11-29）：老存档没有这两个字段，按"明线 / 引擎自己长"补
+    visibility: oneOf(raw.visibility, LINE_VISIBILITIES, "open"),
+    origin: oneOf(raw.origin, LINE_ORIGINS, "auto"),
+    ...(cast.length ? { cast } : {}),
+    ...(beats.length ? { beats } : {}),
   };
 }
 
@@ -158,6 +180,8 @@ export function normalizeCommitment(raw: unknown): SagaCommitment | null {
     ...(str(raw.snippet, 200) ? { snippet: str(raw.snippet, 200) } : {}),
     ...(str(raw.developmentHint, 300) ? { developmentHint: str(raw.developmentHint, 300) } : {}),
     ...(str(raw.linkedSeedId, 80) ? { linkedSeedId: str(raw.linkedSeedId, 80) } : {}),
+    // 归线（2026-11-29）：老存档没有这个键，归一化成"不挂线"，不是丢掉整条伏笔
+    ...(str(raw.lineId, 80) ? { lineId: str(raw.lineId, 80) } : {}),
   };
 }
 
@@ -208,15 +232,47 @@ function dedupe<T>(items: T[], key: (x: T) => string): T[] {
   return out;
 }
 
+/** 与 storyline.AUTO_MAIN_ID 同一个值；底层归一化不反向依赖业务层，这里单独写一次 */
+const AUTO_MAIN = "sl_auto_main";
+
+/**
+ * 超过上限时砍谁（2026-11-29）。
+ *
+ * 旧的 `slice(-cap)` 按 order 砍——自动主线 order=-1，永远是第一个被砍掉的。
+ * 线开始自己长之后这不是理论问题：几轮就冲到上限，然后「眼前这条路」消失，
+ * 玩家手写的线也可能被引擎线挤掉。
+ *
+ * 现在的优先级：自动主线 > 玩家/AI 开的线 > 引擎自己长的线；
+ * 同档里活跃优先、最近更新的优先。砍完再按 order 排回去。
+ */
+function trimStorylines(lines: SagaStoryline[]): SagaStoryline[] {
+  const cap = NARRATIVE_CAPS.storylines;
+  if (lines.length <= cap) return lines.sort((a, b) => a.order - b.order);
+  const sorted = lines.slice().sort((a, b) => {
+    const mainA = a.id === AUTO_MAIN ? 0 : 1;
+    const mainB = b.id === AUTO_MAIN ? 0 : 1;
+    if (mainA !== mainB) return mainA - mainB;
+    const playerA = a.origin === "auto" ? 1 : 0;
+    const playerB = b.origin === "auto" ? 1 : 0;
+    if (playerA !== playerB) return playerA - playerB;
+    const activeA = a.status === "active" ? 0 : 1;
+    const activeB = b.status === "active" ? 0 : 1;
+    if (activeA !== activeB) return activeA - activeB;
+    return b.updatedRound - a.updatedRound;
+  });
+  const keep = new Set(sorted.slice(0, cap).map((s) => s.id));
+  return lines.filter((s) => keep.has(s.id)).sort((a, b) => a.order - b.order);
+}
+
 /** 任意值 → 合法账本。绝不抛错、绝不返回 undefined */
 export function normalizeLedger(raw: unknown): NarrativeLedger {
   if (!isObj(raw)) return emptyLedger();
-  const storylines = dedupe(
-    arr(raw.storylines).map(normalizeStoryline).filter((x): x is SagaStoryline => !!x),
-    (x) => x.id,
-  )
-    .sort((a, b) => a.order - b.order)
-    .slice(-NARRATIVE_CAPS.storylines);
+  const storylines = trimStorylines(
+    dedupe(
+      arr(raw.storylines).map(normalizeStoryline).filter((x): x is SagaStoryline => !!x),
+      (x) => x.id,
+    ),
+  );
   const commitments = dedupe(
     arr(raw.commitments).map(normalizeCommitment).filter((x): x is SagaCommitment => !!x),
     (x) => x.id,

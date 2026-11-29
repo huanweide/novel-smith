@@ -16,8 +16,9 @@ describe("游戏本 · 出发前", () => {
   it("章节已选但没开局时，中栏是出发前，不是「从左侧选一章」的空台", () => {
     // 2026-11-28：加了「归档章不算出发前」的判据（否则回看会退回这张表，收尾看不见）
     expect(page).toContain('status === "idle" && activeChapter.sessionRound === 0 && activeChapter.status !== "archived" ? (');
-    expect(page).toContain("你想怎么开场");
-    expect(page).toContain("你是谁");
+    // 2026-11-29 文案规范：前端一律书面语（用户：「不能使用口语化前端」）
+    expect(page).toContain("开场方式");
+    expect(page).toContain("当前角色");
     expect(page).toContain("这一章");
   });
 

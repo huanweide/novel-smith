@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getApprovedCharacters } from "@/lib/approved-cards";
 import { causalityOnly } from "@/core/game/session-extensions";
+import { normalizeWorldSettings } from "@/core/game/npc-line";
 import { readNarrative } from "@/core/game/narrative/ledger";
 import { narrativeSummary } from "@/core/game/narrative/context";
 
@@ -142,6 +143,8 @@ export async function GET(_req: Request, { params }: Params) {
         } catch { return false; }
       })(),
       rollMode: saga.rollMode,
+      /** 世界开关（含章名风格）：目录抽屉里那一行"章名 古典/白描/悬念"读的就是它 */
+      worldSettings: normalizeWorldSettings((saga as any).worldSettings),
       // 好感账：人物卡要显示"他对你什么态度"。此前该字段只被 saga-map 读去上色，界面从不显示。
       relations: (() => { try { return JSON.parse((saga as any).relations || "{}"); } catch { return {}; } })(),
       // 因果脉络（伏笔系统）：跨章持久化的种子库，玩家可见"种下的因 / 已了的果"。

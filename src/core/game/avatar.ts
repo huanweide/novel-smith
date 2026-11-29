@@ -17,6 +17,9 @@ export interface PortraitSource {
   personality?: string;
   background?: string;
   abilities?: string[];
+  /** 2026-11-29：小说侧角色卡把性别/年龄存成独立字段，带上能少一次推断 */
+  age?: string;
+  gender?: string;
 }
 
 /** FNV-1a 32 位：文件名安全、确定性、可单测（人物重名靠 sagaId 目录隔离） */
@@ -58,6 +61,11 @@ export function composePortraitPrompt(sheet: PortraitSource, synopsis?: string):
   // 能力给出可视线索（剑修带剑、药师携药箱）——不整段抄，只取一项避免提示词臃肿
   const ability = (sheet.abilities || []).find((a) => (a || "").trim());
   if (ability) five.push(`随身线索：${ability.trim().slice(0, 28)}`);
+  // 有明确性别/年龄就直接写进去（小说侧有这两个字段，别让模型去猜）
+  const g = (sheet.gender || "").trim();
+  const age = (sheet.age || "").trim();
+  const who = [g && g !== "未知" ? g : "", age && age !== "未知" ? age : ""].filter(Boolean).join("，");
+  if (who) five.push(`性别年龄：${who}`);
   if (synopsis) five.push(`画风贴合：${synopsis.slice(0, 56)}`);
 
   return [

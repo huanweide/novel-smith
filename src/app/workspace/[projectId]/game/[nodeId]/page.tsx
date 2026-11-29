@@ -32,7 +32,7 @@ import type { GameOption, GameEntity, GameItem } from "@/core/game/types";
 import { reconcileFromSummary, applyFrontendItemChanges } from "@/core/game/reconcile";
 import { useGamePage } from "@/components/game/page/useGamePage";
 import type { GameState, TurnRecord } from "@/components/game/page/types";
-import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS } from "@/components/game/page/constants";
+import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS, isSceneEntity, entityTypeLabel } from "@/components/game/page/constants";
 import { buildIntentDeck } from "@/core/game/intent-deck";
 
 export default function GamePage() {
@@ -366,11 +366,13 @@ export default function GamePage() {
             {leftTab === "characters" && (
               <div>
                 <p className="mb-2 font-medium text-[var(--nv-text-primary)]">本章角色</p>
-                {state.entities.filter((e) => e.type === "角色").length === 0 && (
+                {/* 实体 type 是英文枚举（character/faction/…），旧代码用中文"角色"过滤，
+                    永远匹配不上，这一栏一直是空的。2026-11-29 一并修掉。 */}
+                {state.entities.filter((e) => e.type === "character").length === 0 && (
                   <p className="italic text-[var(--nv-text-muted)]">暂无角色数据</p>
                 )}
                 {state.entities
-                  .filter((e) => e.type === "角色")
+                  .filter((e) => e.type === "character")
                   .map((e) => (
                     <div
                       key={e.name}
@@ -381,27 +383,6 @@ export default function GamePage() {
                         {e.name}
                       </p>
                       <p className="mt-0.5 text-[var(--nv-text-muted)]">{e.description}</p>
-                    </div>
-                  ))}
-              </div>
-            )}
-            {leftTab === "factions" && (
-              <div>
-                <p className="mb-2 font-medium text-[var(--nv-text-primary)]">涉及势力</p>
-                {state.entities.filter((e) => e.type === "势力").length === 0 && (
-                  <p className="italic text-[var(--nv-text-muted)]">暂无势力数据</p>
-                )}
-                {state.entities
-                  .filter((e) => e.type === "势力")
-                  .map((e) => (
-                    <div
-                      key={e.name}
-                      className="mt-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2 py-1.5"
-                    >
-                      <p className="flex items-center gap-1.5 text-[var(--nv-text-primary)]">
-                        <Icon name="building" size={12} className="text-[var(--nv-text-tertiary)]" />
-                        {e.name}
-                      </p>
                     </div>
                   ))}
               </div>
@@ -1361,11 +1342,9 @@ function TargetPicker({
   };
 
   for (const c of characters.slice(0, 12)) push("角色卡", c.name, c.role || "");
-  const ENTITY_TYPES = new Set(["角色", "生物", "势力", "地点"]);
+  // 实体 type 入库是英文（character/location/…），旧判据只认中文 → 这一组一直是空的
   for (const e of entities.slice(0, 20)) {
-    if (ENTITY_TYPES.has(e.type || "") || (e.type || "").includes("角色") || (e.type || "").includes("生物")) {
-      push("场景实体", e.name, e.type || "其他");
-    }
+    if (isSceneEntity(e.type)) push("场景实体", e.name, entityTypeLabel(e.type));
   }
   for (const it of items.slice(0, 12)) push("背包物品", it.name, `×${it.quantity}`);
 

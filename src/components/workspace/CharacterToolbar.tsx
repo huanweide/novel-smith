@@ -43,18 +43,19 @@ export function CharacterToolbar({
   applying: boolean;
   selectedCount: number;
 }) {
-  // 统一的按钮基础样式：相同高度 / 边框 / 圆角 / 字号（v3.1.168 重排：两行结构化，消除 wrap 乱排）
+  // 统一按钮基础样式（2026-11-29 提质感）：同高 / 同圆角 / 同过渡，悬停抬一档、按下缩一档，
+  // 与筛选 chips、搜索框、其他页面的按钮同一套手感——原来这里的按钮是"平贴"的，像是没做完。
   const base =
-    "text-xs px-2 h-6 rounded border transition-colors inline-flex items-center gap-1 whitespace-nowrap";
+    "text-xs px-2.5 h-7 rounded-lg border transition-all duration-150 active:scale-[0.97] inline-flex items-center gap-1 whitespace-nowrap";
   const neutral =
-    "border-[var(--nv-border-1)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-2)] hover:text-[var(--nv-text-primary)]";
+    "border-[var(--nv-border-1)] bg-[var(--nv-surface-1)] text-[var(--nv-text-secondary)] hover:-translate-y-[1px] hover:border-[var(--nv-border-2)] hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)] hover:shadow-[0_2px_6px_rgba(0,0,0,0.06)]";
   const disabled =
     "border-[var(--nv-border-1)] text-[var(--nv-text-tertiary)] cursor-not-allowed";
 
   return (
-    <div className="mb-2 px-2 space-y-1">
+    <div className="mb-2 space-y-1.5 rounded-xl border border-[var(--nv-border-1)] bg-[var(--nv-surface-1)]/60 p-1.5">
       {/* 第一行：选择工具（全选 / 范围 / 清空） */}
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button onClick={onToggleAll} className={`${base} ${neutral}`} title="全选当前视图的角色">
           {allInViewSelected ? "取消全选" : `全选(${filtered.length})`}
         </button>
@@ -70,7 +71,7 @@ export function CharacterToolbar({
         )}
       </div>
       {/* 第二行：AI 加工（扩展 / 打标）——输入标签名后「打标」点亮 */}
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           onClick={onExpand}
           disabled={selectedIds.size === 0 || expanding}
@@ -88,7 +89,7 @@ export function CharacterToolbar({
           onChange={(e) => onNewTagChange(e.target.value)}
           placeholder="标签名…"
           aria-label="新建标签名"
-          className="flex-1 min-w-0 text-xs px-2 h-6 rounded border border-[var(--nv-border-1)] bg-transparent text-[var(--nv-text-primary)] placeholder:text-[var(--nv-text-tertiary)] focus:outline-none focus:border-[var(--nv-primary)]"
+          className="h-7 flex-1 min-w-[90px] rounded-lg border border-[var(--nv-border-1)] bg-[var(--nv-surface-1)] px-2 text-xs text-[var(--nv-text-primary)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] transition-all placeholder:text-[var(--nv-text-tertiary)] hover:border-[var(--nv-border-2)] focus:border-[var(--nv-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--nv-primary)]/15"
         />
         <button
           onClick={onApplyTags}
