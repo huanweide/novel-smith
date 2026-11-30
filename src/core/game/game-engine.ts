@@ -55,6 +55,8 @@ import { applyRelations, describeChange, type RelationChange, type RelationMap }
 import { gateLoot, lootNotice, classifyItemCategory, dropDisposalDuplicates } from "./item-gate";
 import { markDead, shouldAdmitCard } from "./character-admission";
 import { advancePursuit, normalizePursuit, normalizeWorldSettings, pursuitItem, seedPursuit, shouldLive } from "./npc-line";
+// 只取截断函数：它是纯函数，主流程每轮都要用（不能走动态 import 那条路）
+import { squeezeForNpc } from "./npc-turn";
 import { focusCandidateFromPursuit, pickFocusCandidates } from "./npc-scene";
 import { deriveMood, judgeDeed, moodToPromptLine, normalizeMood } from "./npc-mind";
 import { unseenHiddenPicks } from "./item-visibility";
@@ -2009,6 +2011,52 @@ async function* runLockedTurn(
       sheetsDirty = true;
     }
 
+    /**
+     * 玩家这一轮，所有活着的人都要留下一笔（2026-11-30）。
+     *
+     * 用户原话：「玩家正文生成完，信息为玩家去了虞城并且该 npc 跟着，
+     * 那么 npc 视角他不能不记得或者没发生」。所以这一步**不看他这一拍有没有被拍**——
+     * 只要他有自己的日子（`shouldLive` 通过、没死），世界发生过的事他就得知道。
+     *
+     * 存原文而不是摘要：摘要把「虞城」压成「出了趟门」，而那两个字正是不能丢的。
+     * 只留最近 4 轮——够他接得上话，又不至于把卡撑爆。
+     * 同轮重复进来（重试/重放）不重复记。
+     */
+    const turnRecord = {
+      round: newRound,
+      at: nextPlaces.current || "",
+      text: squeezeForNpc(parsed.narrative, 600),
+    };
+    /**
+     * 感知门不能反：先发生，再决定他知不知道。
+     *
+     * 一律同步＝他是全知的——玩家独自潜入密室，远在临州的人也会知道，
+     * 下一章他就会说出自己不该知道的事。所以判据只有两条，且**取宽**：
+     *   · 同地（他就在这儿，看得见）
+     *   · 正文点了他名（他跟着、他参与了、他就在场）
+     * 宁可多给也不能少给——少给就是用户点名的「不记得」。
+     *
+     * 记忆与生章共用这一条：他不知道的事，不许进他的记忆，也不许进他的提示词。
+     */
+    const knowsThisTurn = (who: string, sheet: any): boolean => {
+      if (!who) return false;
+      if (String(parsed.narrative || "").includes(who)) return true;
+      const hisPlace = typeof sheet?.status?.location === "string" ? sheet.status.location : "";
+      return !!turnRecord.at && hisPlace === turnRecord.at;
+    };
+
+    let witnessedAdded = 0;
+    for (const [who, s] of Object.entries(sheetsMap) as Array<[string, any]>) {
+      if (!s || typeof s !== "object") continue;
+      if (!shouldLive({ name: who, sheet: s, settings: worldSettings, playerName })) continue;
+      if (!knowsThisTurn(who, s)) continue;
+      const arr: any[] = Array.isArray(s.witnessed) ? s.witnessed : [];
+      if (arr.some((w: any) => Number(w?.round) === newRound)) continue;
+      s.witnessed = [...arr, turnRecord].slice(-4);
+      witnessedAdded++;
+    }
+    if (witnessedAdded) sheetsDirty = true;
+
     if (sheetsDirty) {
       await prisma.gameSaga.update({
         where: { id: session.sagaId },
@@ -2056,6 +2104,9 @@ async function* runLockedTurn(
         playerName,
         name: c.name,
         round: newRound,
+        // 先玩家再 NPC：玩家正文此刻已成型。但只有**他知情**时才给他——
+        // 他在别处过自己的日子，就没道理知道玩家这轮干了什么（感知门不能反）。
+        playerTurnText: knowsThisTurn(c.name, sheetsMap[c.name]) ? parsed.narrative : undefined,
       }).catch(() => {});
     }
   }
@@ -3479,6 +3530,14 @@ export async function writeNpcChapter(input: {
   round: number;
   /** 世界一两句（从世界书里挑，没有就不给） */
   worldBrief?: string;
+  /**
+   * 玩家这一轮刚发生的正文。
+   *
+   * 用户口径（2026-11-30）：先玩家再 NPC 生成；NPC 视角不能「不记得或者没发生」。
+   * 所以这一段是**硬事实**，不是背景——他的章里出现矛盾的描写就是 bug。
+   * 允许他写动身前夕、也允许写抵达之后，不要求与玩家同一刻（不做时序推理）。
+   */
+  playerTurnText?: string;
 }): Promise<NpcChapter | null> {
   const { sagaId, playerName, name, round } = input;
   if (!sagaId || !name || name === playerName) return null;
@@ -3530,6 +3589,21 @@ export async function writeNpcChapter(input: {
     if (typeof sheet.status?.location === "string" && sheet.status.location) {
       know.push(`他这会儿在${sheet.status.location}`);
     }
+    /**
+     * 他自己记得的事（玩家走过哪、干了什么）——只取最近两条。
+     *
+     * 他不需要记得玩家二十轮前买过一碗面；但他必须记得上一轮自己被带着去了虞城。
+     * 这份记录由主流程统一写（所有活着的角色都有），这里只读。
+     */
+    if (Array.isArray(sheet.witnessed)) {
+      for (const w of sheet.witnessed.slice(-2)) {
+        if (w?.text) {
+          know.push(
+            `第${w.round}轮${w.at ? `在${w.at}` : ""}：${squeezeForNpc(String(w.text), 240)}`
+          );
+        }
+      }
+    }
     const chapters: NpcChapter[] = Array.isArray(sheet.chapters) ? sheet.chapters : [];
     const last = chapters[chapters.length - 1];
 
@@ -3553,6 +3627,7 @@ export async function writeNpcChapter(input: {
       worldBrief: input.worldBrief,
       now: nowLine || undefined,
       playerName,
+      justHappened: input.playerTurnText ? squeezeForNpc(input.playerTurnText, 900) : undefined,
       round,
     });
 

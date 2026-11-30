@@ -28,7 +28,9 @@ describe("npc-turn · 他的一章", () => {
   it("提示词挡住三件最容易犯的错：总结、写主角心理、留钩子", () => {
     const s = buildNpcSystemPrompt(base);
     expect(s).toContain("第三人称");
-    expect(s).toContain("不总结、不解释动机");
+    // 2026-11-30 换的措辞：原先禁一切心理，现在允许他的具体念头（用户要求），
+    // 只禁「旁白的心理总结」——测的还是同一件事：不许用作者口吻替他解释。
+    expect(s).toContain("不许写旁白的心理总结");
     expect(s).toContain("不要写沈砚的心理");
     expect(s).toContain("悬念钩子");
     expect(s).toContain("不要编号选项");

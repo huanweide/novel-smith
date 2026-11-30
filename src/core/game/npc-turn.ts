@@ -52,6 +52,17 @@ export interface NpcTurnInput {
   knowledge?: string[];
   /** 上一章的结尾两三句（接续用，不要重复） */
   lastTail?: string;
+  /**
+   * 玩家这一轮刚发生的事（正文原文，已截断）。
+   *
+   * 为什么不给摘要：摘要会把「他去的是虞城」压成「他出了趟门」，
+   * 而这一句正是他不能记错的东西。
+   *
+   * 用户口径（2026-11-30）：「玩家正文生成完，信息为玩家去了虞城并且该 npc 跟着，
+   * 那么 npc 视角他不能不记得或者没发生，可以是去之前、去之后的发生，
+   * 不必强行复杂判断。事件同步，交互同步，变化同步。」
+   */
+  justHappened?: string;
   /** 世界一两句（朝代、地方、规矩） */
   worldBrief?: string;
   /**
@@ -75,6 +86,8 @@ export interface NpcTurnResult {
   /** 与主视角同一个解析器的产出 */
   itemChanges: Array<{ operation: string; name: string; quantity: number; owner?: string; category?: string }>;
   newEntities: Array<{ name: string; type: string; description: string }>;
+  /** 他这一拍的一句话（模型写了才有）。进时间轴用，不写就空着。 */
+  beat?: string;
   raw: string;
 }
 
@@ -109,6 +122,30 @@ export function buildNpcSystemPrompt(input: NpcTurnInput): string {
       ? `\n这一章你把手上的事办成了，结束时手上会多一件：${input.pursuit.yield.name}。正文里要写到它是怎么成的，不要凭空出现。`
       : "";
 
+  /**
+   * 玩家这一轮的事实，必须先摊在他眼前。
+   *
+   * 不给这一段，他会当成"我这一章独立于玩家"——真机上玩家刚带他去虞城，
+   * 他这一章还在临江渡喝茶，一碰面就露馅（用户 2026-11-30 点名）。
+   *
+   * 但**不要求时间严格对齐**：允许写动身前夕、也允许写抵达之后，
+   * 只要不出现"人在这儿、写在那儿"的矛盾。所以只给硬事实 + 一条矛盾禁令，
+   * 不做时序推理——推理会把简单的事做复杂，还会算错。
+   */
+  const happened = (input.justHappened || "").trim();
+  const happenBlock = happened
+    ? `\n## 这一轮刚发生的事（你必须在场或知情，不能当没发生）
+${happened}
+
+这些事可能就发生在你眼前，也可能在你动身之前或之后。你这一章可以：
+· 复现你看到的另一面——他做这件事的时候，你在哪、你在做什么、你怎么看；
+· 写你出发前做的事；
+· 写你到了之后在等、在办、在看着什么。
+但**不许矛盾，也不许失忆**：他去了虞城、你跟着，你就不能写自己还在临江渡喝茶，
+也不能装作不知道他去了。他没带你、你也没听说，你才可以说你不知道。
+`
+    : "";
+
   return `你是这部小说的写手。这一章不写主角，写「${name}」。
 
 ## 他是谁
@@ -118,7 +155,7 @@ ${who || "一个普通人"}${input.personality ? `；${input.personality}` : ""}
 他知道：${knows || "（只知道自己眼前这点事）"}
 ${input.burden ? `心里压着：${input.burden}` : ""}
 ${input.moodLine ? `他这会儿的样子：${input.moodLine}` : ""}
-
+${happenBlock}
 ## 这一章他要办什么
 ${doing}${yieldLine}
 ${input.now ? `\n## 现在是\n${input.now}。这一章的时间跨度不能超过这一拍——**不要凭空跳过半天**；这一拍本来就到了晚上，才可以写天黑。` : ""}
@@ -127,7 +164,11 @@ ${input.lastTail ? `\n## 上一章收在\n${input.lastTail}` : ""}
 
 ## 怎么写（与主角正文同一套口径）
 1. **第三人称**，贴着他写：只写他看得见、摸得着、听得见的。
-2. **不总结、不解释动机**。不写「他感到」「他意识到」「因为他是个……的人」。
+2. **可以写他的念头与盘算，但不许写旁白的心理总结**。
+   要写就落到具体：「这人不像来买药的」——他把刀往袖子里推了推；
+   「他想起三年前那笔账」——手上的茶盏停在半空。
+   不许写「他感到不安」「他意识到危险」「因为他是个多疑的人」——
+   那是作者在替他解释，不是他在过日子。
    情绪从动作里露出来：他碾药碾了三遍才想起没点火。
 3. **300–500 字**。写完**一件事**，或者停在他自己能停的地方：
    天黑了、他不敢再往前、他决定明天再来、他被人打断了。
@@ -174,6 +215,21 @@ export function trimNpcChapter(text: string, max = 700): string {
 }
 
 /**
+ * 把玩家那一轮正文压到能塞进他提示词的长度。
+ *
+ * 取头取尾、中间省略：头是「我去了哪、我要干什么」（起因），
+ * 尾是「最后成了什么」（结果）。掐掉中段的过程描写——
+ * 对「他不能记错」这件事，中段最不关键，还最占 token。
+ */
+export function squeezeForNpc(text: string, max = 900): string {
+  const body = String(text || "").replace(/\r\n/g, "\n").trim();
+  if (body.length <= max) return body;
+  const head = Math.ceil(max * 0.45);
+  const tailLen = max - head - 4;
+  return `${body.slice(0, head)}\n……\n${body.slice(-tailLen)}`;
+}
+
+/**
  * 解析一次他的生成。**同一个 `parseGameOutput`**——这就是"同流"的落点。
  *
  * 但真机上模型经常不写分节标题（`=== 新角色 ===`），只写裸行 `NE|…`，
@@ -187,6 +243,7 @@ export function parseNpcTurn(raw: string, playerName?: string): NpcTurnResult {
   const ne: Array<{ name: string; type: string; description: string }> = [];
   const ci: Array<{ operation: string; name: string; quantity: number; owner?: string; category?: string }> = [];
   let title = "";
+  let beat = "";
 
   for (const line of src.split(/\r?\n/)) {
     const t = line.trim();
@@ -204,6 +261,17 @@ export function parseNpcTurn(raw: string, playerName?: string): NpcTurnResult {
       if (p[0]) ne.push({ name: p[0], type: p[1] || "其他", description: p[2] || "" });
       continue;
     }
+    /**
+     * 他这一章也有一句「这一拍」。
+     *
+     * 原先只给玩家正文留了 BEAT|，他的章里若模型自发写了这一行，
+     * 既没人认、也不在丢弃表里——会原样漏进正文，读者看到裸标记。
+     * 现在认下来，交回调用方（进时间轴 / 进他的卡）。
+     */
+    if (/^BEAT\s*[|｜]/.test(t)) {
+      beat = t.replace(/^BEAT\s*[|｜]/, "").trim().slice(0, 32);
+      continue;
+    }
     if (/^CI\s*[|｜]/.test(t)) {
       const p = t.split(/[|｜]/).slice(1).map((s) => s.trim());
       // 协议：CI|操作|名称|数量|归属者
@@ -219,7 +287,7 @@ export function parseNpcTurn(raw: string, playerName?: string): NpcTurnResult {
       continue;
     }
     // 其余结构行 / 选项一律不进他的正文（他不选择）
-    if (/^\s*(PROGRESS|RESULT|CAUSE_DONE|CAUSE|TRICK|REVEAL|OPTION|选项)\s*[|｜]/.test(t)) continue;
+    if (/^\s*(PROGRESS|RESULT|CAUSE_DONE|CAUSE|TRICK|REVEAL|OPTION|选项|BEAT)\s*[|｜]/.test(t)) continue;
     if (/^[0-9]{1,2}[\.、]\s+/.test(t)) continue;
     kept.push(line);
   }
@@ -248,6 +316,7 @@ export function parseNpcTurn(raw: string, playerName?: string): NpcTurnResult {
     chapterTitle: title || pickChapterTitle("", narrative),
     itemChanges: uniqC,
     newEntities: uniqE,
+    ...(beat ? { beat } : {}),
     raw: src,
   };
 }
