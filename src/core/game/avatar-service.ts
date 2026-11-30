@@ -1,0 +1,163 @@
+/**
+ * 头像生成服务（2026-11-27）
+ *
+ * 为什么从路由里抽出来：生成头像现在有两个入口——
+ *   ① 玩家在角色卡上点「画一张 / 重 roll」；
+ *   ② **正文里冒出来一个新角色，建卡时自动画一张**（用户要求）。
+ * 第二个入口在引擎里，不能 HTTP 调自己的路由，所以逻辑收到这里。
+ *
+ * 三条铁律（沿用 avatar route 的）：
+ *   · 生图失败不炸卡：返回 { ok:false, error }，调用方保留旧头像并如实提示；
+ *   · 提示词先由一次轻 LLM 调用精炼（补性别与年龄段——规则读不出「苏绾」是女名）；
+ *   · 落盘只在 data/avatars/<sagaId>/，档案 JSON 里只记 avatarVersion。
+ */
+
+import { prisma } from "@/lib/prisma";
+import { writeFile, mkdir, unlink } from "fs/promises";
+import path from "path";
+import { avatarFileHash, composePortraitPrompt, PORTRAIT_SIZE } from "./avatar";
+import { generateImage, IMAGE_DEFAULTS, sniffMime } from "@/core/llm/image-client";
+import { completeText } from "@/core/llm/client";
+
+export interface AvatarResult {
+  ok: boolean;
+  error?: string;
+  avatarVersion?: number;
+  /** 实际用的提示词（面板上要给玩家看、要能改） */
+  prompt?: string;
+}
+
+function avatarsDir(sagaId: string): string {
+  return path.join(process.cwd(), "data", "avatars", sagaId);
+}
+
+/** 提示词精炼：把档案翻成一句给画师的话（失败就回退确定性提示词） */
+export async function refinePortraitPrompt(sheet: Record<string, any>, draft: string): Promise<string> {
+  try {
+    const refined = await completeText(
+      [
+        "你是插画师的提示词作者。根据中文小说角色档案改写一句中文人物立绘提示词。",
+        "五要素必须齐全且明确：①画面背景场景 ②性别与大致年龄段（档案没写也要按名字身份推断，不许含糊）③外貌 ④身份与服饰 ⑤气质神色。",
+        "只输出一句提示词本身，不要解释、不要分点、不要引号，60–110 字。",
+      ].join(""),
+      `角色名：${sheet?.name || "未知"}\n身份：${sheet?.role || "不详"}${sheet?.title ? ` · ${sheet.title}` : ""}\n势力：${sheet?.faction || "不详"}\n境界：${sheet?.realm || "不详"}\n外貌：${sheet?.appearance || "档案未填，按名字与身份合理推断"}\n性格：${sheet?.personality || "不详"}\n背景：${(sheet?.background || "不详").slice(0, 120)}\n\n初稿（供参考，可改写得更准，尤其补全性别年龄与背景）：${draft}`,
+      { maxTokens: 160, temperature: 0.4 }
+    );
+    const t = (refined || "").trim().replace(/^["「]|["」]$/g, "");
+    return t.length >= 30 && t.length <= 180 ? t : draft;
+  } catch {
+    return draft;
+  }
+}
+
+/**
+ * 给一个人画一张脸。
+ *
+ * @param promptOverride 玩家自己写的提示词。给了就用它**原样**（不再精炼）——
+ *                       玩家既然写了，就不该被模型"改良"。
+ * @param roll           重 roll 的变体序号（同一个提示词换构图）
+ * @param skipRefine     自动建卡时用：省掉精炼那一次调用（新卡字段本来就少，精炼收益低）
+ */
+export async function generateAvatarFor(input: {
+  sagaId: string;
+  name: string;
+  promptOverride?: string;
+  roll?: number;
+  skipRefine?: boolean;
+}): Promise<AvatarResult> {
+  const name = String(input.name || "").trim();
+  if (!name) return { ok: false, error: "缺少角色名" };
+
+  const saga = await prisma.gameSaga.findUnique({
+    where: { id: input.sagaId },
+    select: { characterSheets: true, projectId: true },
+  });
+  if (!saga) return { ok: false, error: "游戏本不存在" };
+
+  const all: Record<string, any> =
+    saga.characterSheets && typeof saga.characterSheets === "object"
+      ? { ...(saga.characterSheets as Record<string, any>) }
+      : {};
+  const sheet = all[name] || { name };
+
+  const settings = await prisma.appSettings.findUnique({ where: { id: "default" } });
+  const apiKey = settings?.imageApiKey || settings?.llmApiKey || "";
+  if (!apiKey) return { ok: false, error: "还没配置生图 API Key——设置里填一个（或直接用文本 Key）" };
+
+  // 世界观一句话：画面上该有什么样的天光、屋宇
+  let synopsis = "";
+  if (saga.projectId) {
+    const proj = await prisma.project
+      .findUnique({ where: { id: saga.projectId }, select: { synopsis: true } })
+      .catch(() => null);
+    synopsis = proj?.synopsis || "";
+  }
+
+  const custom = String(input.promptOverride || "").trim();
+  let prompt = custom
+    ? custom.slice(0, 300)
+    : input.skipRefine
+      ? composePortraitPrompt(sheet, synopsis)
+      : await refinePortraitPrompt(sheet, composePortraitPrompt(sheet, synopsis));
+
+  // 重 roll：带一个随机变体后缀，确保换一张而不是同一张构图（Kolors 对提示词尾部敏感）
+  if (typeof input.roll === "number" && Number.isFinite(input.roll)) {
+    const variants = ["构图略微侧身", "光线偏暖侧光", "背景加一株竹影", "衣纹更飘逸", "神色更沉静", "机位稍仰"];
+    prompt = `${prompt}。${variants[Math.abs(Math.floor(input.roll)) % variants.length]}`;
+  }
+
+  const result = await generateImage(
+    {
+      baseUrl: settings?.imageBaseUrl || IMAGE_DEFAULTS.baseUrl,
+      apiKey,
+      model: settings?.imageModel || "",
+    },
+    prompt,
+    PORTRAIT_SIZE
+  );
+  if (!result.ok || !result.bytes) {
+    return { ok: false, error: result.error || "生成失败", prompt };
+  }
+  const bytes: Buffer = result.bytes;
+  const mime = result.mime || sniffMime(undefined, bytes);
+
+  const dir = avatarsDir(input.sagaId);
+  await mkdir(dir, { recursive: true });
+  const fileBase = avatarFileHash(name);
+  await writeFile(path.join(dir, `${fileBase}.${mime}`), bytes);
+  // 换格式覆盖后清掉旧扩展名，不留死文件（尽力而为）
+  for (const ext of ["png", "jpeg", "webp"]) {
+    if (ext !== mime) {
+      try { await unlink(path.join(dir, `${fileBase}.${ext}`)); } catch { /* 没有就算了 */ }
+    }
+  }
+
+  const prevVersion = Number(sheet.avatarVersion || 0);
+  const nextVersion = prevVersion + 1;
+  all[name] = {
+    ...sheet,
+    name,
+    avatarVersion: nextVersion,
+    // 玩家自己写的提示词记下来：重 roll 时以它为准，别每次都变
+    ...(custom ? { avatarPrompt: custom.slice(0, 300) } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  await prisma.gameSaga.update({
+    where: { id: input.sagaId },
+    data: { characterSheets: all },
+  });
+
+  return { ok: true, avatarVersion: nextVersion, prompt };
+}
+
+/**
+ * 设置里那个开关（2026-11-29 起默认开，用户定）。
+ *
+ * 判据写 `!== false` 而不是 `=== true`：没有设置行、老库字段读出 null，
+ * 都按「开」——默认值不该被一次读不到就悄悄降级成关（那种失败最难发现：
+ * 玩家没关过，图就是不画）。
+ */
+export async function autoAvatarEnabled(): Promise<boolean> {
+  const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { autoAvatar: true } });
+  return s?.autoAvatar !== false;
+}

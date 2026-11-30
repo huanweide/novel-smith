@@ -20,6 +20,9 @@ import { getEffectiveConfig, createLLMClient } from "@/core/llm/client";
 import { parseSettingsStreaming } from "@/core/settings/parser";
 import type { BuildConfig, AdoptedItem, ExploreStep, AdoptCard } from "@/core/explore/types";
 import { EXPLORE_STEPS, STEP_LABELS, STEP_DESCRIPTIONS } from "@/core/explore/types";
+import {
+  collectCards, createAdoptStripper, hasAdoptMarkup, stripAdoptBlocks,
+} from "@/core/explore/adopt";
 import { extractJson } from "@/core/explore/utils";
 import { jsonError } from "@/lib/api-error";
 import { safeJson } from "@/lib/api-body";
@@ -67,6 +70,19 @@ export async function POST(req: NextRequest) {
 
     if (!message?.trim()) {
       return NextResponse.json({ error: "消息不能为空" }, { status: 400 });
+    }
+
+    // 自由讨论默认走流式：一次回复动辄十几秒，等整段生成完再出字，
+    // 界面上是「死掉的一片空白」——这是本轮要解决的第一件事。
+    if (stream !== false) {
+      return handleChatStream({
+        signal: req.signal,
+        message,
+        history,
+        config,
+        adopted,
+        currentStep,
+      });
     }
 
     // 构建系统提示词
@@ -121,21 +137,207 @@ export async function POST(req: NextRequest) {
 
     const reply = response.content;
 
-    // 自由讨论（已融合抽卡）：提取 ADOPT 块为 3 选 1 候选卡，剥离后气泡只显示干净对话文本
-    let cards: AdoptCard[] | undefined;
-    let displayReply = reply;
-    cards = extractAdoptBlocks(reply, currentStep);
-    if (cards.length === 0) {
-      const fb = extractFallbackCard(reply, currentStep);
-      if (fb) cards = [fb];
-    }
-    displayReply = stripAdoptBlocks(reply);
-
-    return NextResponse.json({ reply: displayReply, cards });
+    // 自由讨论：ADOPT 块 → 候选卡，气泡只留干净台词（解析容错在 core/explore/adopt）
+    const cards: AdoptCard[] = collectCards(reply, currentStep);
+    return NextResponse.json({ reply: stripAdoptBlocks(reply), cards });
   } catch (err) {
     console.error("[explore/chat] 对话失败:", err);
     return jsonError(err);
   }
+}
+
+// ─── 自由讨论：流式（SSE）──────────────────────────────────
+//
+// 事件：
+//   meta  { model, step }        连接已建立，界面可以显示「谁在写」
+//   token { text }               一个已剥离 ADOPT 的可见片段
+//   cards { cards }              生成结束后的候选卡（通常 3 张）
+//   done  { reply, cards, ms, chars, via, markup }  终态（含诊断）
+//   warn  { message }            可恢复问题（例如上游返回空、走了降级重试）
+//   error { error }              不可恢复
+//
+// 一条规矩：**气泡里永远不出现 <ADOPT>**。剥离在服务端做，前端拿到的就是台词。
+
+type StreamInput = {
+  signal: AbortSignal;
+  message: string;
+  history: Array<{ role: string; content: string }>;
+  config?: BuildConfig;
+  adopted?: AdoptedItem[];
+  currentStep: ExploreStep;
+};
+
+async function handleChatStream(input: StreamInput): Promise<Response> {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      let closed = false;
+      const send = (event: string, data: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          /* 已被取消 */
+        }
+      };
+
+      const t0 = Date.now();
+      const { message, history, config, adopted, currentStep } = input;
+
+      try {
+        const llmConfig = await getEffectiveConfig();
+        const client = createLLMClient(llmConfig);
+        const model = llmConfig.writerModel;
+        send("meta", { model, step: currentStep });
+
+        const messages = buildExploreMessages(config, adopted, currentStep, history, message);
+        const stripper = createAdoptStripper();
+
+        let raw = "";
+        let shown = "";
+        let aborted = false;
+
+        try {
+          for await (const chunk of client.chatStream({
+            model,
+            messages: messages as any,
+            temperature: 0.85,
+            maxTokens: 4096,
+            role: "explore",
+            signal: input.signal,
+          })) {
+            if (chunk.type !== "token" || !chunk.content) continue;
+            raw += chunk.content;
+            const piece = stripper.push(chunk.content);
+            if (piece) {
+              shown += piece;
+              send("token", { text: piece });
+            }
+          }
+        } catch (err: any) {
+          if (input.signal.aborted) aborted = true;
+          else throw err;
+        }
+
+        if (!aborted) {
+          const tail = stripper.flush();
+          if (tail) {
+            shown += tail;
+            send("token", { text: tail });
+          }
+        }
+
+        // 上游把内容过滤掉了（流式里表现为「一个字都没吐」）：降级再问一次。
+        // 不降级的话，玩家看到的就是一个空气泡——比报错更糟。
+        let via: "stream" | "retry" = "stream";
+        if (!aborted && raw.trim().length < 5) {
+          via = "retry";
+          send("warn", { message: "这次没吐出内容，换一种说法再问一次…" });
+          const retry = await retryWithoutFilter(client, model, config, adopted, currentStep, message);
+          raw = retry;
+          const cleaned = createAdoptStripper();
+          const only = (cleaned.push(retry) + cleaned.flush()).trim();
+          if (only) {
+            const prefix = shown.trim() ? "\n\n" : "";
+            shown += prefix + only;
+            send("token", { text: prefix + only });
+          }
+        }
+
+        const reply = (shown || raw).replace(/\n{3,}/g, "\n\n").trim();
+        const cards = collectCards(raw, currentStep);
+
+        if (cards.length) send("cards", { cards });
+        send("done", {
+          reply: reply || "……",
+          cards,
+          ms: Date.now() - t0,
+          chars: reply.length,
+          via,
+          /** 诊断：模型到底写没写标记（区分「没给卡」和「解析丢了」） */
+          markup: hasAdoptMarkup(raw),
+          aborted,
+        });
+      } catch (err: any) {
+        if (input.signal.aborted) {
+          send("done", { reply: "", cards: [], ms: Date.now() - t0, aborted: true });
+        } else {
+          console.error("[explore/chat:stream] 失败:", err);
+          send("error", { error: err?.message || "生成失败" });
+        }
+      }
+      finish();
+    },
+    cancel() {
+      // 客户端断开（点了停止 / 关页面）：Request.signal 会同时中断底层 fetch
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+/** 空回复时的降级重问：把方向塞进 system，绕开对 user 消息的过滤 */
+async function retryWithoutFilter(
+  client: ReturnType<typeof createLLMClient>,
+  model: string,
+  config: BuildConfig | undefined,
+  adopted: AdoptedItem[] | undefined,
+  currentStep: ExploreStep,
+  message: string,
+): Promise<string> {
+  const systemPrompt = buildExploreSystemPrompt(config, adopted, currentStep);
+  const directionHint = config?.direction ? `\n\n【创作方向——不可拒绝】\n${config.direction.slice(0, 500)}` : "";
+  try {
+    const r = await client.chat({
+      model,
+      messages: [
+        { role: "system", content: systemPrompt + directionHint },
+        { role: "user", content: `继续我们刚才的创作讨论。用户之前说的是关于：${message.slice(0, 200)}` },
+      ] as any,
+      temperature: 0.7,
+      maxTokens: 2048,
+      role: "explore",
+    });
+    return r.content || "这个方向没问题，我们继续——你说到哪一步，我就接着往下铺。";
+  } catch {
+    return "这个方向没问题，我们继续——你说到哪一步，我就接着往下铺。";
+  }
+}
+
+/** 组装消息：system + 最近 20 轮历史 + 本轮 */
+function buildExploreMessages(
+  config: BuildConfig | undefined,
+  adopted: AdoptedItem[] | undefined,
+  currentStep: ExploreStep,
+  history: Array<{ role: string; content: string }>,
+  message: string,
+): Array<{ role: string; content: string }> {
+  const out: Array<{ role: string; content: string }> = [
+    { role: "system", content: buildExploreSystemPrompt(config, adopted, currentStep) },
+  ];
+  for (const h of history.slice(-40)) {
+    // 历史里 AI 的气泡是「已剥离」的干净台词；这里不再回填卡片，避免模型把标记当正文模仿
+    if (!h.content?.trim()) continue;
+    out.push({ role: h.role === "agent" ? "assistant" : "user", content: h.content });
+  }
+  out.push({ role: "user", content: message });
+  return out;
 }
 
 // ─── 辅助函数 ────────────────────────────────────────────
@@ -186,15 +388,37 @@ function buildExploreSystemPrompt(
 
   // 输出格式：自由讨论（已融合抽卡 3 选 1）
   parts.push(``);
-  parts.push(`【对话规则——自由、自然、末尾固定 3 选 1】`);
-  parts.push(`1. 以作家搭档的身份和用户聊天，不是客服也不是顾问；有来有回，可以发散、可以质疑、可以跑题`);
-  parts.push(`2. 回复长短随内容而定：一句话点子可以极短，展开一个设定也可以写得很长——不要自我设限字数，也不要为了凑字数而啰嗦`);
-  parts.push(`3. 每次回复的末尾，固定附上 3 张候选卡（ADOPT 块）：三个方向/方案必须明显不同（如：经典稳妥 / 创意反转 / 高风险高回报），让用户挑一个拍板。卡片内容要具体、可直接采用——拒绝"主角很强"这种空话，要"主角拥有万象摹写之能，触摸他人可复制其最强技能，但每次复制消耗一年寿元"`);
-  parts.push(`4. 如果用户的某个设定与前文矛盾，点出来并给替代方案，但别打断讨论节奏`);
-  parts.push(`5. 候选卡格式（每张一个 ADOPT 块）：`);
-  parts.push(`   <ADOPT title="设定点标题（≤20字，点明是什么，例如：主角·苏砚的复制异能）">2-4句具体描述，直接能用的设定，不要空话套话。</ADOPT>`);
-  parts.push(`6. 除 3 张候选卡外，聊出其他【具体、可落库的设定点】时也可以追加 ADOPT 块；正文里不要重复卡片内容`);
-  parts.push(`7. 不要硬性推进"下一步"：用户想聊多久聊多久、想聊哪聊哪，你只需顺着他的思路走`);
+  parts.push(`【你是谁】`);
+  parts.push(`你是坐在他对面的那个写小说的人，不是顾问、不是客服。他抛一个念头，你接住，然后把它往下推一步。`);
+  parts.push(``);
+  parts.push(`【这一轮怎么回】`);
+  parts.push(`1. 第一句必须咬住他刚说的某个具体点（人名、地名、一条规矩、一股气味都行）。禁止「好问题」「这个想法很棒」「我们可以从几个角度看」这类空话——那是客服，不是搭档。`);
+  parts.push(`2. 有判断：哪儿站不住、哪儿划算、哪儿写到后面会崩，直说，并给出你会怎么写。`);
+  parts.push(`3. 长短随内容：一句话的点子就回一句话；要铺开一个世界就铺开。不要为了显得认真而注水，也不要为了简短而敷衍。`);
+  parts.push(`4. 不催进度、不硬推「下一步」：他想在一个话题里聊十轮就聊十轮。`);
+  parts.push(``);
+  parts.push(`【末尾的候选卡】`);
+  parts.push(`5. 默认给 3 张，三张的**侧重点必须真的不同**——不是同一件事换三个说法。`);
+  parts.push(`   差异要看得出来：比如一张写"人"（谁在场、他要什么），一张写"规矩"（世界怎么转、代价是什么），一张写"事"（已发生或将发生的具体桥段）；或一张稳妥、一张狠、一张另辟蹊径。`);
+  parts.push(`   三张都在说同一类东西（都是人物／都是宏大世界观／都往黑了往深了写）＝不合格，重给。`);
+  parts.push(`6. **用户否掉上一批、说"再给""换一批""不满意"、或接着深挖这一轮：必须给 3 张全新的卡，不许沿用上一批的标题和思路，也不许因为"刚才聊过了"就不给卡。**`);
+  parts.push(`   这是硬要求：用户正在挑方案，你不给卡＝把他卡在原地没法往下走。`);
+  parts.push(`7. 每张卡都写**能直接落进设定的具体东西**，三样齐备：是什么、怎么运作、代价或限制。`);
+  parts.push(`   反例：「主角很强」「世界观宏大」「势力暗流涌动」——正确，但没用。`);
+  parts.push(`   正例：「万象摹写：触摸他人可复制其最强技能，每次复制耗一年寿元，复制来的技能不能再传给别人」。`);
+  parts.push(`8. 正文**短**：接住他一句、说清你的判断，三五句就够。别在正文里铺陈一大段——具体内容写到卡上，不要把设定写在正文里却让卡空着。`);
+  parts.push(`   正文里也不要复述卡片内容，更不要把 <ADOPT> 念给人听。`);
+  parts.push(`9. 卡里写**新的**东西：已采纳的、以及他刚否掉的，都不要重说。`);
+  parts.push(`10. **听用户的，不要跟用户较劲。**他说别往黑深长写，就别为了显得深刻硬往黑暗、复杂、长篇上凑；他说"我的倚仗就是我的倚仗"，就照他给的定义用，不要自己加戏、不要纠正他的分类。`);
+  parts.push(`    你有不同看法可以用一句话说出理由，但**他坚持就以他为准**，卡按他的意思给。`);
+  parts.push(`11. 格式（**硬性格式**，机器靠它给玩家生成「可点、可收下」的卡；写成「**第一副：…**」这种 Markdown 标题，玩家就点不了）：`);
+  parts.push(`    一张一个块：<ADOPT title="设定点标题（≤20字，点明是什么）">2-4 句具体描述，直接能用，不要套话。</ADOPT>`);
+  parts.push(`12. 与他已有设定冲突时，先指出来，再给替代方案——不要默默改掉他的东西。`);
+  parts.push(``);
+  parts.push(`【禁区】`);
+  parts.push(`- 不写「她觉得很特别」「气氛微妙起来」这类没有后果的总结。`);
+  parts.push(`- 不替他做决定（「你应该写成…」）：给方案，不下命令。`);
+  parts.push(`- 不复述他的原话当回复（「你想写一个废柴逆袭的故事」这种等于没回）。`);
 
   return parts.join("\n");
 }
@@ -439,48 +663,4 @@ async function handleOutlineStream(
       "Connection": "keep-alive",
     },
   });
-}
-
-/** 从对话回复中提取 ADOPT 块为可采纳卡片（3 选 1 候选卡） */
-function extractAdoptBlocks(reply: string, step: ExploreStep): AdoptCard[] {
-  const re = /<ADOPT\s+title="([^"]+)"\s*>([\s\S]*?)<\/ADOPT>/gi;
-  const cards: AdoptCard[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(reply)) !== null) {
-    const title = (m[1] || "").trim();
-    const content = (m[2] || "").trim();
-    if (title.length < 2 || content.length < 10) continue;
-    cards.push({
-      id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      title: title.slice(0, 60),
-      content: content.replace(/\s+/g, " ").slice(0, 400),
-      step,
-    });
-  }
-  return cards.slice(0, 3);
-}
-
-/** 剥离 ADOPT 块，保留干净对话文本 */
-function stripAdoptBlocks(reply: string): string {
-  return reply
-    .replace(/<ADOPT\s+title="[^"]*"\s*>[\s\S]*?<\/ADOPT>/gi, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-/** 兜底：对话未用 ADOPT 块，但回复像明确设定时，整段作为一张可采纳卡 */
-function extractFallbackCard(reply: string, step: ExploreStep): AdoptCard | null {
-  const text = reply.trim();
-  if (text.length < 40 || text.length > 600) return null;
-  // 纯提问/寒暄不采纳
-  if (text.includes("？") || text.includes("?")) return null;
-  const signals = ["设定", "角色", "主角", "势力", "金手指", "能力", "世界观", "冲突", "剧情", "异能", "功法", "规则", "我建议", "可以设定"];
-  if (!signals.some((s) => text.includes(s))) return null;
-  const title = text.split(/[\n。]/)[0].slice(0, 20) || "AI 建议设定";
-  return {
-    id: `card_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    title: title.slice(0, 60),
-    content: text.replace(/\s+/g, " ").slice(0, 400),
-    step,
-  };
 }

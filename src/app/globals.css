@@ -243,6 +243,29 @@
   80% { opacity: 1; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.05); filter: blur(3px); }
 }
+@keyframes nf-caret {
+  0%, 45% { opacity: 1; }
+  55%, 100% { opacity: 0.05; }
+}
+
+/* 流式输出时的光标：像有人在对面一句句写下去，而不是界面卡住了 */
+.cx-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: var(--nv-creative, oklch(0.74 0.13 95));
+  animation: nf-caret 1.05s steps(2, end) infinite;
+}
+
+/* 候选卡正文：三行内看完，想看全文再展开（卡片一多，长文本会把对话挤没） */
+.cx-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 
 /* 隐藏横向滚动条（进度条等横向滑动容器专用，保留滚动能力） */
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
@@ -969,6 +992,159 @@
 }
 .dice-panel-in {
   animation: dice-panel-in 0.3s ease-out both;
+  /* 2026-11-26：贴正文右侧书口（56px），不再居中盖正文。
+     版心 620px 居中，右侧留白放判定——玩家的眼睛不用离开故事。 */
+  position: fixed; z-index: 90;
+  right: 74px; top: 50%; transform: translateY(-50%);
+  width: 296px; max-height: min(76vh, 620px);
+  display: flex; flex-direction: column;
+  border: 1px solid var(--zm-zhu, #9B3A2C);
+  background: var(--zm-paper, #EFE6D3);
+  box-shadow: none; /* paper 作用域已清阴影，改用一个实在的朱色左缘做立体 */
+  padding: 18px 18px 14px;
+}
+/* 纸本骰盘：左侧朱线 + 顶部"投掷"题头，不让面板空荡荡 */
+.dice-panel-in::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--zm-zhu, #9B3A2C);
+}
+.dice-panel-in::after {
+  content: "投 掷 · 鉴 定"; position: absolute; top: -9px; left: 16px;
+  padding: 0 8px; background: var(--zm-paper, #EFE6D3);
+  font-family: var(--zm-kai, serif); font-size: 10px; letter-spacing: 0.28em;
+  color: var(--zm-zhu, #9B3A2C);
+}
+/* 滚动期：骰盘呼吸，给出"正在决断"的仪式感 */
+.dice-panel-in[data-dice-state="rolling"] {
+  border-color: var(--zm-green, #1F3833);
+}
+.dice-panel-in[data-dice-state="rolling"]::before { background: var(--zm-green, #1F3833); }
+.dice-panel-in[data-dice-state="rolling"]::after { color: var(--zm-green, #1F3833); }
+/* 非 paper 主题兜底：不用纸本皮肤时保留原来的右下浮层形态 */
+[data-game-theme]:not([data-game-theme="paper"]) .dice-panel-in {
+  position: fixed; right: 24px; bottom: 96px; top: auto; transform: none;
+  width: 272px; padding: 12px; border-radius: 16px;
+  border: 1px solid var(--nv-border-3); background: var(--nv-abyss);
+  box-shadow: 0 18px 48px -20px rgba(0,0,0,.5);
+}
+[data-game-theme]:not([data-game-theme="paper"]) .dice-panel-in::before,
+[data-game-theme]:not([data-game-theme="paper"]) .dice-panel-in::after { content: none; }
+/* 窄屏（手机）：判定收成底部横条，绝不遮住正文版心 */
+@media (max-width: 900px) {
+  .dice-panel-in {
+    right: 8px; left: 8px; top: auto; bottom: 8px; transform: none;
+    width: auto; max-height: 42vh; padding: 14px 14px 10px;
+  }
+}
+
+/* 2026-11-26 用户口径：语义检测是**后台机制**，前台不摆仪表盘。
+   玩家能看见的只有"一会儿就消失的彩色浮体"（.zm-float），
+   所以「此间所见」统计面板整块已删，不要在这里加回来。 */
+
+/* ── 背包网格（2026-11-26 参考鬼谷物品页）：一格一件，类别色边、数量角标、悬停出操作。
+   不写数值、不编稀有度——只有物名、数量、状态。 ── */
+.bp-cats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.bp-cat {
+  padding: 2px 8px; font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.08em;
+  color: var(--zm-gray); background: transparent;
+  border: 1px solid var(--zm-rule); cursor: pointer;
+  transition: color 0.18s, border-color 0.18s, background 0.18s;
+}
+.bp-cat:hover { color: var(--zm-zhu); border-color: var(--zm-zhu); }
+.bp-cat.on { color: var(--zm-paper); background: var(--zm-zhu); border-color: var(--zm-zhu); }
+
+.bp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.bp-cell {
+  position: relative; min-height: 62px; padding: 4px 4px 16px;
+  background: color-mix(in srgb, var(--zm-paper) 94%, #fff);
+  border: 1px solid var(--zm-rule);
+  border-left: 2px solid var(--zm-zhu);
+  display: flex; align-items: center; justify-content: center;
+}
+.bp-cell.bp-equipment { border-left-color: var(--zm-green); }
+.bp-cell.bp-quest { border-left-color: #8C6239; }
+.bp-cell.bp-currency { border-left-color: #8A6A3C; }
+.bp-cell.bp-new { box-shadow: 0 0 0 1px var(--zm-zhu) inset; }
+/* 格子里那一个字（2026-11-28 用户：「半张长页」就写个「页」）。
+   一个字就该是把字当图看：居中、够大、不换行；名字在 title 和下方详情里。 */
+.bp-cell-name {
+  font-family: var(--zm-song); font-size: 21px; line-height: 1;
+  color: var(--zm-ink); text-align: center;
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%; padding-bottom: 2px;
+  overflow: hidden;
+}
+.bp-qty {
+  position: absolute; right: 5px; bottom: 3px;
+  font-family: var(--zm-mono); font-size: 9.5px; font-style: normal; color: var(--zm-zhu);
+}
+.bp-bad, .bp-eq {
+  position: absolute; right: 4px; top: 3px;
+  font-family: var(--zm-kai); font-size: 8.5px; font-style: normal;
+}
+.bp-bad { color: var(--zm-zhu); }
+.bp-eq { color: var(--zm-green); }
+.bp-bad + .bp-eq { right: 18px; }
+.bp-ops {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; opacity: 0; transition: opacity 0.16s;
+  background: color-mix(in srgb, var(--zm-paper) 88%, transparent);
+}
+.bp-cell:hover .bp-ops { opacity: 1; }
+.bp-ops button {
+  flex: 1; padding: 2px 0; background: transparent; border: 0;
+  border-top: 1px solid var(--zm-rule);
+  font-family: var(--zm-kai); font-size: 9.5px; color: var(--zm-ink);
+  cursor: pointer;
+}
+.bp-ops button + button { border-left: 1px solid var(--zm-rule); }
+.bp-ops button:hover { color: var(--zm-zhu); background: rgba(155, 58, 44, 0.06); }
+.bp-ops button:disabled { opacity: 0.35; cursor: default; }
+.bp-empty { font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-gray); }
+/* 物品详情浮层（2026-11-26）：格子只放名字与数量，来历/状态/操作在这里 */
+.bp-detail-mask {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(33, 30, 25, 0.28);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.bp-detail {
+  width: 300px; max-width: 92vw;
+  background: var(--zm-paper, #EFE6D3);
+  border: 1px solid var(--zm-zhu, #9B3A2C);
+  padding: 14px 16px 12px;
+  animation: dice-panel-in 0.24s ease-out both;
+}
+.bp-detail-h {
+  display: flex; align-items: baseline; gap: 8px;
+  border-bottom: 1px solid var(--zm-rule, #c9bda4); padding-bottom: 8px; margin-bottom: 9px;
+}
+.bp-detail-cat {
+  font-family: var(--zm-kai, serif); font-size: 9.5px; letter-spacing: 0.16em;
+  border: 1px solid currentColor; padding: 1px 5px; color: var(--zm-zhu, #9B3A2C);
+}
+.bp-detail-cat.equipment { color: var(--zm-green, #1F3833); }
+.bp-detail-cat.quest { color: #8C6239; }
+.bp-detail-cat.currency { color: #8A6A3C; }
+.bp-detail-h b { flex: 1; min-width: 0; font-family: var(--zm-song, serif); font-size: 14px; color: var(--zm-ink, #211E19); }
+.bp-detail-x { border: 0; background: none; cursor: pointer; color: #A4967D; font-size: 13px; }
+.bp-detail-rows { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.bp-detail-rows div { display: flex; gap: 10px; align-items: baseline; }
+.bp-detail-rows dt {
+  flex: 0 0 34px; font-family: var(--zm-kai, serif); font-size: 10px;
+  color: #A4967D; letter-spacing: 0.1em;
+}
+.bp-detail-rows dd { margin: 0; flex: 1; min-width: 0; font-family: var(--zm-song, serif); font-size: 12px; line-height: 1.65; color: var(--zm-ink, #211E19); }
+.bp-detail-ops { display: flex; gap: 8px; margin-top: 12px; }
+.bp-detail-ops button {
+  flex: 1; padding: 5px 0; border: 1px solid var(--zm-rule, #c9bda4); background: transparent;
+  font-family: var(--zm-kai, serif); font-size: 11.5px; color: var(--zm-ink, #211E19); cursor: pointer;
+}
+.bp-detail-ops button:hover:not(:disabled) { border-color: var(--zm-zhu, #9B3A2C); color: var(--zm-zhu, #9B3A2C); }
+.bp-detail-ops button:disabled { opacity: 0.4; cursor: default; }
+.bp-detail-note { font-family: var(--zm-kai, serif); font-size: 9px; color: #A4967D; margin: 7px 0 0; line-height: 1.5; }
+
+@media (max-width: 900px) {
+  .bp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @keyframes nf-discovery-in {
@@ -2201,6 +2377,9 @@ html.theme-paper {
   --game-particle:155, 58, 44;
   --game-pointer-a: 155, 58, 44;
   --game-pointer-b: 31, 56, 51;
+  /* 纸面遮罩只能是"暖纱"，不能是黑幕：默认那层 rgba(5,9,20,.42) 是深色主题的，
+     落在纸上会把整页压成灰的（真机：退出确认弹窗后，正文几乎看不清）。 */
+  --nv-veil:      rgba(58, 44, 24, 0.18);
 
   /* —— 语义令牌覆盖（对比度已核：正文 12.9:1 / 次 7.9 / 三级 6.1 / muted 4.9，全 >=AA）—— */
   --nv-void:          #EFE6D3;
@@ -2283,6 +2462,8 @@ html.theme-paper {
   transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s;
 }
 .zm-scale i:nth-child(5n + 1) { width: 19px; background: rgba(235, 225, 204, 0.52); }
+/* 玩过的章（有轮次但不在当前页）：比未开始的略亮，一眼看得出进度在哪 */
+.zm-scale i.played { width: 16px; background: rgba(235, 225, 204, 0.62); }
 .zm-scale i.on {
   width: 28px; height: 2px; background: #B54A38;
   box-shadow: 0 0 10px rgba(181, 74, 56, 0.6);
@@ -2337,40 +2518,286 @@ html.theme-paper {
   font-size: 14px; transition: border-color 0.2s, color 0.2s, background 0.2s;
 }
 .zm-edge-btn:hover { border-color: var(--zm-zhu); color: var(--zm-zhu); background: rgba(155, 58, 44, 0.05); }
+/* 2026-11-26：书口五个功能键（笺/语/交/世/≡）统一成纵向两行（字+用途），
+   消除"单字按钮点了不知干嘛、看着还弱化"。语=墨绿(说话) 交=朱(社会关系)
+   笺=墨(往来) 世=朱(推演变故) ≡=墨绿(行囊积累)，同类同色、彼此可辨。 */
+.zm-edge-btn-voice,
+.zm-edge-btn-social,
+.zm-edge-btn-chat,
+.zm-edge-btn-world,
+.zm-edge-btn-menu {
+  width: 44px; height: 46px; flex-direction: column; gap: 1px; margin-top: 14px;
+  padding: 3px 0;
+}
+.zm-edge-btn-chat { margin-top: 8px; }
+.zm-edge-btn b { font-family: var(--zm-song); font-size: 15px; font-weight: 600; line-height: 1; }
+.zm-edge-btn small { font-family: var(--zm-kai); font-size: 8px; letter-spacing: 0.02em; line-height: 1.1; white-space: nowrap; }
+.zm-edge-btn-voice { border-color: rgba(31, 56, 51, 0.5); color: var(--zm-green); }
+.zm-edge-btn-voice b { color: var(--zm-green); }
+.zm-edge-btn-voice:hover { border-color: var(--zm-green); color: var(--zm-green); background: rgba(31, 56, 51, 0.06); }
+.zm-edge-btn-social { border-color: rgba(155, 58, 44, 0.5); color: var(--zm-zhu); }
+.zm-edge-btn-social b { color: var(--zm-zhu); }
+.zm-edge-btn-social:hover { border-color: var(--zm-zhu); color: var(--zm-zhu); background: rgba(155, 58, 44, 0.06); }
+.zm-edge-btn-chat { border-color: rgba(33, 30, 25, 0.5); color: var(--zm-ink); }
+.zm-edge-btn-chat b { color: var(--zm-ink); }
+.zm-edge-btn-chat:hover { border-color: var(--zm-ink); color: var(--zm-ink); background: rgba(33, 30, 25, 0.06); }
+.zm-edge-btn-world { border-color: rgba(155, 58, 44, 0.5); color: var(--zm-zhu); }
+.zm-edge-btn-world b { color: var(--zm-zhu); }
+.zm-edge-btn-world:hover { border-color: var(--zm-zhu); color: var(--zm-zhu); background: rgba(155, 58, 44, 0.06); }
+.zm-edge-btn-menu { border-color: rgba(31, 56, 51, 0.5); color: var(--zm-green); }
+.zm-edge-btn-menu b { color: var(--zm-green); }
+.zm-edge-btn-menu:hover { border-color: var(--zm-green); color: var(--zm-green); background: rgba(31, 56, 51, 0.06); }
 
-/* —— 版心 —— */
-.zm-col { width: 100%; max-width: 620px; margin: 0 auto; padding-bottom: 48px; }
-.zm-skyline { height: 3px; background: var(--zm-ink); opacity: 0.86; }
+/* 案头（2026-11-27 用户：「右侧太空了 你怎么没搞布局 是 bug 吗 电脑端呀」）
+   病根不在配色，在**版心的居中方式**：`.zm-col` 是 620 定宽盒 + margin:auto，
+   屏幕一宽，左右各空出三百多像素；左边那份被目录抽屉盖着看不见，
+   右边那份没人管——于是看起来像布局漏了一块。
+   药方：版心不再自己居中留白，右边补一栏「此身 / 行囊 / 刚刚」，
+   把这块地方变成内容。
+   1181 而不是 1080：≤1180 时书口（笺/语/交/世/≡）本来就整条隐掉，
+   再塞一栏等于把五个入口一起吞了——那个宽度维持原样，别越修越糟。 */
+.zm-side { display: none; }
+
+@media (min-width: 1181px) {
+  /* 版心宽度不再在这里定义（2026-11-28 第四轮）：原来只有 ≥1181 这一档，
+     901~1180 就漏了——书口被隐藏、版心还卡 720，1100 的窗口右边挂 157px 死白。
+     现在统一在 `.zm-col` / `main.zm-col > *` 的基础规则里，一处管所有宽度。 */
+
+  .zm-side {
+    display: flex; flex-direction: column;
+    /* 屏越宽栏越宽：内容的行宽也得跟着长，否则栏内右边永远空一条 */
+    /* 案头也跟着长（2026-11-28）：正文长到 860 时若这一栏还卡 380，
+       多出来的宽度会全变成正文两边的新白条。上限 420 = 侧栏不再抢版心。 */
+    flex: 0 1 clamp(320px, 23vw, 460px); min-width: 248px; align-self: stretch;
+    padding: 22px 16px 16px;
+    border-left: 1px solid var(--zm-rule);
+    /* 底色与纸齐平（2026-11-28）：原来铺一层更浅的白，把这一栏"框"了出来，
+       里面内容只占一半，看上去就像一张没填完的表。同色之后，
+       剩下的空白是纸，不是空格。分栏靠那条竖线。 */
+    background: transparent;
+    overflow-y: auto;
+  }
+  .zm-side-h {
+    display: flex; align-items: baseline; gap: 5px;
+    margin: 20px 0 7px;
+    font-family: var(--zm-mono); font-size: 9px; letter-spacing: 0.24em;
+    color: var(--zm-gray);
+  }
+  .zm-side-h:first-child { margin-top: 0; }
+  .zm-side-h span { font-family: var(--zm-song); font-size: 10px; letter-spacing: 0; color: var(--zm-zhu); }
+  .zm-side-name { font-family: var(--zm-kai); font-size: 17px; letter-spacing: 0.12em; color: var(--zm-ink); }
+  /* 「你」这枚小印：这一栏是**我**的面板，不是又一个角色档案 */
+  .zm-side-you {
+    margin-left: 7px; padding: 0 3.5px 0.5px;
+    font-family: var(--zm-song); font-size: 8.5px; letter-spacing: 0.14em;
+    color: var(--zm-zhu); border: 1px solid color-mix(in srgb, var(--zm-zhu) 55%, transparent);
+    vertical-align: 2px; opacity: 0.9;
+  }
+  .zm-side-meta { margin-top: 3px; font-family: var(--zm-kai); font-size: 10.5px; letter-spacing: 0.06em; color: var(--zm-gray); }
+  .zm-side-bar { margin-top: 12px; height: 2px; background: var(--zm-rule); overflow: hidden; }
+  .zm-side-bar i { display: block; height: 100%; background: var(--zm-zhu); opacity: 0.75; transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+  .zm-side-note { margin-top: 5px; font-family: var(--zm-mono); font-size: 9px; letter-spacing: 0.08em; color: var(--zm-gray); }
+  .zm-side-empty { font-family: var(--zm-kai); font-size: 10.5px; font-style: italic; color: var(--zm-gray); }
+  .zm-side-list { display: flex; flex-direction: column; gap: 7px; }
+  .zm-side-list li { display: flex; align-items: baseline; gap: 6px; font-family: var(--zm-kai); font-size: 12px; line-height: 1.72; color: var(--zm-ink); }
+  .zm-side-list li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zm-side-list li > em { flex: 0 0 auto; font-family: var(--zm-mono); font-size: 9px; font-style: normal; color: var(--zm-gray); }
+  .zm-side-list-turns li > span {
+    white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    color: var(--zm-gray);
+  }
+  /* 「刚刚」吃满栏里剩下的高度（2026-11-28）：内容只有三轮时，
+     下面那 600 像素原本是死白，现在它是这张时间线还没写到的地方。
+     轮次多时自己滚，底部三个入口不被推走。 */
+  .zm-side-fill {
+    flex: 1 1 auto; min-height: 72px;
+    padding-left: 11px; margin-left: 2px;
+    border-left: 1px solid var(--zm-rule);
+  }
+  .zm-side-fill li { position: relative; }
+  .zm-side-fill li::before {
+    content: ""; position: absolute; left: -13.5px; top: 7px;
+    width: 4px; height: 4px; border-radius: 50%;
+    background: var(--zm-rule); border: 1px solid var(--zm-paper);
+  }
+  .zm-side-fill li:first-child::before { background: var(--zm-zhu); opacity: 0.75; }
+  .zm-side-list-ties li > em { font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.04em; }
+  .zm-side-tie-up { color: var(--zm-green, #223B34) !important; }
+  .zm-side-tie-down { color: var(--zm-zhu, #9B3A2C) !important; opacity: 0.85; }
+  .zm-side-broken { text-decoration: line-through; color: var(--zm-gray); }
+  .zm-side-ops { display: flex; gap: 6px; margin-top: auto; padding-top: 16px; }
+  .zm-side-ops button {
+    flex: 1; padding: 5px 0; cursor: pointer;
+    font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-gray);
+    background: transparent; border: 1px solid var(--zm-rule);
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .zm-side-ops button:hover { border-color: var(--zm-zhu); color: var(--zm-zhu); }
+}
+
+/* 目录抽屉上大屏就"落座"（不再压在正文上）：66 书脊 + 340 目录 + 720 版心 + 案头 + 56 书口。
+   阈值定在 1700：1536（1920 屏 125%）这个最常见的档位若也落座，
+   正文只剩 700 出头，等于把书挤成一条；1700 以上才真的有余量。 */
+@media (min-width: 1700px) {
+  .zm-drawer:not(.right) {
+    position: static; flex: 0 0 392px; width: 392px; max-width: 392px;
+    box-shadow: none; animation: none;
+    border-right: 1px solid var(--zm-rule);
+  }
+  /* 落座了就不再是浮层：左抽屉的遮罩必须收掉，否则正文点不动。
+     只收左边那一张——右抽屉（背包/世界/地图）仍是浮层，还要靠它点外部关闭。 */
+  .zm-mask:has(+ .zm-drawer:not(.right)) { display: none; }
+}
+
+/* ═══ 角色卡 · 人物面板（2026-11-28）═══
+   用户原话：「我要的就是一开始那种鬼谷八荒式的角色卡的 UI 效果设计，可以自己理解」。
+
+   上一版做成了**档案文档**：一栏一栏往下读，像在看简历。
+   鬼谷八荒不是这样——它是**面板**：一张立绘，六个页签（属性/技能/技艺/物品/生涯/人际），
+   每页只放一类东西，一屏就装下；属性是「标签左、数值右」的细行；
+   物品是**格子**，格子边框按品质上色（白绿蓝紫橙红）；人物关系是列表带好感。
+   所以这一版改的是形态：**页签 + 细行 + 格子 + 品质色**。
+
+   注意：只学结构，不抄深色木头底——产品是宣纸朱墨，硬改深色会跟正文打架。 */
+.zm-cs-tabs { display: flex; flex-wrap: wrap; gap: 1px; margin-bottom: 12px; border-bottom: 1px solid var(--zm-rule, #d8cbb0); }
+.zm-cs-tab {
+  padding: 5px 11px 6px; cursor: pointer;
+  font-family: var(--zm-kai, serif); font-size: 12px; letter-spacing: 0.16em;
+  color: var(--zm-gray, #8a8578);
+  background: transparent; border: 0; border-bottom: 2px solid transparent;
+  transition: color 0.18s, border-color 0.18s;
+}
+.zm-cs-tab:hover { color: var(--zm-ink, #1F1B15); }
+.zm-cs-tab.on { color: var(--zm-zhu, #9B3A2C); border-bottom-color: var(--zm-zhu, #9B3A2C); }
+.zm-cs-tab em { margin-left: 3px; font-style: normal; font-family: var(--zm-mono, ui-monospace); font-size: 9px; opacity: 0.55; }
+
+/* 一页一块：四角留两个朱角标，像装裱，不像卡片 */
+.zm-cs-frame { position: relative; margin-bottom: 10px; padding: 12px 13px 11px; border: 1px solid var(--zm-rule, #d8cbb0); background: rgba(255, 255, 255, 0.26); }
+.zm-cs-frame::before, .zm-cs-frame::after { content: ""; position: absolute; width: 9px; height: 9px; border: 1px solid var(--zm-zhu, #9B3A2C); opacity: 0.5; pointer-events: none; }
+.zm-cs-frame::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; }
+.zm-cs-frame::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; }
+.zm-cs-h { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+.zm-cs-h b { font-family: var(--zm-kai, serif); font-size: 11.5px; font-weight: 400; letter-spacing: 0.2em; color: var(--zm-zhu, #9B3A2C); }
+.zm-cs-h span { font-family: var(--zm-mono, ui-monospace); font-size: 9px; letter-spacing: 0.08em; color: var(--zm-gray, #8a8578); }
+
+/* 属性细行：标签左、数值右，中间一条虚线 */
+.zm-cs-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 0; border-bottom: 1px dashed rgba(120, 98, 66, 0.16); }
+.zm-cs-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.zm-cs-k { flex: 0 0 40px; font-family: var(--zm-kai, serif); font-size: 10px; letter-spacing: 0.14em; color: var(--zm-gray, #8a8578); }
+.zm-cs-v { flex: 1; min-width: 0; font-family: var(--zm-kai, serif); font-size: 12.5px; line-height: 1.7; color: var(--zm-ink, #1F1B15); }
+.zm-cs-num { font-family: var(--zm-mono, ui-monospace); font-size: 11px; color: var(--zm-gray, #8a8578); }
+.zm-cs-bar { flex: 1; height: 3px; background: rgba(120, 98, 66, 0.16); overflow: hidden; }
+.zm-cs-bar i { display: block; height: 100%; transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* 行囊格子：鬼谷的物品栏就是格子，边框颜色＝品类（品阶） */
+.zm-cs-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 5px; }
+.zm-cs-slot {
+  position: relative; aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid rgba(120, 98, 66, 0.32); background: rgba(255, 255, 255, 0.32);
+  font-family: var(--zm-kai, serif); font-size: 15px; color: var(--zm-ink, #1F1B15);
+  cursor: pointer; transition: background 0.16s, box-shadow 0.16s;
+}
+.zm-cs-slot:hover { background: rgba(255, 255, 255, 0.72); }
+.zm-cs-slot.on { background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px currentColor inset; }
+.zm-cs-slot.dim { opacity: 0.45; }
+.zm-cs-slot b { font-weight: 400; line-height: 1; }
+.zm-cs-slot small { position: absolute; right: 1px; bottom: 0; font-family: var(--zm-mono, ui-monospace); font-size: 8px; color: var(--zm-gray, #8a8578); }
+
+/* 人际：一个点代表一档亲疏（满五点＝生死之交） */
+.zm-cs-dots { display: inline-flex; flex: 0 0 auto; gap: 2px; }
+.zm-cs-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.2; }
+.zm-cs-dots i.on { opacity: 0.9; }
+
+/* —— 版心 ——（720：屏幕上比纸书的 620 宽一档，见 1181 媒体查询里的说明）
+ *
+ * 2026-11-28 第三轮曾把版心画成「一张更亮的纸」（纸面 #FAF4E4 + 两条 1px 纸边），
+ * 起因是全屏 1920 时两侧各 260px 什么都没有，看着像空的。
+ * 第四轮用户看了真机：「之前的效果与背景是融合一体的色泽，你目前都是不统一的」——
+ * 纸上因此有了三层色（页底 #EFE6D3 / 容器 #F6EFE1 / 纸带 #FAF4E4），
+ * 版心像贴在背景上的一块异色板，与「融为一体的纸」背道而驰。
+ * 撤回纸带：版心与页面同色，留白就是页边距，宽窄只由 max-width 决定。
+ */
+/**
+ * 版心容器（2026-11-28 第四轮）。
+ *
+ * 这里原来是 `max-width: 720px; margin: 0 auto`。
+ * ≥1181 时被媒体查询覆盖成 none，看着没问题；
+ * **但 901~1180 这一档没人管**——书口被隐藏、版心还卡 720，
+ * 于是 1100 的窗口里右边挂着 157px 死白（用户连问三次「右侧为什么是空的」）。
+ *
+ * 现在容器只负责铺满，版心宽度只有一处定义（下面 `main.zm-col > *`）。
+ * 一条规则管所有宽度，就没有"某个区间没人管"这回事。
+ */
+.zm-col {
+  width: 100%; max-width: none; margin: 0; padding-bottom: 48px;
+}
+
+/**
+ * 版心 = 屏幕里的那一列字。**所有宽度共用同一条**。
+ *
+ * 2026-11-29 第五轮（用户第四次说「界面填不满」）：
+ *   上一版上限写死 860，clamp 的比例项在 1194 以上就永久失效——
+ *   1920 的窗口里正文两侧各空 259，2560 各空 383，看起来就是没铺满。
+ *   现在上限提到 1080（19px × 57 字，仍在可读范围内），比例给 60vw：
+ *   1280→768 / 1440→864 / 1600→960 / 1920→1080。
+ *   **不要再把上限写回固定值**：比例项一旦被上限盖住，宽屏就又空了。
+ */
+main.zm-col > * {
+  width: 100%;
+  max-width: clamp(680px, 60vw, 1080px);
+  margin-left: auto; margin-right: auto;
+}
+.zm-skyline { height: 3px; background: var(--zm-ink); opacity: 0.86; margin-top: 10px; }
 .zm-skyline-2 { height: 1px; background: var(--zm-ink); opacity: 0.5; margin-top: 3px; }
 .zm-runhead {
   display: flex; align-items: baseline; justify-content: space-between;
   font-family: var(--zm-mono); font-size: 9.5px; letter-spacing: 0.24em;
-  color: var(--zm-gray); margin: 16px 0 22px;
+  color: var(--zm-gray); margin: 14px 0 10px;
 }
 .zm-runhead b { font-weight: 400; color: var(--zm-zhu); }
 
-/* —— 章头：竖排章号 + 横排大标题 —— */
-.zm-chead { display: flex; align-items: flex-start; gap: 20px; }
-.zm-chapno {
-  writing-mode: vertical-rl; font-family: var(--zm-kai); font-size: 14px;
-  letter-spacing: 0.28em; color: var(--zm-zhu);
-  height: 96px; flex: 0 0 auto; padding: 2px 12px 0 0;
-  border-right: 1px solid rgba(155, 58, 44, 0.32);
-}
-.zm-chead-txt { flex: 1; min-width: 0; }
+/* —— 章头 ——
+ * 2026-11-28：竖排章号（.zm-chapno）删了。它死高 96px、比 h1+副行还长，
+ * 悬在标题左边挂一条不封口的朱线；而「第 N 轮」在书眉、书口各已说过一次。
+ * 现在章头是「卷 / 章名 / 视角·工具 / 朱线」四行，整体收进 .zm-bod，
+ * 与正文共用同一条左右边界（以前标题左出 26px，像两张纸叠错位）。
+ */
 .zm-h1 {
-  font-family: var(--zm-song); font-size: 38px; font-weight: 700;
-  letter-spacing: 0.02em; line-height: 1.18; color: var(--zm-ink);
+  font-family: var(--zm-song); font-size: 32px; font-weight: 700;
+  letter-spacing: 0.02em; line-height: 1.22; color: var(--zm-ink);
   overflow-wrap: anywhere;
 }
 .zm-chead-sub {
   font-size: 11px; font-weight: 300; letter-spacing: 0.14em;
   color: var(--zm-gray); margin-top: 12px;
 }
-.zm-zhu-rule { position: relative; height: 3px; background: var(--zm-zhu); margin-top: 20px; }
+.zm-zhu-rule { position: relative; height: 3px; background: var(--zm-zhu); margin-top: 14px; }
 .zm-zhu-rule::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -6px;
   height: 1px; background: var(--zm-rule);
+}
+
+/* —— 版心内的按钮：纸上不做圆角、不做玻璃阴影 ——
+ * shadcn 那套 1rem 圆角 + backdrop-blur 是给深色玻璃壳用的，落在纸面上就是一张贴纸。
+ * 这里只留「细描边 + 字」，朱色实心只给主操作（结束本章）。
+ * 选择器带 main.zm-col 是为了压过 .light .btn-ghost 与组件里的 rounded-* 工具类。 */
+main.zm-col .btn-primary,
+main.zm-col .btn-ghost {
+  border-radius: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: transparent;
+  border: 1px solid rgba(126, 104, 72, 0.34);
+  color: #4A4234;
+}
+main.zm-col .btn-ghost:hover {
+  background: rgba(126, 104, 72, 0.07); border-color: rgba(126, 104, 72, 0.62);
+  color: var(--zm-ink); transform: none; box-shadow: none;
+}
+main.zm-col .btn-primary {
+  background: var(--zm-zhu); border-color: var(--zm-zhu); color: #F7EFDC;
+}
+main.zm-col .btn-primary:hover {
+  background: #8A3226; border-color: #8A3226; transform: none; box-shadow: none;
 }
 
 /* —— 界栏：两条渐变竖线，不封口（封口就成卡片框了）—— */
@@ -2460,16 +2887,22 @@ html.theme-paper {
 }
 
 /* —— 覆盖式抽屉（不挤压版心）—— */
+/* 抽屉偏移走 CSS 变量：窄视口（书脊/书口已隐藏）归零，关闭按钮不至被推出屏幕 */
+:root { --zm-drawer-left: 66px; --zm-drawer-offset: 56px; }
 .zm-drawer {
   position: fixed; top: 0; bottom: 0; z-index: 60;
-  width: 340px; max-width: 88vw;
+  width: 392px; max-width: 88vw;
+  left: var(--zm-drawer-left); right: auto;
   display: flex; flex-direction: column;
   background: var(--zm-paper);
   border-right: 1px solid var(--zm-rule);
   box-shadow: 24px 0 60px -30px rgba(40, 30, 15, 0.5);
   animation: zm-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.zm-drawer.right { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--zm-rule); box-shadow: -24px 0 60px -30px rgba(40, 30, 15, 0.5); }
+.zm-drawer.right { left: auto; right: var(--zm-drawer-offset); border-right: 0; border-left: 1px solid var(--zm-rule); box-shadow: -24px 0 60px -30px rgba(40, 30, 15, 0.5); }
+@media (max-width: 1180px) {
+  :root { --zm-drawer-left: 0px; --zm-drawer-offset: 0px; }
+}
 @keyframes zm-slide-in { from { transform: translateX(-16px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .zm-drawer { animation: none; } }
 .zm-mask {
@@ -2481,9 +2914,17 @@ html.theme-paper {
 
 /* —— 窄屏降级：书脊收窄为 44px，书口隐藏 —— */
 @media (max-width: 1180px) {
-  .zm-edge { display: none; }
+  /**
+   * 书口从「≤1180 整条藏掉」改成「≤900 才藏」（2026-11-28 第四轮）。
+   *
+   * 为什么：书口是这一页的**右收口**。901~1180 把它藏了，右边就只剩一条白——
+   * 版心再宽也像被截断的纸（用户截图：右栏之后一大片什么都没有）。
+   * 它只有 56px，但有没有它，右边是"页边"还是"没画完"。
+   */
+  .zm-edge { width: 48px; flex: 0 0 48px; }
 }
 @media (max-width: 900px) {
+  .zm-edge { display: none; }
   .zm-spine { width: 44px; flex-basis: 44px; }
   .zm-spine-name { font-size: 14px; }
   .zm-h1 { font-size: 28px; }
@@ -2513,6 +2954,77 @@ html.theme-paper {
 [data-game-theme="paper"] .backdrop-blur-sm,
 [data-game-theme="paper"] .backdrop-blur-md {
   backdrop-filter: none !important;
+}
+
+/* 玻璃浮层在纸面上的形态（2026-11-27）：
+   .surface-floating / .glass-surface 的底色是硬编码的 rgba(255,255,255,.08)，
+   在纸色底上只会更亮、还带 0 22px 60px 的深色投影——真机截图上就是纸面中间浮着一块白卡。
+   纸本不靠玻璃分层，靠一道细线和"比纸略暖"的底。 */
+[data-game-theme="paper"] .surface-floating,
+[data-game-theme="paper"] .glass-surface,
+[data-game-theme="paper"] .glass-surface-strong {
+  background: #F6EFE1;
+  border: 1px solid var(--zm-rule, rgba(126, 104, 72, 0.36));
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+/* ── 纸本：删掉"发光"这套语言（2026-11-27） ──────────────────────────────
+   光晕、跟随光斑、浮起位移，都是玻璃/霓虹的表达。纸不会发光，也不会离开桌面。
+   只删这三样，不动结构——按钮还是那些按钮，只是"可点"不再靠变亮表示。 */
+[data-game-theme="paper"] .nv-glow,
+[data-game-theme="paper"] .nv-glow-strong {
+  box-shadow: none !important;
+}
+[data-game-theme="paper"] .nv-text-glow {
+  text-shadow: none !important;
+}
+/* hover 不浮起：纸上的东西被按住只会压出一点墨色，不会跳 */
+[data-game-theme="paper"] .nv-glow:hover,
+[data-game-theme="paper"] .nv-glow-strong:hover,
+[data-game-theme="paper"] .nv-glow:active,
+[data-game-theme="paper"] .nv-glow-strong:active {
+  transform: none !important;
+  box-shadow: none !important;
+}
+/* 跟随指针的光斑：整块关掉（不是调淡——淡了还是玻璃） */
+[data-game-theme="paper"] .pointer-blob {
+  display: none !important;
+}
+
+/* 纸面上的主行动按钮：朱底纸字，hover 只是把朱压深一档 */
+[data-game-theme="paper"] .btn-creative {
+  background: var(--zm-zhu, #9B3A2C);
+  color: #F6EFE1;
+  border: 1px solid var(--zm-zhu, #9B3A2C);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+[data-game-theme="paper"] .btn-creative:hover {
+  background: #8A3125;
+  border-color: #8A3125;
+  color: #F6EFE1;
+}
+[data-game-theme="paper"] .btn-creative:active {
+  background: #7A2A20;
+  border-color: #7A2A20;
+}
+
+/* 其余按钮的悬浮态：一道朱线定住，不靠底色变亮（那是"玻璃高光"的说法）。
+   主行动按钮（朱底）与危险按钮除外——它们的语义不是"次要操作"。 */
+[data-game-theme="paper"] .game-root button:not(:disabled):not(.btn-creative):not(.btn-primary):not(.btn-danger):hover {
+  border-color: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 52%, transparent);
+}
+
+/* 纸面上的正文（2026-11-27）：宋体、17px、行高 1.98。
+   组件里写的是 15px/leading-relaxed——那是玻璃主题的密度，纸页上读起来太挤。 */
+[data-game-theme="paper"] .gc-body {
+  font-family: var(--zm-song, "Songti SC", "SimSun", serif);
+  font-size: 17px;
+  line-height: 1.98;
+  letter-spacing: 0.01em;
 }
 
 /* 纸本里正文与面板一律宋体（黑体只留给元信息与按钮） */
@@ -2562,6 +3074,90 @@ html.theme-paper {
   font-weight: 500;
   letter-spacing: 0.28em;
   color: var(--zm-zhu);
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   语义热点 game-hotspot（2026-11-25）
+   正文里的人名/物名可点——点开角色卡。此前只有 Tailwind 类，没有独立样式：
+   paper 下 --nv-creative 是朱红但太淡、无指针手势，看起来像普通正文，
+   玩家根本不知道能点（"语义点击功能去哪了"的真身）。用纸本语言重做：
+   朱色 + 点线下划 + 悬停实底，明确"这是个可点的词"。
+   ════════════════════════════════════════════════════════════════════════ */
+.game-hotspot {
+  display: inline;
+  margin: 0 1px;
+  padding: 0 2px;
+  border-radius: 0;
+  cursor: pointer;
+  color: var(--zm-zhu, #9B3A2C);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.game-hotspot:hover,
+.game-hotspot:focus-visible {
+  color: #F6EFE1;
+  background: var(--zm-zhu, #9B3A2C);
+  text-decoration-style: solid;
+  outline: none;
+}
+/* 非 paper 主题兜底（day/night 下也用 --nv-creative，保持可点暗示） */
+[data-game-theme]:not([data-game-theme="paper"]) .game-hotspot {
+  color: var(--nv-creative);
+}
+
+/* ── 热点分色（2026-11-27）────────────────────────────────────────────────
+   用户原话：「物品、人物等不能完美检索区分度」。原来所有名字都是同一支朱笔，
+   人和物长得一样。这里按类型给「颜色 + 线型」双编码（不靠颜色一种通道，
+   色弱也能靠线型分辨），配色沿用小说模式的印刷套色，两处一致。
+   默认一套亮色（给深色皮肤），纸本作用域换成暗版（暖纸底 ≥4.5:1）。 */
+.game-hotspot {
+  --hs-character: #E8836F;
+  --hs-place: #86B4DC;
+  --hs-item: #D8B26A;
+  --hs-faction: #77C4A2;
+  --hs-other: #A9A29A;
+}
+[data-game-theme="paper"] .game-hotspot {
+  --hs-character: #9B3A2C; /* 朱：人 */
+  --hs-place: #35506B;     /* 黛蓝：地 */
+  --hs-item: #7F6126;      /* 赭：物 */
+  --hs-faction: #2F5D50;   /* 墨绿：势力 */
+  --hs-other: #6E6557;     /* 灰：设定 */
+}
+.game-hotspot-character { color: var(--hs-character); text-decoration-style: solid; }
+.game-hotspot-place { color: var(--hs-place); text-decoration-style: dashed; }
+.game-hotspot-item { color: var(--hs-item); text-decoration-style: dotted; }
+.game-hotspot-faction { color: var(--hs-faction); text-decoration-style: wavy; }
+.game-hotspot-other { color: var(--hs-other); text-decoration-style: dotted; }
+/* 悬停：底色跟着类型走（同一支笔的淡墨），不再一律朱底白字 */
+.game-hotspot-character:hover, .game-hotspot-character:focus-visible { background: rgba(155, 58, 44, 0.14); color: var(--hs-character); }
+.game-hotspot-place:hover, .game-hotspot-place:focus-visible { background: rgba(53, 80, 107, 0.14); color: var(--hs-place); }
+.game-hotspot-item:hover, .game-hotspot-item:focus-visible { background: rgba(127, 97, 38, 0.16); color: var(--hs-item); }
+.game-hotspot-faction:hover, .game-hotspot-faction:focus-visible { background: rgba(47, 93, 80, 0.14); color: var(--hs-faction); }
+.game-hotspot-other:hover, .game-hotspot-other:focus-visible { background: rgba(110, 101, 87, 0.14); color: var(--hs-other); }
+[data-game-theme]:not([data-game-theme="paper"]) .game-hotspot-character:hover,
+[data-game-theme]:not([data-game-theme="paper"]) .game-hotspot-place:hover,
+[data-game-theme]:not([data-game-theme="paper"]) .game-hotspot-item:hover,
+[data-game-theme]:not([data-game-theme="paper"]) .game-hotspot-faction:hover,
+[data-game-theme]:not([data-game-theme="paper"]) .game-hotspot-other:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+/* 纸本正文是两端对齐，热点不能被 hyphenate 拆到两行 */
+.game-hotspot { white-space: nowrap; }
+
+/* 同段重复出现：同色但不画线（仍可点）——满屏下划线反而看不出重点 */
+.game-hotspot-dim {
+  text-decoration-line: none;
+  opacity: 0.92;
+}
+.game-hotspot-dim:hover,
+.game-hotspot-dim:focus-visible {
+  text-decoration-line: underline;
+  opacity: 1;
 }
 
 /* —— 正文滚动区：界栏竖线（随内容延伸，滚动时始终在两侧） —— */
@@ -2632,7 +3228,10 @@ main.zm-col > * { flex-shrink: 0; }
   display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
   width: 268px; max-width: 42vw;
   pointer-events: none;
+  max-height: 44vh; overflow: hidden;
+  transition: opacity 0.18s ease;
 }
+.zm-float-stack[data-dice="1"] { opacity: 0; pointer-events: none; }
 .zm-float {
   position: relative;
   display: block; width: 100%;
@@ -2644,7 +3243,7 @@ main.zm-col > * { flex-shrink: 0; }
   box-shadow: 0 6px 16px -10px rgba(40, 30, 15, 0.42), 0 2px 4px -2px rgba(40, 30, 15, 0.2);
   text-align: left;
   animation: zm-float-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  pointer-events: auto;
+  pointer-events: auto; cursor: pointer;
 }
 .zm-float::before {
   content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
@@ -2792,36 +3391,69 @@ main.zm-col > * { flex-shrink: 0; }
    抄鬼谷八荒三处：信息与动作同屏 / 分栏读 / 看不清就真的看不清。
    ════════════════════════════════════════════════════════════════════════════ */
 .zp-mask {
-  position: fixed; inset: 0; z-index: 58;
-  background: rgba(33, 30, 25, 0.22);
+  /* 要压住游戏本右侧那张常驻「角色卡」浮层，否则人物卡中间会透出它一段字 */
+  position: fixed; inset: 0; z-index: 78;
+  background: rgba(33, 30, 25, 0.34);
   animation: zm-fade 0.22s ease;
 }
+/**
+ * 人物卡是一张**摊开的图**，不是右下角的小挂件（用户口径 2026-11-24）：
+ *   「应该是类似于一个展开的图画，整体比较大，并且可交互的选项比较多」
+ * 所以从 560px 右侧抽屉改成居中大面（≈1180×880，视口小则等比收）：
+ *   左立绘、右档案、中间动作列，一屏看完一个人，也一屏做完能对他做的事。
+ */
 .zp-panel {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 62;
-  width: 560px; max-width: 96vw;
+  position: fixed; top: 50%; left: 50%; z-index: 80;
+  transform: translate(-50%, -50%);
+  width: min(1180px, 94vw);
+  height: min(88vh, 880px);
   display: flex; flex-direction: column;
   overflow: hidden;
-  background: color-mix(in srgb, var(--zm-paper) 96%, #fff);
-  border-left: 1px solid rgba(126, 104, 72, 0.34);
-  box-shadow: -28px 0 64px -38px rgba(40, 30, 15, 0.55);
-  animation: zp-slide 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  /* 实色：96% 不透明会让背后那张常驻「角色卡」的字透出来，读起来像重影 */
+  background: var(--zm-paper);
+  border: 1px solid rgba(126, 104, 72, 0.42);
+  box-shadow: 0 34px 96px -34px rgba(30, 20, 8, 0.6);
+  animation: zp-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
-@keyframes zp-slide { from { transform: translateX(26px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes zp-rise { from { transform: translate(-50%, -47%); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .zp-panel { animation: none; } }
+/* 窄屏：占满可用宽度，别把两栏挤成两条缝 */
+@media (max-width: 780px) {
+  .zp-panel { width: 96vw; height: 92vh; }
+}
+
+/* 顶栏：页签横跨整张面板（对标鬼谷人物界面第一屏的一排页签）。
+   独立一行、不再挤在右栏上方——让「概览/底细/…/关系」一眼看全，这是截图的骨架。 */
+.zp-topbar {
+  flex: 0 0 auto;
+  display: flex; align-items: stretch;
+  border-bottom: 1px solid rgba(126, 104, 72, 0.34);
+  background: rgba(246, 239, 225, 0.66);
+}
+.zp-topbar .zp-tabs { flex: 1 1 auto; padding: 0 18px; }
+.zp-topbar .zp-tab { padding: 13px 18px 11px; font-size: 15px; letter-spacing: 0.16em; }
+.zp-topbar .zp-close {
+  flex: 0 0 auto; align-self: center; margin-right: 14px;
+}
 
 .zp-head {
-  display: flex; align-items: flex-start; gap: 10px;
-  padding: 24px 24px 14px;
+  display: flex; align-items: flex-start; gap: 22px;
+  padding: 22px 26px 16px;
 }
 .zp-head-main { min-width: 0; flex: 1; }
 .zp-name {
-  font-family: var(--zm-song); font-size: 27px; font-weight: 700;
-  letter-spacing: 0.02em; line-height: 1.2; color: var(--zm-ink);
+  font-family: var(--zm-song); font-size: 34px; font-weight: 700;
+  letter-spacing: 0.03em; line-height: 1.2; color: var(--zm-ink);
   overflow-wrap: anywhere;
 }
 .zp-title {
-  font-family: var(--zm-kai); font-size: 11.5px; letter-spacing: 0.1em;
-  color: var(--zm-gray); margin-top: 7px;
+  font-family: var(--zm-kai); font-size: 13px; letter-spacing: 0.1em;
+  color: var(--zm-gray); margin-top: 9px;
+}
+/* 又名（2026-11-26）：老黄/老九/黄叔 都指向这一张卡，关系要摆出来 */
+.zp-alias {
+  font-family: var(--zm-kai); font-size: 11px; letter-spacing: 0.06em;
+  color: var(--zm-zhu); opacity: 0.82; margin-top: 4px;
 }
 .zp-close {
   flex: 0 0 auto; width: 26px; height: 26px; margin-top: 2px;
@@ -2850,6 +3482,59 @@ main.zm-col > * { flex-shrink: 0; }
 }
 .zp-scale i.on { background: var(--zm-zhu); }
 .zp-scale.neg i.on { background: #4A4740; }
+
+/* 他是谁：关系页顶部一行身份 + 一句来历，压住卡头下的空白 */
+.zp-ident { margin: 0 0 10px; }
+.zp-ident-line {
+  font-family: var(--zm-song); font-size: 12.5px; font-weight: 600;
+  letter-spacing: 0.06em; color: var(--zm-ink); margin: 0 0 3px;
+}
+.zp-ident-brief {
+  font-family: var(--zm-song); font-size: 11.5px; line-height: 1.65;
+  color: var(--zm-ink); opacity: 0.7; margin: 0;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── 关系速览（2026-11-26）：先把"我和你眼下算什么"说清楚，再谈他认识谁 ── */
+.zp-relsum {
+  padding: 10px 12px 11px; margin-bottom: 12px;
+  border-left: 2px solid var(--zm-zhu);
+  background: color-mix(in srgb, var(--zm-paper) 92%, #fff);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.zp-relsum-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.zp-relsum-k {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 9.5px;
+  letter-spacing: 0.22em; color: var(--zm-gray);
+}
+.zp-relsum-v {
+  font-family: var(--zm-song); font-size: 12.5px; font-weight: 600;
+  color: var(--zm-zhu); letter-spacing: 0.04em;
+}
+.zp-relsum-v.neg { color: #4A4740; }
+.zp-relsum-v.zero { color: var(--zm-gray); font-weight: 400; }
+.zp-relsum-t {
+  font-family: var(--zm-song); font-size: 11.5px; line-height: 1.55;
+  color: var(--zm-ink); opacity: 0.78; min-width: 0;
+}
+
+/* 求关系分三组：师门/盟约/情缘——七个平铺像一排开关，看不出是三件事 */
+.zp-bond-groups { display: flex; flex-direction: column; gap: 7px; }
+.zp-bond-group { display: flex; align-items: baseline; gap: 10px; }
+.zp-bond-label {
+  flex: 0 0 56px; font-family: var(--zm-kai); font-size: 10px;
+  letter-spacing: 0.14em; color: var(--zm-green);
+}
+.zp-bond-label em {
+  display: block; font-style: normal; font-size: 8.5px;
+  letter-spacing: 0.08em; color: var(--zm-gray); margin-top: 1px;
+}
+
+.zp-empty-guide { padding: 4px 0 2px; }
+.zp-empty-hint {
+  font-family: var(--zm-kai); font-size: 10px; line-height: 1.6;
+  color: var(--zm-gray); margin-top: 4px; opacity: 0.9;
+}
 .zp-rel-num {
   font-family: var(--zm-mono); font-size: 12px; color: var(--zm-ink);
   min-width: 30px;
@@ -2871,8 +3556,8 @@ main.zm-col > * { flex-shrink: 0; }
   letter-spacing: 0.2em; color: #8B7C64; padding-top: 2px;
 }
 .zp-field-v {
-  flex: 1; min-width: 0; font-family: var(--zm-song); font-size: 13px;
-  line-height: 1.72; color: #2E2A23; text-align: justify;
+  flex: 1; min-width: 0; font-family: var(--zm-song); font-size: 15px;
+  line-height: 1.8; color: #2E2A23; text-align: justify;
   overflow-wrap: anywhere;
 }
 .zp-field-v.masked {
@@ -2899,6 +3584,28 @@ main.zm-col > * { flex-shrink: 0; }
   line-height: 1.7; margin-bottom: 6px;
 }
 .zp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+/* ── 本事条目（2026-11-26 参考鬼谷技能页）：一条一行，类别小方标 + 名字。
+   能力是自由文本，只按字面归类，不判断强弱、不补数值。 ── */
+.zp-skills { list-style: none; margin: 0 0 8px; padding: 0; }
+.zp-skill {
+  display: flex; align-items: baseline; gap: 9px;
+  padding: 6px 2px; border-bottom: 1px dashed rgba(126, 104, 72, 0.24);
+}
+.zp-skill:last-child { border-bottom: 0; }
+.zp-skill-tag {
+  flex: 0 0 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--zm-kai); font-size: 10px; line-height: 1;
+  border: 1px solid currentColor; color: #8B7C64;
+  transform: translateY(1px);
+}
+.zp-skill-tag.martial { color: var(--zm-zhu); }
+.zp-skill-tag.art { color: #4A5A6B; }
+.zp-skill-tag.body { color: var(--zm-green); }
+.zp-skill-tag.craft { color: #8C6239; }
+.zp-skill-name {
+  font-family: var(--zm-song); font-size: 12.5px; line-height: 1.55; color: var(--zm-ink);
+}
 .zp-chip {
   display: inline-flex; align-items: baseline; gap: 4px;
   padding: 3px 9px; border: 1px solid var(--zm-rule);
@@ -2966,6 +3673,14 @@ main.zm-col > * { flex-shrink: 0; }
 
 /* 一键填充：把空白档案项交给 AI 补全（填表系统，从小说系统抄来） */
 .zp-fill { padding: 12px 24px 0; display: flex; flex-direction: column; gap: 6px; }
+/* 填充要求输入（2026-11-26）：可留空，写了就按玩家说的补 */
+.zp-fill-hint {
+  width: 100%; padding: 6px 8px; font-family: var(--zm-kai); font-size: 11.5px;
+  color: var(--zm-ink); background: color-mix(in srgb, var(--zm-paper) 92%, #fff);
+  border: 1px solid var(--zm-rule); outline: none; letter-spacing: 0.02em;
+}
+.zp-fill-hint:focus { border-color: var(--zm-zhu); }
+.zp-fill-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .zp-fill-btn {
   display: inline-flex; align-items: center; gap: 6px;
   align-self: flex-start; cursor: pointer; padding: 4px 13px;
@@ -3079,10 +3794,15 @@ main.zm-col > * { flex-shrink: 0; }
    分类靠左侧那道 2px 色条和标题色，不靠整块染色——整块染色会炫眼。
    ════════════════════════════════════════════════════════════════════════════ */
 .zm-float-stack {
-  position: fixed; right: 74px; bottom: 96px; z-index: 42;
+  position: fixed; right: 74px; bottom: 96px; top: auto; z-index: 42;
   display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 7px;
   pointer-events: none; width: 268px;
+  /* 只在正文下方这一带出现，最多 44vh——绝不爬进 top:50% 的骰盘中线 */
+  max-height: 44vh; overflow: hidden;
+  transition: opacity 0.18s ease;
 }
+/* 骰盘打开时让位：投掷是当下的焦点，信息流先隐去，不与之抢戏（不是删除，骰完还在） */
+.zm-float-stack[data-dice="1"] { opacity: 0; pointer-events: none; }
 .zm-float {
   position: relative; width: 100%;
   padding: 9px 12px 10px 14px;
@@ -3156,7 +3876,9 @@ main.zm-col > * { flex-shrink: 0; }
   flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px;
 }
 .zp-portrait {
-  flex: 0 0 auto; width: 96px; height: 124px;
+  /* 对标鬼谷人物界面：立绘是左侧的主角，不是贴在大白纸上的邮票。
+     2026-11-25 从 152×200 放大到 216×288，头身都看得清。 */
+  flex: 0 0 auto; width: 216px; height: 288px;
   border: 1px solid rgba(126, 104, 72, 0.34);
   background: rgba(246, 239, 225, 0.7);
   display: flex; align-items: center; justify-content: center;
@@ -3169,18 +3891,20 @@ main.zm-col > * { flex-shrink: 0; }
   z-index: 1;
 }
 .zp-portrait span {
-  font-family: var(--zm-kai); font-size: 40px; color: #B7A98B;
+  font-family: var(--zm-kai); font-size: 64px; color: #B7A98B;
   line-height: 1;
 }
 .zp-portrait.self span { color: var(--zm-zhu); opacity: 0.5; }
 .zp-portrait img {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; display: block;
+  /* 立绘锚顶部：AI 生成的多为全身/半身构图，居中裁会把头切掉（实测踩过） */
+  object-position: 50% 8%;
 }
-.zp-portrait-ops { display: flex; gap: 4px; }
+.zp-portrait-ops { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; max-width: 220px; }
 .zp-avatar-btn {
-  padding: 3px 8px; border: 1px solid rgba(126, 104, 72, 0.4);
-  font-family: var(--zm-kai); font-size: 10.5px; color: #7A6A50;
+  padding: 5px 11px; border: 1px solid rgba(126, 104, 72, 0.4);
+  font-family: var(--zm-kai); font-size: 12px; color: #7A6A50;
   background: rgba(246, 239, 225, 0.6); cursor: pointer;
   transition: border-color 0.18s, color 0.18s;
   white-space: nowrap;
@@ -3188,6 +3912,7 @@ main.zm-col > * { flex-shrink: 0; }
 .zp-avatar-btn:hover:not(:disabled) { border-color: var(--zm-zhu); color: var(--zm-zhu); }
 .zp-avatar-btn:disabled { opacity: 0.5; cursor: wait; }
 .zp-avatar-btn.gen:hover:not(:disabled) { color: var(--zm-green); border-color: var(--zm-green); }
+.zp-avatar-btn.on { color: var(--zm-zhu); border-color: var(--zm-zhu); background: rgba(155, 58, 44, 0.07); }
 .zp-avatar-msg {
   font-family: var(--zm-kai); font-size: 10px; color: #A4967D;
   max-width: 96px; text-align: center; line-height: 1.5;
@@ -3211,7 +3936,7 @@ main.zm-col > * { flex-shrink: 0; }
 
 /* 左栏：竖排动作。按钮窄而密，像鬼谷那一列小字——一眼扫完所有能做的事 */
 .zp-rail {
-  flex: 0 0 104px; width: 104px;
+  flex: 0 0 124px; width: 124px;
   overflow-y: auto;
   padding: 10px 8px 14px;
   border-right: 1px solid rgba(126, 104, 72, 0.22);
@@ -3316,7 +4041,7 @@ main.zm-col > * { flex-shrink: 0; }
 }
 .zp-tab:hover { color: #3B342A; }
 .zp-tab.on { color: var(--zm-zhu); border-bottom-color: var(--zm-zhu); }
-.zp-tabbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px 16px; }
+.zp-tabbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 18px 22px 22px; }
 
 /* 名字旁的标记星 + 关系内嵌行 + 定义关系输入行 */
 .zp-mark-star { font-style: normal; color: var(--zm-zhu); margin-right: 4px; font-size: 18px; }
@@ -3324,6 +4049,134 @@ main.zm-col > * { flex-shrink: 0; }
 .zp-relnote { font-family: var(--zm-kai); font-size: 11.5px; color: #1F3833; margin-top: 4px; }
 .zp-relnote-row { display: flex; gap: 6px; margin: 6px 0 4px; }
 .zp-relnote-row .zp-input { flex: 1 1 auto; }
+
+/* ── 交往：他跟谁、做过什么（2026-11-28） ────────────────────────────────
+   用户真机原话：「查看工整的信息，例如他的头像和一个不认识的头像，
+   混世魔王的聊天密谋，前往灭城，修炼功法，获得物品」。
+   所以是三栏 grid：两颗头 / 一句话 / 第几轮。头像定宽、正文吃掉剩余、轮次右对齐。
+
+   类别**不加标签**（"密谋""前往"这些字让玩家自己从行文里读），
+   只给两颗头之间那条 9px 的短线换色：朱=密谋，灰=没搭上，赭=得物，
+   黛蓝=走动，墨绿=做过的事。换整行底色就变成彩色表格，纸本上很脏。 */
+.zp-trail-now {
+  margin: 4px 0 10px; padding: 7px 9px;
+  border-left: 2px solid var(--zm-rule);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.zp-trail-now p {
+  font-size: 11.5px; line-height: 1.7; color: var(--zm-ink-2);
+  display: flex; gap: 7px; align-items: baseline;
+}
+.zp-trail-now em {
+  flex: 0 0 auto; font-style: normal; font-size: 9px; letter-spacing: 0.1em;
+  color: var(--zm-gray);
+}
+.zp-trail { display: flex; flex-direction: column; }
+.zp-trail-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 11px; align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-rule) 60%, transparent);
+}
+.zp-trail-row:last-child { border-bottom: 0; }
+.zp-trail-pair { display: flex; align-items: center; gap: 5px; padding-top: 1px; }
+.zp-trail-pair .zc-ava { border-radius: 0; }
+/* 「他」的头像描一道朱线：两颗粒子里得看得出哪颗是这一页的人 */
+.zp-trail-me .zc-ava, .zp-trail-me .zc-ava img { border-color: color-mix(in srgb, var(--zm-zhu) 52%, transparent); }
+.zp-trail-link { width: 12px; height: 1px; background: var(--zm-rule); }
+.zp-trail-row.plot .zp-trail-link { background: var(--zm-zhu); }
+.zp-trail-row.item .zp-trail-link { background: #9A6B2F; }
+.zp-trail-row.move .zp-trail-link { background: #2E4A63; }
+.zp-trail-row.deed .zp-trail-link { background: var(--zm-green); }
+.zp-trail-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.zp-trail-line {
+  font-family: var(--zm-song); font-size: 12.5px; line-height: 1.7; color: var(--zm-ink);
+}
+.zp-trail-round {
+  flex: 0 0 auto; font-size: 9.5px; letter-spacing: 0.06em;
+  color: var(--zm-gray); padding-top: 3px; white-space: nowrap;
+}
+/* 要紧的事不改整行：只把轮次染朱。朱色在这个项目里是"值得看一眼" */
+.zp-trail-row.key .zp-trail-round { color: var(--zm-zhu); }
+.zp-trail-more {
+  align-self: flex-start; margin-top: 1px;
+  font-size: 10px; letter-spacing: 0.04em; color: var(--zm-zhu);
+  border-bottom: 1px dotted color-mix(in srgb, var(--zm-zhu) 45%, transparent);
+}
+.zp-trail-text {
+  margin-top: 4px; padding: 8px 10px;
+  background: color-mix(in srgb, var(--zm-ink) 3%, transparent);
+  border-left: 2px solid var(--zm-rule);
+  font-family: var(--zm-song); font-size: 12px; line-height: 1.9; color: var(--zm-ink-2);
+  white-space: pre-wrap; max-height: 260px; overflow-y: auto;
+}
+.zp-trail-chats { display: flex; flex-direction: column; }
+.zp-trail-chat {
+  display: flex; flex-direction: column; gap: 2px; text-align: left;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-rule) 50%, transparent);
+}
+.zp-trail-chat:last-child { border-bottom: 0; }
+.zp-trail-chat:hover .zp-trail-chat-t { color: var(--zm-zhu); }
+.zp-trail-chat-t { font-size: 11.5px; line-height: 1.7; color: var(--zm-ink-2); }
+.zp-trail-chat em {
+  font-size: 9px; font-style: normal; color: var(--zm-gray); letter-spacing: 0.06em;
+}
+
+/**
+ * 「他走过来的那几段」——比细碎往来重一档。
+ *
+ * 用户原话：「一定有完整过程，而不是一堆流水账」。
+ * 所以有正文的那几条用标题 + 一句提要 + 「读这一段」，
+ * 没有正文的（递话、得物、打听）折叠进「细碎往来」。
+ * 这不是两套 UI，是同一条时间线的两个重量级。
+ */
+.zp-trail-row.wide { padding: 12px 0; }
+.zp-trail-title {
+  display: flex; align-items: baseline; gap: 8px;
+  font-family: var(--zm-song); font-size: 13.5px; font-weight: 600;
+  letter-spacing: 0.02em; color: var(--zm-ink);
+}
+.zp-trail-title em {
+  font-style: normal; font-weight: 400; font-size: 9px; letter-spacing: 0.06em;
+  color: var(--zm-gray);
+}
+.zp-trail-fold {
+  align-self: flex-start; margin: 8px 0 2px;
+  font-size: 10.5px; letter-spacing: 0.06em; color: var(--zm-gray);
+  border-bottom: 1px dotted color-mix(in srgb, var(--zm-gray) 45%, transparent);
+}
+.zp-trail-fold:hover { color: var(--zm-zhu); border-bottom-color: color-mix(in srgb, var(--zm-zhu) 45%, transparent); }
+
+/* ── 递话：与某个人的往来 ────────────────────────────────────────────────
+   一次谈完（一回合里 2-5 句 + 收尾定论），不是一回合挤一句。
+   收尾那句加一道细线：读的人一眼看到"这事说定了/说崩了"。 */
+.zp-thread {
+  margin: 6px 0 8px; padding-right: 2px;
+  display: flex; flex-direction: column; gap: 5px;
+  max-height: 240px; overflow-y: auto;
+}
+.zp-thread-l {
+  display: flex; gap: 7px;
+  font-family: var(--zm-song); font-size: 12.5px; line-height: 1.75;
+  color: var(--nv-text-secondary);
+}
+.zp-thread-l.me { color: var(--zm-zhu); }
+.zp-thread-who {
+  flex: 0 0 auto; padding-top: 3px;
+  font-size: 10px; letter-spacing: 0.06em; opacity: 0.62;
+}
+.zp-thread-t { flex: 1 1 auto; min-width: 0; }
+.zp-thread-l.closing .zp-thread-t {
+  padding-bottom: 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-zhu) 30%, transparent);
+}
+/* 意图选中态：朱色描边，不用填充（填充留给「递话」主按钮） */
+.zp-chip.give.on {
+  border-color: var(--zm-zhu); color: var(--zm-zhu);
+  background: color-mix(in srgb, var(--zm-zhu) 8%, transparent);
+}
+
 
 /* 状态条（只有自己的卡有） */
 .zp-status { padding: 12px 24px 4px; }
@@ -3355,14 +4208,84 @@ main.zm-col > * { flex-shrink: 0; }
    抄小说系统 StorylineWorkbench + WorldPanel 的信息结构，不抄它的暗玻璃卡片。
    ═══════════════════════════════════════════════════════════════ */
 /* 左抽屉 7 页签：等分、直角、朱线选中（原 flex+图标会把最后一栏挤掉） */
+/* ─── 目录抽屉 · 章节行（2026-11-29）─────────────────────────
+   一章一行，26px 上下。纸本目录本来就是一行一行的书名，不是一叠卡片；
+   旧版一章一张圆角卡 + 一颗全宽按钮，三章就把抽屉吃掉三分之一。 */
+.zm-chaps {
+  flex-shrink: 0; overflow-y: auto;
+  border-bottom: 1px solid var(--zm-rule);
+  padding: 3px 0 4px;
+}
+.zm-chap {
+  display: flex; align-items: center; gap: 2px;
+  border-left: 2px solid transparent;
+}
+.zm-chap.on { border-left-color: var(--zm-zhu); background: rgba(155, 58, 44, 0.05); }
+.zm-chap.done { opacity: 0.62; }
+.zm-chap-row {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 6px 2px 6px 8px;
+  background: transparent; border: 0; cursor: pointer; text-align: left;
+}
+.zm-chap-row:disabled { cursor: default; }
+.zm-chap-no {
+  flex: 0 0 14px;
+  font-family: var(--zm-mono); font-size: 9px; color: #A4967D; text-align: right;
+}
+.zm-chap.on .zm-chap-no { color: var(--zm-zhu); }
+.zm-chap-t {
+  flex: 1 1 auto; min-width: 0;
+  font-family: var(--zm-song); font-size: 12px; color: #2E2A23;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zm-chap.on .zm-chap-t { color: var(--zm-zhu); }
+.zm-chap-m {
+  flex: 0 0 auto; margin-left: auto;
+  font-family: var(--zm-mono); font-size: 8.5px; letter-spacing: 0.03em; color: #A4967D;
+}
+.zm-chap-ops {
+  flex: 0 0 auto; display: flex; gap: 3px; padding-right: 5px;
+  /* 常驻 0.32 而不是藏起来：340px 里藏三个图标，玩家永远不知道章名能改。
+     hover 才提到 1，平时不抢视线。 */
+  opacity: 0.32; transition: opacity 0.15s;
+}
+.zm-chap:hover .zm-chap-ops, .zm-chap:focus-within .zm-chap-ops { opacity: 1; }
+.zm-chap-ops button {
+  width: 16px; height: 16px; display: grid; place-items: center;
+  background: transparent; border: 0; cursor: pointer; color: #A4967D;
+}
+.zm-chap-ops button:hover { color: var(--zm-zhu); }
+
+/* 章名风格：一行小字选择器，和章节行同一块地方，不另外开面板 */
+.zm-chapset {
+  flex-shrink: 0; display: flex; align-items: center; gap: 12px;
+  padding: 6px 10px 7px; border-bottom: 1px solid var(--zm-rule);
+}
+.zm-chapset-k {
+  flex: 0 0 auto;
+  font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.16em; color: #A4967D;
+}
+.zm-chapset button {
+  flex: 0 0 auto; padding: 1px 0; border: 0; background: transparent; cursor: pointer;
+  font-family: var(--zm-kai); font-size: 10px; color: #8B7C64;
+  border-bottom: 1px solid transparent;
+}
+.zm-chapset button:hover:not(:disabled) { color: var(--zm-zhu); }
+.zm-chapset button.on { color: var(--zm-zhu); border-bottom-color: var(--zm-zhu); }
+.zm-chapset button:disabled { opacity: 0.45; cursor: default; }
+
 .zm-lefttabs {
-  display: grid; grid-template-columns: repeat(7, 1fr);
+  /* 6 栏等分（2026-11-29 删掉「势力」页签后从 7 变 6）。
+     必须 minmax(0,1fr)：纯 1fr 的最小宽度是内容宽，两字标签会把最后一栏顶出边界
+     （用户截图：「自由」贴着右沿）。 */
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   flex-shrink: 0; border-bottom: 1px solid var(--zm-rule);
 }
 .zm-lefttabs button {
-  min-width: 0; padding: 7px 0 8px; border: 0; border-bottom: 2px solid transparent;
+  min-width: 0; padding: 8px 0 9px; border: 0; border-bottom: 2px solid transparent;
   background: none; cursor: pointer;
-  font-family: var(--zm-kai); font-size: 11px; letter-spacing: 0.04em; color: #8B7C64;
+  font-family: var(--zm-kai); font-size: 10.5px; letter-spacing: 0; color: #8B7C64;
   transition: color 0.16s, border-color 0.16s, background 0.16s;
 }
 .zm-lefttabs button:hover { color: #3B342A; }
@@ -3435,7 +4358,485 @@ main.zm-col > * { flex-shrink: 0; }
 .nv-timeline li em { font-family: var(--zm-mono); font-size: 9px; color: #A4967D; font-style: normal; }
 .nv-clues p { font-family: var(--zm-song); font-size: 12px; line-height: 1.65; padding: 4px 0; }
 .nv-clues em { font-family: var(--zm-mono); font-size: 9px; color: #8B7C64; font-style: normal; margin-right: 6px; }
-.nv-add-row { margin-top: 8px; }
+.nv-add-row { margin-top: 8px; display: flex; align-items: center; gap: 10px; }
+.nv-add-row .nv-input { flex: 1 1 auto; min-width: 0; }
+.nv-add-row button {
+  flex: 0 0 auto; padding: 2px 0; border: 0; border-bottom: 1px solid rgba(155, 58, 44, 0.45);
+  background: transparent; cursor: pointer;
+  font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.1em; color: var(--zm-zhu);
+}
+.nv-add-row button:hover { border-bottom-color: var(--zm-zhu); }
+
+/* 起线草稿（2026-11-29）：一句话要求 → 三张候选 → 留下/不要。视觉上像批注，不像表单 */
+.nv-draft { margin-top: 8px; padding: 8px 10px; border-left: 2px solid rgba(155, 58, 44, 0.55); background: rgba(155, 58, 44, 0.035); }
+.nv-draft-row { display: flex; align-items: center; gap: 8px; }
+.nv-draft-row .nv-input { flex: 1 1 auto; min-width: 0; }
+.nv-draft-go {
+  flex: 0 0 auto; padding: 2px 8px; cursor: pointer;
+  border: 1px solid rgba(155, 58, 44, 0.5); background: transparent;
+  font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.1em; color: var(--zm-zhu);
+}
+.nv-draft-go:disabled { opacity: 0.45; cursor: wait; }
+.nv-draft-card { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(126, 104, 72, 0.28); }
+.nv-draft-t { font-family: var(--zm-song); font-size: 12.5px; color: #2E2A23; display: flex; align-items: baseline; gap: 7px; }
+.nv-draft-t span { font-family: var(--zm-mono); font-size: 9px; color: #A4967D; }
+.nv-draft-d { margin-top: 3px; font-family: var(--zm-kai); font-size: 11px; line-height: 1.7; color: #4A4237; }
+.nv-draft-acts { display: flex; gap: 10px; margin-top: 5px; }
+.nv-draft-acts button {
+  padding: 1px 0; border: 0; border-bottom: 1px solid rgba(155, 58, 44, 0.45);
+  background: transparent; cursor: pointer;
+  font-family: var(--zm-kai); font-size: 10px; color: var(--zm-zhu);
+}
+.nv-draft-acts button + button { color: #8B7C64; border-bottom-color: rgba(126, 104, 72, 0.35); }
+.nv-draft-acts button:disabled { opacity: 0.45; cursor: default; }
+
+/* 暗线记号：只有一个字，不抢标题 */
+.nv-line-vis {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 8.5px; letter-spacing: 0.06em;
+  color: #fff; background: #4A4237; padding: 0 3px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   故事线工作台（2026-11-29）
+   照小说模式 `StorylineWorkbench` 的结构：头部 + 左树 + 右四页签。
+   皮仍是纸本朱墨——零圆角、墨线分组、朱色只给选中与主按钮。
+   转场：所有按钮统一 .15s 颜色过渡 + 按下缩到 0.97（小说侧是 active:scale-[0.97]）。
+   ═══════════════════════════════════════════════════════════════ */
+/* 压掉 Modal 的玻璃底：同一个组件，小说是纸、这里也是纸 */
+.nv-wb.surface-floating {
+  background: var(--zm-paper, #EFE6D3);
+  border: 1px solid var(--zm-ink, #211E19);
+  border-radius: 0;
+  box-shadow: 0 30px 80px -42px rgba(33, 30, 25, 0.6);
+  font-family: var(--zm-song);
+  color: var(--zm-ink, #211E19);
+}
+.nv-wb-head {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px 11px;
+  border-bottom: 1px solid var(--zm-rule);
+}
+.nv-wb-title {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--zm-song); font-size: 15px; font-weight: 600; letter-spacing: 0.04em;
+  color: var(--zm-ink, #211E19);
+}
+.nv-wb-head-acts { display: flex; align-items: center; gap: 8px; }
+.nv-wb-gen {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 11px; cursor: pointer;
+  border: 1px solid rgba(155, 58, 44, 0.55); background: rgba(155, 58, 44, 0.06);
+  font-family: var(--zm-kai); font-size: 11px; letter-spacing: 0.06em; color: var(--zm-zhu);
+  transition: color 0.15s, background 0.15s, border-color 0.15s, transform 0.08s;
+}
+.nv-wb-gen:hover:not(:disabled) { background: rgba(155, 58, 44, 0.12); }
+.nv-wb-gen:active:not(:disabled) { transform: scale(0.97); }
+.nv-wb-gen:disabled { opacity: 0.55; cursor: wait; }
+.nv-wb-x {
+  display: grid; place-items: center; width: 26px; height: 26px;
+  border: 0; background: transparent; cursor: pointer; color: #8B7C64;
+  transition: color 0.15s, background 0.15s, transform 0.08s;
+}
+.nv-wb-x:hover { color: var(--zm-zhu); background: rgba(126, 104, 72, 0.1); }
+.nv-wb-x:active { transform: scale(0.94); }
+
+.nv-wb-body { display: flex; min-height: 0; flex: 1 1 auto; }
+.nv-wb-left {
+  flex: 0 0 300px; width: 300px; max-width: 42vw;
+  display: flex; flex-direction: column;
+  border-right: 1px solid var(--zm-rule);
+  overflow-y: auto; padding: 10px 10px 12px;
+}
+.nv-wb-right { min-width: 0; flex: 1 1 auto; overflow-y: auto; padding: 16px 18px 22px; }
+.nv-wb-empty, .nv-wb-pick {
+  display: flex; align-items: center; justify-content: center;
+  flex: 1 1 auto; min-height: 220px;
+  font-family: var(--zm-kai); font-size: 12px; color: #A4967D;
+}
+.nv-wb-pick { height: 100%; }
+
+/* 空态：图标 + 一句话 + 主按钮，和小说工作台同一个顺序 */
+.nv-wb-zero { padding: 28px 14px 18px; text-align: center; }
+.nv-wb-zero-ico {
+  display: inline-grid; place-items: center; width: 46px; height: 46px; margin-bottom: 12px;
+  border: 1px solid var(--zm-rule); color: var(--zm-zhu);
+}
+.nv-wb-zero-t { font-family: var(--zm-song); font-size: 13.5px; color: #2E2A23; }
+.nv-wb-zero-d {
+  margin-top: 7px; font-family: var(--zm-kai); font-size: 11px; line-height: 1.8; color: #8B7C64;
+}
+.nv-wb-zero-btn {
+  margin-top: 14px; padding: 5px 14px; cursor: pointer;
+  border: 1px solid var(--zm-zhu); background: transparent;
+  font-family: var(--zm-kai); font-size: 11px; letter-spacing: 0.08em; color: var(--zm-zhu);
+  transition: color 0.15s, background 0.15s, transform 0.08s;
+}
+.nv-wb-zero-btn:hover:not(:disabled) { background: rgba(155, 58, 44, 0.08); }
+.nv-wb-zero-btn:active:not(:disabled) { transform: scale(0.97); }
+.nv-wb-zero-btn:disabled { opacity: 0.5; cursor: wait; }
+
+.nv-wb-tree { display: flex; flex-direction: column; gap: 1px; }
+.nv-wb-group {
+  margin: 10px 0 3px; padding-left: 6px;
+  border-left: 2px solid rgba(126, 104, 72, 0.4);
+  font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.14em; color: #A4967D;
+}
+/* 线的走法（2026-11-29）：三选一，只影响引擎开新线的门槛，不影响正文 */
+.nv-wb-style { padding: 0 2px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--zm-rule); }
+.nv-wb-style-h { font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.14em; color: #A4967D; }
+.nv-wb-style-opts { display: flex; gap: 3px; margin-top: 5px; }
+.nv-wb-style-opts button {
+  flex: 1 1 0; padding: 4px 0; cursor: pointer;
+  border: 1px solid rgba(126, 104, 72, 0.28); background: transparent;
+  font-family: var(--zm-song); font-size: 10.5px; color: #6B5F4C;
+  transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.08s;
+}
+.nv-wb-style-opts button:hover:not(:disabled) { border-color: rgba(155, 58, 44, 0.45); color: var(--zm-zhu); }
+.nv-wb-style-opts button.on { border-color: var(--zm-zhu); color: var(--zm-zhu); background: rgba(155, 58, 44, 0.06); }
+.nv-wb-style-opts button:active:not(:disabled) { transform: scale(0.97); }
+.nv-wb-style-opts button:disabled { opacity: 0.55; cursor: wait; }
+.nv-wb-style-hint { margin-top: 4px; font-family: var(--zm-kai); font-size: 9.5px; line-height: 1.6; color: #A4967D; }
+
+/* 已完结收在底部：虚线一隔，不抢正在走的线的位置 */
+.nv-wb-done {
+  margin: 12px 0 2px; padding: 3px 0; cursor: pointer; text-align: left;
+  border: 0; border-top: 1px dashed rgba(126, 104, 72, 0.3); background: transparent;
+  font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.1em; color: #8B7C64;
+}
+.nv-wb-done:hover { color: var(--zm-zhu); }
+
+.nv-wb-newline { margin-top: auto; padding-top: 10px; }
+
+.nv-wb-draft { margin-top: 8px; padding: 8px 9px; border-left: 2px solid rgba(155, 58, 44, 0.55); background: rgba(155, 58, 44, 0.035); }
+.nv-wb-draft-row { display: flex; align-items: center; gap: 6px; }
+.nv-wb-draft-row .nv-input { flex: 1 1 auto; min-width: 0; }
+.nv-wb-mini {
+  flex: 0 0 auto; padding: 2px 8px; cursor: pointer;
+  border: 1px solid rgba(155, 58, 44, 0.5); background: transparent;
+  font-family: var(--zm-kai); font-size: 10px; color: var(--zm-zhu);
+  transition: background 0.15s, transform 0.08s;
+}
+.nv-wb-mini:hover:not(:disabled) { background: rgba(155, 58, 44, 0.08); }
+.nv-wb-mini:active:not(:disabled) { transform: scale(0.96); }
+.nv-wb-draft-card { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(126, 104, 72, 0.28); }
+.nv-wb-draft-t { display: flex; align-items: baseline; gap: 7px; font-family: var(--zm-song); font-size: 12px; color: #2E2A23; }
+.nv-wb-draft-t span { font-family: var(--zm-mono); font-size: 9px; color: #A4967D; }
+.nv-wb-draft-d { margin-top: 3px; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.7; color: #4A4237; }
+.nv-wb-draft-cast { margin-top: 3px; font-family: var(--zm-kai); font-size: 10px; line-height: 1.6; color: #6B5F4C; }
+.nv-wb-draft-el { margin-top: 3px; display: flex; flex-direction: column; gap: 1px; }
+.nv-wb-draft-el li { font-family: var(--zm-kai); font-size: 10px; line-height: 1.6; color: #4A4237; }
+.nv-wb-draft-el em { font-style: normal; margin-right: 4px; color: #A4967D; }
+.nv-wb-draft-beats { margin-top: 3px; font-family: var(--zm-kai); font-size: 10px; line-height: 1.6; color: #4A4237; }
+.nv-wb-draft-acts { display: flex; gap: 10px; margin-top: 5px; }
+.nv-wb-draft-acts button {
+  padding: 1px 0; border: 0; border-bottom: 1px solid rgba(155, 58, 44, 0.45);
+  background: transparent; cursor: pointer; font-family: var(--zm-kai); font-size: 10px; color: var(--zm-zhu);
+  transition: color 0.15s, border-color 0.15s, transform 0.08s;
+}
+.nv-wb-draft-acts button + button { color: #8B7C64; border-bottom-color: rgba(126, 104, 72, 0.35); }
+.nv-wb-draft-acts button:active:not(:disabled) { transform: scale(0.97); }
+.nv-wb-draft-acts button:disabled { opacity: 0.45; cursor: default; }
+
+.nv-wb-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.nv-wb-detail-t {
+  display: flex; align-items: center; gap: 7px;
+  font-family: var(--zm-song); font-size: 17px; font-weight: 600; color: #2E2A23;
+}
+.nv-wb-detail-t em {
+  font-family: var(--zm-kai); font-style: normal; font-size: 9px; letter-spacing: 0.08em;
+  color: #fff; background: #4A4237; padding: 1px 4px;
+}
+.nv-wb-detail-m { margin-top: 4px; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.7; color: #8B7C64; }
+
+/* 涉及人物 / 发展脉络（2026-11-29）：脉络是"还没发生"，所以不用时间轴那套实线 */
+.nv-wb-cast { margin-top: 9px; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.7; color: #4A4237; }
+.nv-wb-beats { margin-top: 10px; padding-left: 9px; border-left: 2px solid rgba(126, 104, 72, 0.25); }
+.nv-wb-beats-h {
+  display: flex; align-items: baseline; gap: 7px;
+  font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.1em; color: #8B7C64;
+}
+.nv-wb-beats-h em { font-style: normal; font-size: 9px; letter-spacing: 0.04em; color: #A4967D; }
+.nv-wb-beats ol { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; counter-reset: beat; }
+.nv-wb-beats li { counter-increment: beat; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.7; color: #4A4237; }
+.nv-wb-beats li::before { content: counter(beat) ". "; font-family: var(--zm-mono); font-size: 9px; color: #A4967D; }
+
+/* AI 填充预览（2026-11-29）：先看再写，写入只补空白 */
+.nv-fill { margin-top: 10px; padding: 8px 10px; border-left: 2px solid rgba(155, 58, 44, 0.55); background: rgba(155, 58, 44, 0.035); }
+.nv-fill-h { display: flex; align-items: baseline; gap: 7px; font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.1em; color: #8B7C64; }
+.nv-fill-h em { font-style: normal; font-size: 9px; letter-spacing: 0.04em; color: #A4967D; }
+.nv-fill-d { margin-top: 3px; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.7; color: #4A4237; }
+.nv-fill-cast, .nv-fill-beats { margin-top: 3px; font-family: var(--zm-kai); font-size: 10px; line-height: 1.6; color: #4A4237; }
+.nv-fill-el { margin-top: 3px; display: flex; flex-direction: column; gap: 1px; }
+.nv-fill-el li { font-family: var(--zm-kai); font-size: 10px; line-height: 1.6; color: #4A4237; }
+.nv-fill-el em { font-style: normal; margin-right: 4px; color: #A4967D; }
+.nv-fill-acts { display: flex; gap: 10px; margin-top: 6px; }
+.nv-fill-acts button {
+  padding: 1px 0; border: 0; border-bottom: 1px solid rgba(155, 58, 44, 0.45);
+  background: transparent; cursor: pointer; font-family: var(--zm-kai); font-size: 10px; color: var(--zm-zhu);
+}
+.nv-fill-acts button + button { color: #8B7C64; border-bottom-color: rgba(126, 104, 72, 0.35); }
+.nv-fill-acts button:disabled { opacity: 0.45; cursor: default; }
+
+/* 四个页签：文字 + 朱线，和抽屉里的子标签同一套语言 */
+.nv-wb-tabs { display: flex; gap: 18px; margin: 14px 0 4px; border-bottom: 1px solid var(--zm-rule); }
+.nv-wb-tabs button {
+  padding: 6px 0 7px; border: 0; border-bottom: 2px solid transparent; background: none; cursor: pointer;
+  font-family: var(--zm-kai); font-size: 11.5px; letter-spacing: 0.12em; color: #8B7C64;
+  transition: color 0.16s, border-color 0.16s;
+}
+.nv-wb-tabs button:hover { color: var(--zm-zhu); }
+.nv-wb-tabs button.on { color: var(--zm-zhu); border-bottom-color: var(--zm-zhu); }
+
+.nv-wb-acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.nv-wb-acts button {
+  padding: 1px 0; border: 0; border-bottom: 1px solid rgba(155, 58, 44, 0.45);
+  background: transparent; cursor: pointer; font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-zhu);
+  transition: color 0.15s, border-color 0.15s, transform 0.08s;
+}
+.nv-wb-acts button:active:not(:disabled) { transform: scale(0.97); }
+.nv-wb-acts button:disabled { opacity: 0.45; cursor: default; }
+
+.nv-tl-r { flex: 0 0 auto; margin-left: auto; font-family: var(--zm-mono); font-size: 9px; color: #A4967D; }
+.nv-causal { padding: 4px 0; font-family: var(--zm-song); font-size: 12px; line-height: 1.7; color: #3A352D; }
+.nv-causal em {
+  font-family: var(--zm-kai); font-style: normal; font-size: 9px; letter-spacing: 0.1em;
+  color: var(--zm-zhu); margin-right: 7px;
+}
+.nv-causal.done em { color: #223B34; }
+
+/* 因果与伏笔（2026-11-29）：一条一栏，状态是标签，不是分栏页 */
+.nv-causal-row { padding: 7px 0; border-bottom: 1px dashed rgba(126, 104, 72, 0.18); }
+.nv-causal-row:last-child { border-bottom: 0; }
+.nv-causal-top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-family: var(--zm-song); font-size: 12px; color: #3A352D; }
+.nv-causal-st { padding: 0 5px; border: 0.5px solid rgba(126, 104, 72, 0.4); border-radius: 2px; font-family: var(--zm-kai); font-size: 9px; font-style: normal; letter-spacing: 0.08em; color: #8B7C64; }
+.nv-causal-st.detected { border-color: rgba(34, 59, 52, 0.45); color: #223B34; }
+.nv-causal-st.partial { border-color: rgba(155, 58, 44, 0.45); color: var(--zm-zhu); }
+.nv-causal-st.done { border-color: rgba(126, 104, 72, 0.3); color: #A4967D; }
+.nv-causal-st.void { border-color: rgba(126, 104, 72, 0.2); color: #B4A992; text-decoration: line-through; }
+.nv-causal-sub { font-weight: 500; }
+.nv-causal-line { font-family: var(--zm-kai); font-size: 9.5px; color: #8B7C64; }
+.nv-causal-by { font-family: var(--zm-kai); font-size: 9px; color: var(--zm-zhu); }
+.nv-causal-desc { margin-top: 2px; font-family: var(--zm-kai); font-size: 11px; line-height: 1.75; color: #4A4237; }
+.nv-seed-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.nv-seed-acts button { padding: 2px 8px; cursor: pointer; border: 0.5px solid rgba(126, 104, 72, 0.35); border-radius: 2px; background: transparent; font-family: var(--zm-kai); font-size: 10px; color: #5F5546; transition: border-color 0.15s, color 0.15s; }
+.nv-seed-acts button:hover:not(:disabled) { border-color: var(--zm-zhu); color: var(--zm-zhu); }
+.nv-seed-acts button:active:not(:disabled) { transform: translateY(0.5px); }
+.nv-seed-acts button:disabled { opacity: 0.5; cursor: wait; }
+.nv-seed-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(126, 104, 72, 0.25); }
+.nv-seed-add .nv-input { flex: 1 1 120px; min-width: 0; }
+.nv-seed-add button { flex: 0 0 auto; padding: 3px 10px; cursor: pointer; border: 0.5px solid var(--zm-zhu); border-radius: 2px; background: rgba(155, 58, 44, 0.06); font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-zhu); }
+.nv-seed-add button:hover:not(:disabled) { background: rgba(155, 58, 44, 0.12); }
+.nv-seed-add button:disabled { opacity: 0.55; cursor: wait; }
+
+/* 势力卡上的人（2026-11-29）：点名字开人物卡，只按名字匹配 */
+.nv-wbw-figs { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed rgba(126, 104, 72, 0.25); }
+.nv-wbw-figs-t { font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.12em; color: #8B7C64; }
+.nv-wbw-figs-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.nv-wbw-figs-row button { padding: 2px 8px; cursor: pointer; border: 0.5px solid rgba(155, 58, 44, 0.35); border-radius: 2px; background: rgba(155, 58, 44, 0.05); font-family: var(--zm-song); font-size: 11px; color: #7A3226; transition: border-color 0.15s, background 0.15s; }
+.nv-wbw-figs-row button:hover:not(:disabled) { border-color: var(--zm-zhu); background: rgba(155, 58, 44, 0.1); }
+.nv-wbw-figs-row button:disabled { opacity: 0.55; cursor: default; }
+
+/* 抽屉里的入口按钮：一个动作，按下去缩一档 */
+.zm-wb-open {
+  display: block; width: 100%; margin-top: 10px; padding: 8px 12px; cursor: pointer;
+  border: 1px solid var(--zm-zhu); background: rgba(155, 58, 44, 0.05);
+  font-family: var(--zm-kai); font-size: 12px; letter-spacing: 0.14em; color: var(--zm-zhu);
+  transition: color 0.15s, background 0.15s, transform 0.08s;
+}
+.zm-wb-open:hover { background: rgba(155, 58, 44, 0.11); }
+.zm-wb-open:active { transform: scale(0.98); }
+/* ═══════════════════════════════════════════════════════════════
+   世界卡工作台（2026-11-29）
+
+   照小说 `WorldPanel` 的三块：板块侧栏 / 板块内卡片 / 编辑。
+   小说把编辑做成第二层弹窗，这里放成模态里的右栏——同一件事，
+   少一层窗，也少一次「关掉弹窗才发现改的是哪张卡」。
+   皮与故事线工作台共用 `.nv-wb` 外壳（纸底、墨线、朱色只给选中）。
+   ═══════════════════════════════════════════════════════════════ */
+/* 角色卡面板（2026-11-29）：按钮按下缩一档。
+   小说侧所有交互按钮都有 active:scale-[0.97]，游戏本只有新做的两块有——
+   同一个应用里两种手感，玩家会觉得有一半是贴上去的。只加这一条，不改别的过渡。 */
+.nv-sheet button:active:not(:disabled) { transform: scale(0.97); }
+.nv-wbw-body { display: flex; min-height: 0; flex: 1 1 auto; }
+
+/* 左：15 个板块。一行一个，右侧条数；选中只加一条朱色竖线，不做彩色块 */
+.nv-wbw-rail {
+  flex: 0 0 196px; width: 196px; display: flex; flex-direction: column; gap: 1px;
+  padding: 8px 8px 10px; border-right: 1px solid var(--zm-rule); overflow-y: auto;
+}
+.nv-wbw-mod {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 5px 6px 5px 7px; cursor: pointer; text-align: left;
+  border: 0; border-left: 2px solid transparent; background: transparent;
+  font-family: var(--zm-kai); font-size: 11.5px; color: #6E6353;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.nv-wbw-mod:hover { background: rgba(126, 104, 72, 0.07); color: #2E2A23; }
+.nv-wbw-mod.on { color: var(--zm-zhu); border-left-color: var(--zm-zhu); background: rgba(155, 58, 44, 0.055); }
+.nv-wbw-mod-t { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-wbw-mod-n { flex: 0 0 auto; font-family: var(--zm-mono); font-size: 9px; color: #A4967D; }
+.nv-wbw-mod-n.zero { opacity: 0.4; }
+.nv-wbw-rail-foot {
+  margin-top: auto; padding-top: 8px; border-top: 1px dashed rgba(126, 104, 72, 0.3);
+  font-family: var(--zm-mono); font-size: 9px; line-height: 1.9; color: #A4967D;
+}
+.nv-wbw-rail-foot .pend { color: #8A6A2F; }
+
+/* 中：这个板块的卡 */
+.nv-wbw-mid { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+.nv-wbw-mid-head {
+  flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 11px 14px 9px; border-bottom: 1px solid var(--zm-rule);
+}
+.nv-wbw-mid-t { font-family: var(--zm-song); font-size: 13.5px; letter-spacing: 0.04em; color: #2E2A23; }
+.nv-wbw-mid-d { margin-top: 2px; font-family: var(--zm-kai); font-size: 10px; color: #A4967D; }
+.nv-wbw-new {
+  flex: 0 0 auto; padding: 3px 9px; cursor: pointer;
+  border: 1px solid rgba(155, 58, 44, 0.5); background: rgba(155, 58, 44, 0.05);
+  font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-zhu);
+  transition: background 0.15s, transform 0.08s;
+}
+.nv-wbw-new:hover { background: rgba(155, 58, 44, 0.11); }
+.nv-wbw-new:active { transform: scale(0.97); }
+
+.nv-wbw-create { padding: 10px 14px 11px; border-bottom: 1px solid var(--zm-rule); background: rgba(246, 239, 225, 0.55); }
+.nv-wbw-create-acts { display: flex; gap: 9px; margin-top: 7px; }
+.nv-wbw-create-acts button {
+  padding: 3px 10px; cursor: pointer; border: 1px solid rgba(155, 58, 44, 0.5);
+  background: transparent; font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-zhu);
+  transition: background 0.15s, transform 0.08s;
+}
+.nv-wbw-create-acts button + button { border-color: rgba(126, 104, 72, 0.4); color: #8B7C64; }
+.nv-wbw-create-acts button:hover:not(:disabled) { background: rgba(155, 58, 44, 0.08); }
+.nv-wbw-create-acts button:active:not(:disabled) { transform: scale(0.97); }
+.nv-wbw-create-acts button:disabled { opacity: 0.5; cursor: wait; }
+
+.nv-wbw-field { display: block; margin-bottom: 6px; }
+.nv-wbw-field > span {
+  display: block; margin-bottom: 2px;
+  font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.12em; color: #A4967D;
+}
+.nv-wbw-field input, .nv-wbw-field textarea, .nv-wbw-field select {
+  width: 100%; padding: 4px 6px; outline: none; resize: vertical;
+  border: 1px solid rgba(126, 104, 72, 0.32); border-radius: 0;
+  background: rgba(255, 252, 243, 0.5);
+  font-family: var(--zm-kai); font-size: 11.5px; line-height: 1.6; color: #3B342A;
+  transition: border-color 0.15s, background 0.15s;
+}
+.nv-wbw-field input:focus, .nv-wbw-field textarea:focus, .nv-wbw-field select:focus {
+  border-color: rgba(155, 58, 44, 0.55); background: rgba(255, 252, 243, 0.85);
+}
+.nv-wbw-field input::placeholder, .nv-wbw-field textarea::placeholder { color: #B0A48C; }
+.nv-wbw-count {
+  display: block; margin-top: 2px; text-align: right;
+  font-family: var(--zm-mono); font-size: 8.5px; font-style: normal; color: #A4967D;
+}
+
+.nv-wbw-tools { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 14px 2px; }
+.nv-wbw-tools .nv-input { flex: 1 1 auto; min-width: 0; }
+.nv-wbw-view { display: flex; flex: 0 0 auto; border: 1px solid rgba(126, 104, 72, 0.3); }
+.nv-wbw-view button {
+  padding: 2px 7px; cursor: pointer; border: 0; background: transparent;
+  font-family: var(--zm-kai); font-size: 9.5px; color: #8B7C64; transition: background 0.15s, color 0.15s;
+}
+.nv-wbw-view button.on { background: rgba(126, 104, 72, 0.12); color: #2E2A23; }
+
+.nv-wbw-cards { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+/* 列表视图限宽：一行 100 字不是铺满，是没法读 */
+.nv-wbw-cards.list { max-width: 1040px; }
+.nv-wbw-cards.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-content: start; }
+.nv-wbw-card {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  padding: 7px 9px 8px; border: 1px solid rgba(126, 104, 72, 0.26); background: rgba(255, 252, 243, 0.42);
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.nv-wbw-card:hover { border-color: rgba(126, 104, 72, 0.5); background: rgba(255, 252, 243, 0.75); }
+.nv-wbw-card.on { border-color: rgba(155, 58, 44, 0.6); background: rgba(155, 58, 44, 0.055); }
+.nv-wbw-card.pend { border-style: dashed; }
+.nv-wbw-card.off { opacity: 0.55; }
+.nv-wbw-card-h { display: flex; align-items: baseline; gap: 5px; }
+.nv-wbw-card-t {
+  min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--zm-song); font-size: 12px; color: #2E2A23;
+}
+.nv-wbw-flag {
+  flex: 0 0 auto; padding: 0 3px;
+  font-family: var(--zm-mono); font-size: 8px; letter-spacing: 0.04em; color: #8B7C64;
+  border: 1px solid rgba(126, 104, 72, 0.35);
+}
+.nv-wbw-flag.res { color: var(--zm-zhu); border-color: rgba(155, 58, 44, 0.42); }
+.nv-wbw-flag.pend { color: #8A6A2F; border-color: rgba(138, 106, 47, 0.42); }
+.nv-wbw-flag.off { opacity: 0.6; }
+.nv-wbw-card-d {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  margin-top: 3px; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.62; color: #6E6353;
+  white-space: pre-wrap;
+}
+.nv-wbw-card-d.empty { color: #B0A48C; }
+.nv-wbw-keys { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.nv-wbw-keys em {
+  font-family: var(--zm-mono); font-size: 8px; font-style: normal; color: #8B7C64;
+  background: rgba(126, 104, 72, 0.09); padding: 0 3px;
+}
+
+/* 右：编辑 / 没选时是召回预览 */
+.nv-wbw-detail {
+  flex: 0 0 300px; width: 300px; overflow-y: auto;
+  padding: 11px 13px 18px; border-left: 1px solid var(--zm-rule);
+}
+.nv-wbw-detail-h {
+  font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.18em; color: #A4967D; margin-bottom: 5px;
+}
+.nv-wbw-detail-head { padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--zm-rule); }
+.nv-wbw-detail-t { font-family: var(--zm-song); font-size: 13.5px; color: #2E2A23; }
+.nv-wbw-detail-m { margin-top: 2px; font-family: var(--zm-mono); font-size: 8.5px; color: #A4967D; }
+.nv-wbw-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--zm-rule); }
+.nv-wbw-acts button {
+  padding: 3px 8px; cursor: pointer; border: 1px solid rgba(126, 104, 72, 0.38);
+  background: transparent; font-family: var(--zm-kai); font-size: 10px; color: #6E6353;
+  transition: color 0.15s, background 0.15s, border-color 0.15s, transform 0.08s;
+}
+.nv-wbw-acts button:hover:not(:disabled) { color: #2E2A23; border-color: rgba(126, 104, 72, 0.6); background: rgba(126, 104, 72, 0.07); }
+.nv-wbw-acts button:active:not(:disabled) { transform: scale(0.97); }
+.nv-wbw-acts button:disabled { opacity: 0.45; cursor: wait; }
+.nv-wbw-acts button.primary { color: var(--zm-zhu); border-color: rgba(155, 58, 44, 0.55); }
+.nv-wbw-acts button.primary:hover:not(:disabled) { background: rgba(155, 58, 44, 0.1); }
+.nv-wbw-acts button.del { color: #8B5A4A; }
+.nv-wbw-acts button.del:hover:not(:disabled) { color: var(--zm-zhu); border-color: rgba(155, 58, 44, 0.5); }
+/* 抽屉里的板块速览：小说侧 WorldModuleSidebar 的两列网格，搬进 392px 只有两列 */
+.nv-wbw-dir { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin: 10px 0 2px; }
+.nv-wbw-dir-item {
+  display: flex; align-items: baseline; gap: 5px; width: 100%; padding: 3px 1px;
+  border: 0; border-bottom: 1px solid rgba(126, 104, 72, 0.16); background: transparent;
+  cursor: pointer; text-align: left;
+  font-family: var(--zm-kai); font-size: 10.5px; color: #5C5344;
+  transition: color 0.15s, border-color 0.15s, transform 0.08s;
+}
+.nv-wbw-dir-item:hover { color: var(--zm-zhu); border-bottom-color: rgba(155, 58, 44, 0.4); }
+.nv-wbw-dir-item:active { transform: scale(0.98); }
+.nv-wbw-dir-item.zero { color: #A4967D; }
+.nv-wbw-dir-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-wbw-dir-n { flex: 0 0 auto; font-family: var(--zm-mono); font-size: 8.5px; color: #A4967D; }
+.nv-wbw-zero { padding: 44px 20px; text-align: center; }
+
+/* 窄屏：板块退成横条、详情沉到底下——三栏在 900 以下挤成一团，宁可上下排 */
+@media (max-width: 1180px) {
+  .nv-wbw-rail { flex-basis: 168px; width: 168px; }
+  .nv-wbw-detail { flex-basis: 268px; width: 268px; }
+}
+@media (max-width: 900px) {
+  .nv-wbw-body { flex-direction: column; }
+  .nv-wbw-rail {
+    flex: 0 0 auto; width: auto; flex-direction: row; gap: 2px; overflow-x: auto;
+    border-right: 0; border-bottom: 1px solid var(--zm-rule); padding: 6px 8px;
+  }
+  .nv-wbw-mod { width: auto; flex: 0 0 auto; border-left: 0; border-bottom: 2px solid transparent; }
+  .nv-wbw-mod.on { border-bottom-color: var(--zm-zhu); }
+  .nv-wbw-mod-n { margin-left: 3px; }
+  .nv-wbw-rail-foot { display: none; }
+  .nv-wbw-detail { flex: 0 0 auto; width: auto; max-height: 42vh; border-left: 0; border-top: 1px solid var(--zm-rule); }
+}
+
 .nv-input {
   width: 100%; border: 0; border-bottom: 1px solid rgba(126, 104, 72, 0.4);
   background: transparent; outline: none; padding: 5px 0;
@@ -3490,3 +4891,973 @@ main.zm-col > * { flex-shrink: 0; }
 /* 浮体：世界卡独立一色（低饱和赭，与物品朱、线索青拉开） */
 .zm-float.world { --zc: #8A6A3C; border-left-color: #8A6A3C; }
 .zm-float.world .zm-float-cat { color: #8A6A3C; }
+
+/* ─── 世界素材池（2026-11-28）─────────────────────────────────
+   世界卡从"待审列表"变成"一整本已写好的书"：一眼看总量、一句话看召回、点一行就地改。
+   表格靠界栏线与字级分栏，不用卡片不用圆角——纸本里没有"卡片"这种东西。 */
+.nv-mat-kpi {
+  font-family: var(--zm-mono); font-size: 9px; letter-spacing: 0.06em;
+  color: #8B7C64; margin-left: auto; flex: 0 0 auto;
+}
+/* 还没搬进来的素材：朱色界栏 + 一句实话 + 一个动作，不用 toast 也不用弹窗 */
+.nv-mat-miss {
+  margin: 0 0 10px; padding: 8px 10px;
+  border-left: 2px solid var(--zm-zhu);
+  background: rgba(155, 58, 44, 0.06);
+}
+.nv-mat-miss p {
+  font-family: var(--zm-song); font-size: 11px; line-height: 1.75; color: #4A4237;
+}
+.nv-mat-miss em { font-family: var(--zm-mono); font-style: normal; color: var(--zm-zhu); }
+.nv-mat-miss button {
+  margin-top: 5px; font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.1em;
+  color: var(--zm-zhu); border: 0; border-bottom: 1px solid var(--zm-zhu);
+  background: transparent; padding: 1px 0; cursor: pointer;
+}
+.nv-mat-miss button:disabled { opacity: 0.4; cursor: default; }
+
+/* 召回预览：浅朱底 + 左界栏，视觉上像批注，不像另一个表单 */
+.nv-mat-probe {
+  margin: 0 0 10px; padding: 8px 10px;
+  border-left: 2px solid rgba(155, 58, 44, 0.55);
+  background: rgba(155, 58, 44, 0.035);
+}
+/* 召回预览（2026-11-29 收成一行）
+   默认只露一行「会带哪几条 · 试试」；点开才铺输入框。
+   340px 的抽屉里，一个常驻输入框要吃掉两行，而玩家九次进来是改卡、不是验召回。 */
+.nv-mat-probe-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left;
+}
+.nv-mat-probe-lead {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--zm-kai); font-size: 10px; color: #8B7C64;
+}
+.nv-mat-probe-caret {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.12em;
+  color: var(--zm-zhu); border-bottom: 1px solid rgba(155, 58, 44, 0.45); padding-bottom: 1px;
+}
+.nv-mat-probe-toggle:hover .nv-mat-probe-caret { border-bottom-color: var(--zm-zhu); }
+.nv-mat-probe-body { margin-top: 8px; }
+.nv-mat-probe-body .nv-input { width: 100%; min-width: 0; }
+.nv-mat-probe-k {
+  font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.14em;
+  color: var(--zm-zhu); flex: 0 0 auto;
+}
+.nv-mat-probe-out {
+  margin-top: 7px; font-family: var(--zm-song); font-size: 10.5px; line-height: 1.9; color: #4A4237;
+}
+.nv-mat-probe-out em {
+  font-family: var(--zm-mono); font-size: 9px; font-style: normal; color: #8B7C64; margin-right: 4px;
+}
+.nv-mat-chip {
+  display: inline-block; margin: 0 4px 3px 0; padding: 0 5px;
+  font-size: 10.5px; color: #2E2A23;
+  border-bottom: 1px solid rgba(155, 58, 44, 0.4);
+}
+.nv-mat-tools { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; }
+.nv-mat-tools .nv-input { flex: 1 1 auto; min-width: 0; }
+.nv-mat-sel {
+  flex: 0 0 auto; max-width: 108px;
+  font-family: var(--zm-song); font-size: 10.5px; color: #4A4237;
+  padding: 3px 2px; border: 0; border-bottom: 1px solid var(--zm-rule);
+  background: transparent; outline: none;
+}
+.nv-mat-acts { display: flex; gap: 8px; margin-bottom: 8px; }
+.nv-mat-acts button {
+  font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.1em;
+  padding: 2px 0; color: #6B5C45; border: 0; border-bottom: 1px solid var(--zm-rule);
+  background: transparent; cursor: pointer;
+}
+.nv-mat-acts button:hover:not(:disabled) { color: var(--zm-zhu); border-bottom-color: var(--zm-zhu); }
+.nv-mat-acts button:disabled { opacity: 0.4; cursor: default; }
+.nv-mat-note {
+  font-family: var(--zm-kai); font-size: 10px; color: var(--zm-green, #223B34);
+  margin: 0 0 8px; padding-left: 8px; border-left: 2px solid rgba(34, 59, 52, 0.35);
+}
+/* 列表：一行一条，名字占宽，其余三格靠右对齐——像索引，不像卡片 */
+.nv-mat-list { border-top: 1px solid var(--zm-rule); }
+.nv-mat-item { border-bottom: 1px solid rgba(126, 104, 72, 0.16); }
+/* 待定的行不画左线：七条一起画会像七条报错，而它们只是"还没点头" */
+.nv-mat-item.pend { opacity: 0.85; }
+.nv-mat-item.off { opacity: 0.5; }
+.nv-mat-row {
+  display: flex; align-items: baseline; gap: 6px; width: 100%;
+  padding: 5px 2px 5px 6px; text-align: left;
+  background: transparent; border: 0; cursor: pointer;
+}
+.nv-mat-row:hover { background: rgba(126, 104, 72, 0.05); }
+.nv-mat-item.on .nv-mat-row { background: rgba(155, 58, 44, 0.05); }
+.nv-mat-t {
+  flex: 1 1 auto; min-width: 0;
+  font-family: var(--zm-song); font-size: 12.5px; color: #2E2A23;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nv-mat-item.on .nv-mat-t { color: var(--zm-zhu); }
+.nv-mat-cat {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 9px; letter-spacing: 0.08em;
+  color: #8B7C64;
+}
+.nv-mat-d {
+  flex: 0 0 auto; font-family: var(--zm-mono); font-size: 9px; letter-spacing: 0.04em;
+  color: #8B7C64;
+}
+.nv-mat-d.res { color: var(--zm-zhu); }
+.nv-mat-hit {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 8.5px;
+  color: #fff; background: var(--zm-zhu); padding: 0 3px;
+}
+.nv-mat-pend {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 8.5px;
+  color: var(--zm-zhu); border: 1px solid rgba(155, 58, 44, 0.45); padding: 0 3px;
+}
+/* 展开区：就地编辑，字段名占一格，值吃满 */
+.nv-mat-edit { padding: 2px 6px 10px 6px; background: rgba(246, 239, 225, 0.45); }
+.nv-mat-field { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+.nv-mat-field > span {
+  flex: 0 0 14px; font-family: var(--zm-kai); font-size: 10px; color: #8B7C64;
+}
+.nv-mat-field input, .nv-mat-field select {
+  flex: 1 1 auto; min-width: 0;
+  font-family: var(--zm-song); font-size: 11.5px; color: #2E2A23;
+  padding: 2px 0; border: 0; border-bottom: 1px solid var(--zm-rule);
+  background: transparent; outline: none;
+}
+.nv-mat-field input:focus, .nv-mat-field select:focus { border-bottom-color: var(--zm-zhu); }
+.nv-mat-body {
+  width: 100%; margin-top: 4px; padding: 5px 6px;
+  font-family: var(--zm-song); font-size: 11px; line-height: 1.7; color: #2E2A23;
+  border: 1px solid var(--zm-rule); background: rgba(255, 252, 244, 0.7);
+  resize: vertical; outline: none;
+}
+.nv-mat-body:focus { border-color: var(--zm-zhu); }
+.nv-mat-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.nv-mat-btns button {
+  font-family: var(--zm-kai); font-size: 10px; letter-spacing: 0.08em;
+  color: #6B5C45; border: 0; border-bottom: 1px solid var(--zm-rule);
+  background: transparent; padding: 1px 0; cursor: pointer;
+}
+.nv-mat-btns button:hover:not(:disabled) { color: var(--zm-zhu); border-bottom-color: var(--zm-zhu); }
+.nv-mat-btns button:disabled { opacity: 0.4; cursor: default; }
+.nv-mat-btns .nv-mat-del { margin-left: auto; color: #8B7C64; }
+.nv-mat-btns .nv-mat-del:hover:not(:disabled) { color: #9B3A2C; border-bottom-color: #9B3A2C; }
+
+
+/* 探查分层（2026-11-15）：看一眼只是看一眼，四种方式都是「发一个尝试」，
+   过程写在正文里；卡内只放选择，不再放骰面清单与「你全知道了」。 */
+.zp-inspect-ways {
+  margin-top: 12px; padding: 10px 12px;
+  border-left: 1px solid rgba(126, 104, 72, 0.34);
+  background: rgba(246, 239, 225, 0.5);
+}
+.zp-inspect-ways .zp-hint { margin: 0 0 8px; font-size: 10px; line-height: 1.7; }
+.zp-inspect-way-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.zp-way-btn {
+  font-family: var(--zm-song); font-size: 11px; letter-spacing: 0.05em;
+  padding: 4px 10px; color: #4A4237;
+  border: 1px solid rgba(126, 104, 72, 0.34);
+  background: rgba(255, 252, 244, 0.7);
+  transition: color .16s, border-color .16s, background .16s;
+}
+.zp-way-btn:hover:not(:disabled) { color: var(--zm-zhu); border-color: var(--zm-zhu); background: rgba(155, 58, 44, 0.05); }
+.zp-way-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── 往来（聊天中心）：微信式的排布，纸本朱墨的皮 ─────────────────────────
+   左列会话 / 右列对话 / 头像 + 气泡。
+   零圆角、零渐变、零多余阴影——与角色卡同一套规矩。 */
+.zc-mask {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 18, 15, 0.42);
+}
+.zc-panel {
+  width: min(920px, 94vw); height: min(640px, 88vh);
+  display: flex; flex-direction: column;
+  background: var(--zm-paper, #EFE6D3);
+  border: 1px solid var(--zm-ink, #211E19);
+}
+.zc-head {
+  flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 10px; padding: 10px 14px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 22%, transparent);
+}
+.zc-title { font-family: var(--zm-song); font-size: 15px; letter-spacing: 0.32em; color: var(--zm-ink, #211E19); }
+.zc-sub { margin-top: 2px; font-size: 9.5px; line-height: 1.5; color: var(--zm-ink-3, #6B6357); }
+.zc-x { font-size: 14px; color: var(--zm-ink-3, #6B6357); }
+.zc-x:hover { color: var(--zm-zhu, #9B3A2C); }
+
+.zc-btn {
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 30%, transparent);
+  padding: 3px 9px; font-size: 10.5px; color: var(--zm-ink-2, #3A352D);
+  background: transparent; transition: border-color .16s, color .16s;
+}
+.zc-btn:hover { border-color: var(--zm-zhu, #9B3A2C); color: var(--zm-zhu, #9B3A2C); }
+.zc-btn.on { border-color: var(--zm-zhu, #9B3A2C); color: var(--zm-zhu, #9B3A2C); }
+.zc-dot {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 15px; height: 15px; margin-left: 4px; padding: 0 3px;
+  font-size: 9px; font-style: normal; color: #EFE6D3; background: var(--zm-zhu, #9B3A2C);
+}
+
+/* 申请条 */
+.zc-apply {
+  flex: 0 0 auto; padding: 8px 14px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--zm-ink, #211E19) 22%, transparent);
+}
+.zc-apply-h { font-size: 9px; letter-spacing: .2em; color: var(--zm-ink-3, #6B6357); margin-bottom: 5px; }
+.zc-req { display: flex; align-items: center; gap: 7px; padding: 3px 0; font-size: 11px; color: var(--zm-ink-2, #3A352D); }
+.zc-mini {
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 26%, transparent);
+  padding: 1px 7px; font-size: 10px; color: var(--zm-ink-2, #3A352D); background: transparent;
+}
+.zc-mini:hover:not(:disabled) { border-color: var(--zm-zhu, #9B3A2C); color: var(--zm-zhu, #9B3A2C); }
+.zc-mini:disabled { opacity: .4; }
+
+.zc-body { flex: 1 1 auto; min-height: 0; display: flex; }
+
+/* 左：会话列表 */
+.zc-list {
+  flex: 0 0 232px; min-width: 0; overflow-y: auto;
+  border-right: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 16%, transparent);
+  padding: 6px 0;
+}
+.zc-row {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; text-align: left; background: transparent;
+  border-left: 2px solid transparent;
+}
+.zc-row:hover { background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 5%, transparent); }
+.zc-row.on { border-left-color: var(--zm-zhu, #9B3A2C); background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 8%, transparent); }
+.zc-row-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.zc-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.zc-row-top b { font-family: var(--zm-song); font-size: 12.5px; color: var(--zm-ink, #211E19); }
+.zc-row-top em { flex: 0 0 auto; font-size: 9px; font-style: normal; color: var(--zm-ink-3, #6B6357); }
+.zc-row-last { font-size: 10px; color: var(--zm-ink-3, #6B6357); }
+
+/* 头像 */
+.zc-ava {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  overflow: hidden; background: color-mix(in srgb, var(--zm-ink, #211E19) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 20%, transparent);
+}
+.zc-ava img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.zc-ava-f { font-family: var(--zm-song); font-size: 13px; color: var(--zm-ink-2, #3A352D); }
+
+/* 右：对话 */
+.zc-chat { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.zc-chat-h {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 14%, transparent);
+}
+.zc-chat-name { font-family: var(--zm-song); font-size: 13px; color: var(--zm-ink, #211E19); }
+.zc-chat-sub { font-size: 9.5px; color: var(--zm-ink-3, #6B6357); }
+
+/* P1：还没了的事（一行小标签，不占版面；听闻录不进这里——它落的是一张人物卡） */
+.zc-know {
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  padding: 6px 12px; border-bottom: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 10%, transparent);
+  background: color-mix(in srgb, var(--zm-ink, #211E19) 2%, transparent);
+}
+.zc-tag {
+  max-width: 100%; padding: 1px 6px; font-size: 9px; line-height: 1.7; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 16%, transparent);
+  color: var(--zm-ink-2, #3A352D); background: transparent; cursor: default;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zc-tag.due { border-color: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 45%, transparent); color: var(--zm-zhu, #9B3A2C); }
+.zc-tag.done { opacity: .55; text-decoration: line-through; }
+.zc-trace { margin-top: 5px; font-size: 9.5px; line-height: 1.6; color: var(--zm-ink-2, #3A352D); opacity: .85; }
+
+.zc-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.zc-m { display: flex; align-items: flex-end; gap: 7px; }
+.zc-m.me { flex-direction: row-reverse; }
+.zc-bub {
+  max-width: 78%; padding: 7px 10px 6px;
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 18%, transparent);
+  background: color-mix(in srgb, #fff 34%, transparent);
+}
+.zc-m.me .zc-bub {
+  background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 7%, transparent);
+  border-color: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 30%, transparent);
+}
+.zc-bub.closing { border-bottom: 2px solid color-mix(in srgb, var(--zm-zhu, #9B3A2C) 42%, transparent); }
+.zc-bub-t { font-family: var(--zm-song); font-size: 12.5px; line-height: 1.8; color: var(--zm-ink-2, #3A352D); white-space: pre-wrap; }
+.zc-bub-m { display: block; margin-top: 3px; font-size: 8.5px; color: var(--zm-ink-3, #6B6357); }
+.zc-end {
+  align-self: center; font-size: 9.5px; color: var(--zm-zhu, #9B3A2C);
+  padding: 2px 8px; border-top: 1px dashed color-mix(in srgb, var(--zm-zhu, #9B3A2C) 30%, transparent);
+}
+
+/* 输入 */
+.zc-input { flex: 0 0 auto; padding: 8px 12px 10px; border-top: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 14%, transparent); }
+.zc-intents { margin-bottom: 6px; }
+.zc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.zc-chip {
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 24%, transparent);
+  padding: 1px 7px; font-size: 10px; color: var(--zm-ink-2, #3A352D); background: transparent;
+}
+.zc-chip:hover:not(:disabled) { border-color: var(--zm-zhu, #9B3A2C); color: var(--zm-zhu, #9B3A2C); }
+.zc-chip.on { border-color: var(--zm-zhu, #9B3A2C); color: var(--zm-zhu, #9B3A2C); background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 8%, transparent); }
+.zc-chip em { font-style: normal; font-size: 8.5px; opacity: .7; }
+.zc-input-row { display: flex; gap: 6px; }
+.zc-field {
+  flex: 1 1 auto; min-width: 0; padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 26%, transparent);
+  background: transparent; font-family: var(--zm-song); font-size: 12px; color: var(--zm-ink, #211E19);
+  outline: none;
+}
+.zc-field:focus { border-color: var(--zm-zhu, #9B3A2C); }
+.zc-field::placeholder { color: var(--zm-ink-3, #6B6357); opacity: .8; }
+.zc-send {
+  flex: 0 0 auto; padding: 0 12px;
+  border: 1px solid var(--zm-zhu, #9B3A2C); background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 11%, transparent);
+  font-family: var(--zm-song); font-size: 12px; color: var(--zm-zhu, #9B3A2C);
+}
+.zc-send:disabled { opacity: .35; }
+.zc-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.zc-hint { min-width: 0; flex: 1 1 auto; font-size: 8.5px; line-height: 1.4; color: var(--zm-ink-3, #6B6357); }
+.zc-msg { margin-top: 5px; font-size: 10px; color: var(--zm-zhu, #9B3A2C); }
+.zc-empty { padding: 18px 14px; font-size: 10.5px; line-height: 1.8; color: var(--zm-ink-3, #6B6357); }
+
+/* 关系请求：先写想怎么开口 */
+.zc-reqbox {
+  border: 1px solid color-mix(in srgb, var(--zm-zhu, #9B3A2C) 34%, transparent);
+  background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 5%, transparent);
+  padding: 8px 9px; display: flex; flex-direction: column; gap: 6px;
+}
+.zc-reqbox-h { font-size: 10px; line-height: 1.6; color: var(--zm-ink-2, #3A352D); }
+.zc-chip.danger { border-color: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 55%, transparent); color: var(--zm-zhu, #9B3A2C); }
+
+/* 关系请求的推演：**一整段**（2026-11-28 用户口径）。
+   以前拆四帧——开口 / 够不着？ / 他心里 / 他回你，同一件事说三遍，
+   还把 NPC 的脑内（"我对他尚有戒心…"）与裁判句（"他应了——因为…"）摊在台面上。
+   现在只有一段，左竖线仍表示「这件事在往前走」。 */
+.zc-proc {
+  border-left: 2px solid color-mix(in srgb, var(--zm-zhu, #9B3A2C) 55%, transparent);
+  padding: 2px 0 2px 9px;
+}
+.zc-proc.blocked { border-left-color: color-mix(in srgb, var(--zm-ink-3, #6B6357) 55%, transparent); }
+.zc-proc-text {
+  margin: 0; font-size: 11px; line-height: 1.85;
+  color: var(--zm-ink-2, #3A352D); text-align: justify;
+}
+
+/* 人物卡「关系」页签里同一套请求流程（zp-*） */
+.zp-chip.ask { cursor: pointer; }
+.zp-chip.ask.on { border-color: var(--zm-zhu); color: var(--zm-zhu); }
+.zp-askbox { margin: 6px 0 2px; }
+.zp-proc {
+  margin: 8px 0 4px; padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--zm-zhu);
+}
+.zp-proc.blocked { border-left-color: var(--zm-rule); }
+.zp-proc-text {
+  margin: 0; font-size: 11.5px; line-height: 1.9;
+  color: var(--zm-ink); text-align: justify;
+}
+
+/* ── 交互面板（zs-*）——与往来面板同一套纸本：零圆角、无阴影、朱色只做强调 ── */
+.zs-sec {
+  font-family: var(--zm-hei, inherit);
+  font-size: 9px;
+  letter-spacing: .22em;
+  color: var(--zm-ink-3, #6B6357);
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 12%, transparent);
+  margin-bottom: 7px;
+}
+.zs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
+.zs-verb {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 8px 6px;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--zm-ink, #211E19) 20%, transparent);
+  background: transparent;
+  cursor: pointer;
+  transition: border-color .12s, color .12s;
+}
+.zs-verb b { font-family: var(--zm-song); font-size: 12.5px; letter-spacing: .06em; color: var(--zm-ink, #211E19); }
+.zs-verb i { font-size: 8.5px; font-style: normal; line-height: 1.35; color: var(--zm-ink-3, #6B6357); }
+.zs-verb:hover:not(.off) { border-color: var(--zm-zhu, #9B3A2C); }
+.zs-verb:hover:not(.off) b { color: var(--zm-zhu, #9B3A2C); }
+.zs-verb.off { border-style: dashed; opacity: .52; cursor: not-allowed; }
+.zs-verb.off i { color: color-mix(in srgb, var(--zm-ink-3, #6B6357) 88%, transparent); }
+.zs-why-line {
+  margin: 0 12px 6px;
+  padding: 5px 8px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--zm-ink-2, #3A352D);
+  border-left: 2px solid color-mix(in srgb, var(--zm-zhu, #9B3A2C) 55%, transparent);
+  background: color-mix(in srgb, var(--zm-zhu, #9B3A2C) 5%, transparent);
+}
+.zs-log {
+  display: flex;
+  gap: 7px;
+  font-size: 10px;
+  line-height: 1.65;
+  color: var(--zm-ink-2, #3A352D);
+  padding: 2px 0;
+  border-bottom: 1px dotted color-mix(in srgb, var(--zm-ink, #211E19) 10%, transparent);
+}
+.zs-log em {
+  flex: 0 0 44px;
+  font-style: normal;
+  font-family: var(--zm-mono, monospace);
+  font-size: 8.5px;
+  color: var(--zm-ink-3, #6B6357);
+  padding-top: 1px;
+}
+.zs-log.off { color: var(--zm-ink-3, #6B6357); }
+.zs-compact { display: flex; flex-direction: column; gap: 6px; }
+.zs-state { font-size: 10px; line-height: 1.6; color: var(--zm-ink-2, #3A352D); }
+
+/* 他正在说：气泡后面一根呼吸的竖笔（流式生成时用） */
+.zc-stream .zc-bub-t::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--zm-zhu, #9B3A2C);
+  animation: zc-breathe 1s steps(2, end) infinite;
+}
+@keyframes zc-breathe { 0%, 50% { opacity: 1 } 51%, 100% { opacity: 0 } }
+
+/* ════════════════════════════════════════════════════════════════════════
+   关系图谱 zg-*（2026-11-25，对标《鬼谷八荒》亲族关系图）
+   抄的是逻辑：中心是自己 / 亲族与人际互斥标签 / 双向亲疏切换；
+   不抄修仙词。没记账的方向就空着，不编数字。
+   ════════════════════════════════════════════════════════════════════════ */
+.zg-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
+}
+.zg-tabs { display: flex; gap: 2px; }
+.zg-tab {
+  border: 1px solid rgba(126, 104, 72, 0.34); background: transparent;
+  padding: 6px 12px; cursor: pointer;
+  font-family: var(--zm-song); font-size: 13px; letter-spacing: 0.1em;
+  color: #7A6A50; display: inline-flex; align-items: center; gap: 6px;
+}
+.zg-tab span {
+  font-family: var(--zm-mono); font-size: 10px; color: #A4967D;
+  border-left: 1px solid rgba(126, 104, 72, 0.3); padding-left: 6px;
+}
+.zg-tab.on { color: var(--zm-zhu); border-color: var(--zm-zhu); background: rgba(155, 58, 44, 0.06); }
+.zg-side { display: flex; gap: 4px; }
+.zg-side-btn {
+  border: 1px solid rgba(126, 104, 72, 0.3); background: transparent;
+  padding: 5px 9px; cursor: pointer; white-space: nowrap;
+  font-family: var(--zm-kai); font-size: 11px; color: #8B7C64;
+}
+.zg-side-btn.on { color: var(--zm-green); border-color: var(--zm-green); }
+/* 图谱：中心在左，关系人呈两列散开——像一张摊开的关系图，不是一排 chips */
+.zg-map { position: relative; padding: 8px 0 4px; }
+.zg-center {
+  display: flex; flex-direction: column; align-items: center; width: 96px;
+  margin: 0 auto 14px; padding: 10px 6px;
+  border: 2px solid var(--zm-zhu); background: rgba(155, 58, 44, 0.05);
+  position: relative;
+}
+.zg-center::after {
+  content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 12px;
+  background: rgba(126, 104, 72, 0.5);
+}
+.zg-center b { font-family: var(--zm-song); font-size: 15px; color: var(--zm-ink); margin-top: 5px; }
+.zg-center em { font-family: var(--zm-kai); font-size: 10px; color: var(--zm-zhu); font-style: normal; }
+.zg-ava {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 52px; flex: 0 0 auto;
+  border: 1px solid rgba(126, 104, 72, 0.4); background: rgba(246, 239, 225, 0.8);
+  font-family: var(--zm-kai); font-size: 22px; color: #8B7C64;
+}
+.zg-nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.zg-node {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 8px 10px; border: 1px solid rgba(126, 104, 72, 0.26);
+  background: rgba(246, 239, 225, 0.42);
+}
+.zg-node-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.zg-node-main b { font-family: var(--zm-song); font-size: 14px; color: var(--zm-ink); }
+.zg-node-main i {
+  font-family: var(--zm-kai); font-size: 10.5px; color: #8B7C64;
+  font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zg-bond {
+  align-self: flex-start; font-family: var(--zm-kai); font-size: 10px;
+  font-style: normal; padding: 1px 5px;
+  border: 1px solid rgba(126, 104, 72, 0.3); color: #7A6A50;
+}
+.zg-bond.master, .zg-bond.disciple, .zg-bond.kin, .zg-bond.peer, .zg-bond.lover { border-color: rgba(31, 56, 51, 0.45); color: var(--zm-green); }
+.zg-bond.enemy, .zg-bond.rival { border-color: rgba(155, 58, 44, 0.45); color: var(--zm-zhu); }
+.zg-aff {
+  flex: 0 0 auto; text-align: right; display: flex; flex-direction: column;
+  font-family: var(--zm-mono); font-size: 13px; color: var(--zm-green);
+}
+.zg-aff.neg { color: var(--zm-zhu); }
+.zg-aff small { font-family: var(--zm-kai); font-size: 9.5px; color: #A4967D; white-space: nowrap; }
+.zg-hint { font-family: var(--zm-kai); font-size: 10.5px; color: #A4967D; margin-top: 10px; line-height: 1.6; }
+@media (max-width: 780px) { .zg-nodes { grid-template-columns: 1fr; } }
+
+/* ════════════════════════════════════════════════════════════════════════
+   判定过程日志 rt-*（2026-11-25，对标用户给的逐条判定截图）
+   条件逐条摆 → 末帧才出成败；只展示已有判定，不重新裁。
+   ════════════════════════════════════════════════════════════════════════ */
+.rt-panel {
+  border: 1px solid rgba(126, 104, 72, 0.38);
+  background: rgba(246, 239, 225, 0.55);
+  padding: 10px 12px; text-align: left;
+}
+.rt-panel.compact { max-height: 210px; overflow-y: auto; }
+.rt-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  border-bottom: 1px solid rgba(126, 104, 72, 0.28); padding-bottom: 6px; margin-bottom: 7px;
+}
+.rt-head span { font-family: var(--zm-song); font-size: 13px; color: var(--zm-ink); letter-spacing: 0.1em; }
+.rt-head em { font-family: var(--zm-kai); font-size: 10px; color: #A4967D; font-style: normal; }
+.rt-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rt-line {
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: 12px; line-height: 1.6; color: var(--zm-ink-2, #3A352D);
+}
+.rt-stage {
+  flex: 0 0 auto; font-family: var(--zm-kai); font-size: 10px;
+  color: #A4967D; border: 1px solid rgba(126, 104, 72, 0.28);
+  padding: 0 4px; min-width: 28px; text-align: center;
+}
+.rt-line.plus .rt-text::after { content: " ＋"; color: var(--zm-green); font-family: var(--zm-mono); }
+.rt-line.minus .rt-text::after { content: " －"; color: var(--zm-zhu); font-family: var(--zm-mono); }
+.rt-line.verdict { border-top: 1px dashed rgba(126, 104, 72, 0.3); padding-top: 6px; margin-top: 3px; }
+.rt-line.verdict .rt-stage { color: var(--zm-zhu); border-color: var(--zm-zhu); }
+.rt-line.verdict .rt-text { font-family: var(--zm-song); font-size: 13px; color: var(--zm-ink); }
+.rt-verdict {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(126, 104, 72, 0.28);
+}
+.rt-verdict span { font-family: var(--zm-mono); font-size: 14px; }
+.rt-verdict span.good { color: var(--zm-green); }
+.rt-verdict span.bad { color: var(--zm-zhu); }
+.rt-verdict small { font-family: var(--zm-kai); font-size: 10px; color: #A4967D; text-align: center; }
+
+/* ════════════════════════════════════════════════════════════════════════
+   五层属性 al-*（2026-11-25，抄鬼谷"按影响什么决策分层"的骨架）
+   不搬修仙词、不新增数据字段；只是把已有档案归位 + 阈值风险提示。
+   ════════════════════════════════════════════════════════════════════════ */
+.al-panel { margin-bottom: 14px; border: 1px solid rgba(126, 104, 72, 0.34); }
+.al-title {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; background: rgba(246, 239, 225, 0.66);
+  border-bottom: 1px solid rgba(126, 104, 72, 0.28);
+}
+.al-title span { font-family: var(--zm-song); font-size: 14px; letter-spacing: 0.14em; color: var(--zm-ink); }
+.al-title em { font-family: var(--zm-kai); font-size: 10px; color: #A4967D; font-style: normal; }
+/* 2026-11-26：从手风琴改成并排卡片（学鬼谷的属性分栏，一眼看全） */
+.al-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0; border-top: 1px solid rgba(126, 104, 72, 0.28);
+}
+.al-card {
+  padding: 8px 10px 9px; min-width: 0;
+  border-bottom: 1px solid rgba(126, 104, 72, 0.18);
+}
+.al-card:nth-child(odd) { border-right: 1px solid rgba(126, 104, 72, 0.18); }
+.al-card.open { grid-column: 1 / -1; border-right: 0; background: rgba(246, 239, 225, 0.42); }
+.al-card.risk .al-mark { border-color: var(--zm-zhu); color: var(--zm-zhu); }
+.al-card-h { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; }
+.al-mark {
+  flex: 0 0 auto; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid rgba(126, 104, 72, 0.4); font-family: var(--zm-kai); font-size: 10px; color: #8B7C64;
+}
+.al-card-h b { font-family: var(--zm-song); font-size: 12.5px; color: var(--zm-ink); flex: 1; min-width: 0; }
+.al-affects {
+  display: block; font-family: var(--zm-kai); font-size: 9.5px; color: #8B7C64; font-style: normal;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 5px;
+}
+.al-count { flex: 0 0 auto; font-family: var(--zm-mono); font-size: 10px; color: #A4967D; }
+.al-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.al-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 11.5px; line-height: 1.55; color: var(--zm-ink-2, #3A352D); }
+.al-lines em { font-family: var(--zm-kai); font-size: 9.5px; font-style: normal; color: #A4967D; border: 1px solid rgba(126, 104, 72, 0.25); padding: 0 3px; }
+.al-lines small { font-family: var(--zm-kai); font-size: 9.5px; color: var(--zm-zhu); }
+.al-lines li.warn > span { color: var(--zm-zhu); }
+.al-more {
+  margin-top: 4px; padding: 0; border: 0; background: none; cursor: pointer;
+  font-family: var(--zm-kai); font-size: 9.5px; color: #A4967D; letter-spacing: 0.06em;
+}
+.al-more:hover { color: var(--zm-zhu); }
+.al-empty { font-family: var(--zm-kai); font-size: 10px; color: #A4967D; line-height: 1.55; margin: 0; }
+/* 五层全空：给一句能马上做的事，不铺五个空框 */
+.al-blank {
+  padding: 10px 12px; margin: 0;
+  font-family: var(--zm-kai); font-size: 11px; line-height: 1.8; color: #8B7C64;
+}
+.al-blank b { color: var(--zm-zhu); font-weight: 600; }
+@media (max-width: 900px) {
+  .al-grid { grid-template-columns: 1fr; }
+  .al-card:nth-child(odd) { border-right: 0; }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   NPC 主动行动 · 结果/展开分层 zc-outcome-*（2026-11-25）
+   默认只给一行有逻辑的结果；点展开才推演全程（省 token）。
+   ════════════════════════════════════════════════════════════════════════ */
+.zc-btn.on { color: var(--zm-zhu, #9B3A2C); border-color: var(--zm-zhu, #9B3A2C); }
+.zc-outcomes {
+  flex: 0 0 auto; max-height: 190px; overflow-y: auto;
+  padding: 8px 12px; border-bottom: 1px solid rgba(126, 104, 72, 0.28);
+  background: rgba(246, 239, 225, 0.5);
+}
+.zc-outcomes-h {
+  font-family: var(--zm-song); font-size: 12px; color: var(--zm-ink, #211E19);
+  margin-bottom: 6px;
+}
+.zc-outcomes-h span { font-family: var(--zm-kai); font-size: 10px; color: #A4967D; }
+.zc-outcome { border-top: 1px dashed rgba(126, 104, 72, 0.24); padding: 5px 0; }
+.zc-outcome-row { display: flex; align-items: baseline; gap: 8px; }
+.zc-outcome-line {
+  flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.6;
+  color: var(--zm-ink-2, #3A352D);
+}
+.zc-outcome-btn {
+  flex: 0 0 auto; padding: 2px 7px; cursor: pointer;
+  border: 1px solid rgba(155, 58, 44, 0.4); background: transparent;
+  font-family: var(--zm-kai); font-size: 10px; color: var(--zm-zhu, #9B3A2C);
+}
+.zc-outcome-btn:disabled { opacity: 0.5; cursor: wait; }
+.zc-outcome-stages {
+  list-style: none; margin: 6px 0 2px; padding: 6px 9px;
+  border-left: 2px solid var(--zm-zhu, #9B3A2C);
+  background: rgba(246, 239, 225, 0.7);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.zc-outcome-stages li {
+  font-family: var(--zm-kai); font-size: 11px; line-height: 1.65;
+  color: var(--zm-ink-2, #3A352D);
+}
+
+/* ─── 详情页（2026-11-29）────────────────────────────────────
+   用户原话：「展开过程一堆太慢了……旁边选择生成详情是另开 ui 界面」。
+   所以行内只有一句结果，这一页才摊开推演。定位 fixed 居中，
+   宁可像"另开的一页纸"，也不再往列表里塞长文。 */
+.zc-detail {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  z-index: 999;
+  width: min(560px, 92vw); max-height: min(560px, 86vh); overflow-y: auto;
+  display: flex; flex-direction: column;
+  padding: 12px 16px 10px;
+  background: var(--zm-paper, #EFE6D3);
+  border: 1px solid var(--zm-ink, #211E19);
+  box-shadow: 0 24px 60px -28px rgba(33, 30, 25, 0.55);
+}
+.zc-detail-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding-bottom: 7px; margin-bottom: 9px;
+  border-bottom: 1px solid rgba(126, 104, 72, 0.3);
+}
+.zc-detail-t { font-family: var(--zm-song); font-size: 13px; letter-spacing: 0.3em; color: var(--zm-ink, #211E19); }
+.zc-detail-line {
+  font-family: var(--zm-song); font-size: 12.5px; line-height: 1.75; color: var(--zm-ink, #211E19);
+}
+.zc-detail-note {
+  margin-top: 5px; font-family: var(--zm-kai); font-size: 10.5px; line-height: 1.7; color: #8B7C64;
+}
+.zc-detail-sum {
+  margin-top: 10px; padding-left: 9px; border-left: 2px solid rgba(155, 58, 44, 0.55);
+  font-family: var(--zm-kai); font-size: 11.5px; line-height: 1.8; color: #4A4237;
+}
+.zc-detail-stages {
+  list-style: none; margin: 10px 0 0; padding: 0 0 0 9px;
+  border-left: 2px solid rgba(126, 104, 72, 0.35);
+  display: flex; flex-direction: column; gap: 5px;
+}
+.zc-detail-stages li {
+  font-family: var(--zm-kai); font-size: 11.5px; line-height: 1.8; color: #3A352D;
+}
+.zc-detail-text {
+  margin-top: 10px; font-family: var(--zm-song); font-size: 12px; line-height: 1.85; color: #3A352D;
+  white-space: pre-wrap;
+}
+.zc-detail-gen {
+  align-self: flex-start; margin-top: 12px; padding: 4px 12px; cursor: pointer;
+  border: 1px solid var(--zm-zhu, #9B3A2C); background: transparent;
+  font-family: var(--zm-kai); font-size: 11px; letter-spacing: 0.1em; color: var(--zm-zhu, #9B3A2C);
+}
+.zc-detail-gen:hover:not(:disabled) { background: rgba(155, 58, 44, 0.08); }
+.zc-detail-gen:disabled { opacity: 0.5; cursor: wait; }
+.zc-detail-foot {
+  margin-top: 12px; padding-top: 8px; border-top: 1px dashed rgba(126, 104, 72, 0.28);
+  font-family: var(--zm-kai); font-size: 9.5px; line-height: 1.6; color: #A4967D;
+}
+
+
+/* ════════════════════════════════════════════════════════════════════════════
+   小说模式 · 宣纸朱墨（theme-xuan，2026-11-27）
+   ────────────────────────────────────────────────────────────────────────────
+   为什么再加一套：暖白纸稿（theme-paper）是「玻璃体系刷了一层米色」——
+   半透明面板 + 大圆角 + 柔和投影 + 香槟金描边，放到写作界面上仍然像工具，
+   不像书稿。这套皮肤把游戏模式验证过的「纸本朱墨」搬到小说模式：
+     · 四色：纸 / 墨 / 朱 / 墨绿（无金色、无紫色、无霓虹）
+     · 零圆角、零投影、零渐变、零毛玻璃（浮层靠 1px 界栏分开）
+     · 正文宋体 18px / 行高 2.0 / 行宽 35em / 段首缩进 2em（书页排版）
+     · 按钮四态：悬停描边加深、按下沉 1px、禁用 42% 不透明、键盘聚焦出朱色圈
+   旧主题（暖白纸稿 / 柔和深夜 / 德古拉）一律保留，随时切回——本段只作用于
+   html.theme-xuan，不改组件、不改其它主题。
+   ════════════════════════════════════════════════════════════════════════════ */
+html.theme-xuan {
+  /* —— 语义令牌（对比度实测：正文 13.2:1 / 次 8.3 / 三级 6.2 / muted 5.3，全 ≥AA）—— */
+  --nv-void:          #F2EAD9;
+  --nv-abyss:         #F7F1E4;
+  --nv-surface-1:     rgba(58, 44, 24, 0.030);
+  --nv-surface-2:     rgba(58, 44, 24, 0.055);
+  --nv-surface-3:     rgba(58, 44, 24, 0.090);
+  --nv-border-1:      rgba(120, 98, 66, 0.16);
+  --nv-border-2:      rgba(120, 98, 66, 0.28);
+  --nv-border-3:      rgba(120, 98, 66, 0.44);
+  --nv-text-primary:  #1F1B15;
+  --nv-prose:         #26221B;
+  --nv-text-secondary:#4A4235;
+  --nv-text-tertiary: #5F5442;
+  --nv-text-muted:    #6B5E49;
+  --nv-text-muted-on-surface-3: #6B5E49;
+  --nv-creative:      #9B3A2C;
+  --nv-creative-soft: rgba(155, 58, 44, 0.10);
+  --nv-creative-fill: #9B3A2C;
+  --nv-accent:        #9B3A2C;
+  --nv-accent-soft:   rgba(155, 58, 44, 0.10);
+  --nv-accent-text-on-light: #8A3125;
+  --nv-primary:       #223B34;
+  --nv-success:       #2F6B4F;
+  --nv-danger:        #A03325;
+  --nv-warning:       #8A5A26;
+  --nv-info:          #35506B;
+  /* 金色在这套皮肤里没有位置：旧组件引用的 --nv-gold 一律落到朱色，避免暖纸上的黄光 */
+  --nv-gold:          #9B3A2C;
+  /* 遮罩：纸上是暖纱不是黑幕（:root 那层 42% 的黑蓝是给深色主题的，
+     不覆盖就会把整页压灰——真机在退出确认弹窗上踩到） */
+  --nv-veil:          rgba(58, 44, 24, 0.18);
+
+  /* —— Shadcn —— */
+  --background:       #F2EAD9;
+  --foreground:       #1F1B15;
+  --card:             #F8F2E6;
+  --card-foreground:  #1F1B15;
+  --popover:          #FBF6EB;
+  --popover-foreground:#1F1B15;
+  --secondary:        rgba(58, 44, 24, 0.06);
+  --secondary-foreground:#1F1B15;
+  --muted:            rgba(58, 44, 24, 0.05);
+  --muted-foreground: #5F5442;
+  --accent:           rgba(155, 58, 44, 0.07);
+  --accent-foreground:#1F1B15;
+  --border:           rgba(120, 98, 66, 0.28);
+  --input:            rgba(120, 98, 66, 0.24);
+  --primary-foreground:#FBF6EB;
+
+  /* —— 本皮肤自有 —— */
+  --zm-paper: #F2EAD9;
+  --zm-ink:   #1F1B15;
+  --zm-zhu:   #9B3A2C;
+  --zm-green: #223B34;
+  --zm-rule:  rgba(120, 98, 66, 0.28);
+  --zm-song:  "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, Georgia, serif;
+  --zm-kai:   "LXGW WenKai Screen", "KaiTi", "STKaiti", "Kaiti SC", serif;
+  --zm-mono:  Consolas, "JetBrains Mono", ui-monospace, monospace;
+  --nv-prose-font: var(--zm-song);
+
+  /* 圆角归零：rounded-* 全部由 --radius 派生，一处改完全站跟随 */
+  --radius: 0px;
+}
+
+/* ── 去玻璃：投影 / 毛玻璃 / 渐变一律拆掉，浮层改用 1px 界栏分开 ── */
+.theme-xuan .shadow-sm,
+.theme-xuan .shadow,
+.theme-xuan .shadow-md,
+.theme-xuan .shadow-lg,
+.theme-xuan .shadow-xl,
+.theme-xuan .shadow-2xl { box-shadow: none !important; }
+.theme-xuan [class*="backdrop-blur"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.theme-xuan [class*="bg-gradient-to"] { background-image: none !important; }
+.theme-xuan [class*="drop-shadow"] { filter: none !important; }
+
+.theme-xuan .surface-floating,
+.theme-xuan .glass-surface,
+.theme-xuan .glass-surface-strong,
+.theme-xuan .toast-solid {
+  background: var(--nv-abyss);
+  border: 1px solid var(--nv-border-2);
+  box-shadow: none;
+}
+
+/* ── 正文：书页排版（这是这套皮肤的主要理由） ───────────────────────────── */
+.theme-xuan .markdown-body {
+  font-family: var(--nv-prose-font);
+  font-size: 18px;
+  line-height: 2.0;
+  letter-spacing: 0.018em;
+  color: var(--nv-prose);
+  max-width: 35em;          /* ≈ 630px：30–36 字/行，长文不来回扫视 */
+  margin-inline: auto;
+  text-align: justify;
+  text-justify: inter-ideograph;
+}
+.theme-xuan .markdown-body p {
+  margin: 0 0 0.55em;
+  text-indent: 2em;         /* 段首缩进两字：中文书页的默认礼节 */
+}
+.theme-xuan .markdown-body p:last-child { margin-bottom: 0; }
+.theme-xuan .markdown-body h1,
+.theme-xuan .markdown-body h2,
+.theme-xuan .markdown-body h3 {
+  font-family: var(--nv-prose-font);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-indent: 0;
+  margin: 1.4em 0 0.7em;
+}
+.theme-xuan .markdown-body blockquote {
+  margin: 1em 0;
+  padding: 0.2em 0 0.2em 1em;
+  border-left: 2px solid var(--nv-creative);
+  color: var(--nv-text-secondary);
+  text-indent: 0;
+}
+.theme-xuan .markdown-body hr {
+  border: none;
+  border-top: 1px solid var(--nv-border-2);
+  width: 40%;
+  margin: 2em auto;
+}
+
+/* 内联编辑态：同一套字，避免「读是书、写是表单」 */
+.theme-xuan .nv-prose-edit {
+  font-family: var(--nv-prose-font);
+  font-size: 18px;
+  line-height: 2.0;
+  letter-spacing: 0.018em;
+  color: var(--nv-prose);
+  max-width: 35em;
+  margin-inline: auto;
+  text-indent: 0;
+}
+
+/* ── 实体高亮：暗底霓虹色换成「印刷套色」（暖底仍 ≥AA，靠色相区分而非荧光） ── */
+.theme-xuan .markdown-body .entity-highlight { text-indent: 0; }
+.theme-xuan .entity-highlight.entity-character { color: #9B3A2C !important; }
+.theme-xuan .entity-highlight.entity-cat-faction { color: #2F5D50 !important; }
+.theme-xuan .entity-highlight.entity-cat-item { color: #7F6126 !important; }
+.theme-xuan .entity-highlight.entity-cat-geography { color: #35506B !important; }
+.theme-xuan .entity-highlight.entity-cat-magic_system { color: #5B4A78 !important; }
+.theme-xuan .entity-highlight.entity-cat-technique { color: #A03B2A !important; }
+.theme-xuan .entity-highlight.entity-cat-creature { color: #8C3F5E !important; }
+.theme-xuan .entity-highlight.entity-cat-culture { color: #2E6161 !important; }
+.theme-xuan .entity-highlight.entity-cat-history { color: #4A4E6B !important; }
+.theme-xuan .entity-highlight.entity-cat-law { color: #8A5A26 !important; }
+.theme-xuan .entity-highlight.entity-cat-currency { color: #5F6320 !important; }
+.theme-xuan .entity-highlight.entity-cat-custom { color: #6E6557 !important; }
+.theme-xuan .entity-highlight.entity-cat-character_relationship { color: #955073 !important; }
+.theme-xuan .entity-highlight.entity-cat-fate_system { color: #6A4C86 !important; }
+.theme-xuan .entity-highlight.entity-cat-physics { color: #2F6B4F !important; }
+.theme-xuan .entity-highlight.entity-cat-public_system { color: #5A4A8A !important; }
+.theme-xuan .markdown-body .entity-highlight:hover,
+.theme-xuan .markdown-body .entity-highlight:focus {
+  background: rgba(120, 98, 66, 0.10);
+  filter: none;
+}
+
+/* ── 按钮四态（全局一套；与旧主题的玻璃按钮互不影响） ───────────────────── */
+.theme-xuan button {
+  transition:
+    background-color 0.16s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color 0.16s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    color 0.16s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 0.06s linear;
+}
+.theme-xuan button:not(:disabled):active { transform: translateY(1px); }
+.theme-xuan button:disabled { opacity: 0.42; cursor: not-allowed; }
+.theme-xuan button:focus-visible,
+.theme-xuan a:focus-visible,
+.theme-xuan [role="button"]:focus-visible {
+  outline: 2px solid var(--nv-creative);
+  outline-offset: 2px;
+}
+
+/* 主行动（写 / 生成 / 开写）：朱底纸字，实心不是玻璃 */
+.theme-xuan .btn-primary,
+.theme-xuan .btn-creative {
+  background: var(--nv-creative);
+  color: #FBF3E4;
+  border: 1px solid var(--nv-creative);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.theme-xuan .btn-primary:hover,
+.theme-xuan .btn-creative:hover {
+  background: #8A3125;
+  border-color: #8A3125;
+  box-shadow: none;
+  transform: none;
+}
+.theme-xuan .btn-primary:active,
+.theme-xuan .btn-creative:active {
+  background: #7C2C21;
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.theme-xuan .btn-ghost {
+  background: transparent;
+  border: 1px solid var(--nv-border-2);
+  border-radius: 0;
+  color: var(--nv-text-secondary);
+  box-shadow: none;
+}
+.theme-xuan .btn-ghost:hover {
+  background: var(--nv-surface-2);
+  border-color: var(--nv-border-3);
+  color: var(--nv-text-primary);
+  transform: none;
+  box-shadow: none;
+}
+
+/* 输入框：纸上一道界栏，聚焦只加深不发光 */
+.theme-xuan .input-glass {
+  background: transparent;
+  border: 1px solid var(--nv-border-2);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.theme-xuan .input-glass:focus {
+  border-color: var(--nv-creative);
+  box-shadow: none;
+  outline: none;
+}
+
+/* 滚动条：细、无圆角、墨色 */
+.theme-xuan .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(120, 98, 66, 0.32); border-radius: 0; }
+.theme-xuan .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(120, 98, 66, 0.5); }
+
+/* 书页容器（.paper-sheet）在组件里是用 inline style 写死浅色冷灰的，
+   本皮肤要把那层冷灰换回暖墨色——!important 才能压过内联变量。 */
+.theme-xuan .paper-sheet {
+  --nv-prose: #26221B !important;
+  --nv-text-primary: #1F1B15 !important;
+  --nv-text-secondary: #4A4235 !important;
+  --nv-text-tertiary: #5F5442 !important;
+  --nv-text-muted: #6B5E49 !important;
+  --nv-text-muted-on-surface-3: #6B5E49 !important;
+  --nv-border-2: rgba(120, 98, 66, 0.28) !important;
+  --nv-border-3: rgba(120, 98, 66, 0.44) !important;
+  --nv-surface-1: rgba(58, 44, 24, 0.030) !important;
+  --nv-surface-2: rgba(58, 44, 24, 0.055) !important;
+  --nv-surface-3: rgba(58, 44, 24, 0.090) !important;
+  --nv-primary-soft: rgba(155, 58, 44, 0.08) !important;
+  box-shadow: none;
+  border-radius: 0;
+}

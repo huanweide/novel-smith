@@ -28,19 +28,23 @@ describe("立绘提示词：档案里已有什么就拼什么", () => {
     expect(p).toContain("人物立绘插画");
   });
 
-  it("外貌为主、身份点睛、性格气质、世界观画风", () => {
+  it("五要素齐全：身份衣着 / 外貌 / 气质 / 背景 / 性别年龄兜底", () => {
     const p = composePortraitPrompt(
       {
         name: "王铁匠",
         role: "铁匠",
         appearance: "虎口老茧厚实，膀阔腰圆，一脸风霜",
         personality: "执拗",
+        background: "曾在京城打铁",
       },
       "市井武侠世界"
     );
-    expect(p).toContain("虎口老茧厚实");
-    expect(p).toContain("王铁匠，铁匠");
-    expect(p).toContain("气质执拗");
+    expect(p).toContain("身份与衣着铁匠");
+    expect(p).toContain("外貌虎口老茧厚实");
+    expect(p).toContain("气质神色执拗");
+    expect(p).toContain("来历背景曾在京城打铁");
+    expect(p).toContain("画面背景：素净留白");
+    expect(p).toContain("性别与年龄段");
     expect(p).toContain("市井武侠世界");
   });
 

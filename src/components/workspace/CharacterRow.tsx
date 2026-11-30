@@ -4,6 +4,7 @@ import { asArray } from "@/lib/utils";
 import { memo } from "react";
 import { Icon } from "@/components/ui/icons";
 import { TagChip } from "./TagChip";
+import { CharacterAvatar } from "./CharacterPortrait";
 import type { CharacterData } from "./types";
 import { type LastAppearance } from "@/lib/workspace-appearance";
 
@@ -64,9 +65,8 @@ function CharacterRowImpl({
         }}
         className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer"
       >
-        <span className="w-7 h-7 rounded-full bg-[var(--nv-creative-soft)] text-[var(--nv-creative)] flex items-center justify-center text-xs font-medium shrink-0">
-          {character.name[0]}
-        </span>
+        {/* 头像（2026-11-29）：有立绘显示立绘，没有才退回姓氏首字 */}
+        <CharacterAvatar id={character.id} name={character.name} version={character.avatarVersion} size="sm" />
         <div className="flex-1 min-w-0">
           <span className="truncate block font-medium text-[var(--nv-text-primary)] hover:text-[var(--nv-creative)] transition-colors">{character.name}</span>
           {lastAppearance && (

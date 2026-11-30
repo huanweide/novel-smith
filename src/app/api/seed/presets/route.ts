@@ -1,7 +1,7 @@
 import { asArray } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
-import { jsonError } from "@/lib/api";
+import { jsonFail } from "@/lib/api";
 import { BUILTINS } from "@/lib/builtin-presets";
 
 // POST /api/seed/presets —— 写入内置示范预设（首次部署或重置时用）
@@ -44,6 +44,6 @@ export async function POST() {
     return NextResponse.json({ ok: true, created, updated, total: BUILTINS.length });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return jsonError(`播种预设失败：${msg}`);
+    return jsonFail(`播种预设失败：${msg}`);
   }
 }

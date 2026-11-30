@@ -9,13 +9,13 @@ import { asArray } from "@/lib/utils";
 import { useState, useEffect, useCallback, useRef, useId } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
-import { toastError, toastInfo, toastSuccess } from "@/components/ui/toast";
+import { toastError, toastInfo, toastSuccess, confirmDialog } from "@/components/ui/toast";
 import { describeStreamError, describeHttpError } from "@/lib/stream-error";
 import type { GameParticlesHandle } from "@/components/game/GameParticles";
 import type { GameOption, GameEntity, GameItem } from "@/core/game/types";
 import { reconcileFromSummary, applyFrontendItemChanges } from "@/core/game/reconcile";
 import type { GameState, TurnRecord } from "./types";
-import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS } from "./constants";
+import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS, entityTypeLabel } from "./constants";
 import { shouldEnterCompare, type CompareSide } from "@/lib/compare-mode";
 
 export function useGamePage() {
@@ -48,15 +48,31 @@ export function useGamePage() {
   const [compareBusy, setCompareBusy] = useState(false);
   const [turns, setTurns] = useState<TurnRecord[]>([]);
   const [rightTab, setRightTab] = useState<"text" | "backpack" | "world">("text");
-  const [leftTab, setLeftTab] = useState<"plot" | "characters" | "factions">("plot");
+  // 势力页 2026-11-29 删除（同游戏本口径），左栏只剩情节与角色
+  const [leftTab, setLeftTab] = useState<"plot" | "characters">("plot");
   const [endingNarrative, setEndingNarrative] = useState("");
   const [showOutlineEditor, setShowOutlineEditor] = useState(false);
   const [nodeOutline, setNodeOutline] = useState<string | null>(null);
-  // v0.46.58：首次进入教程（localStorage 记忆）
-  const [showTutorial, setShowTutorial] = useState(() => {
-    try { return localStorage.getItem("nf-game-tutorial-seen") !== "1"; } catch { return true; }
-  });
+  // 玩法说明：原来是「首次进入自动弹窗」——遮罩挡在准备页前面，等于一次点击两道门槛。
+  // 2026-11-27 起把「怎么回事」并进「出发前」页，弹窗改成玩家主动点「怎么玩」才打开。
+  const [showTutorial, setShowTutorial] = useState(false);
   const [lorebook, setLorebook] = useState<any[]>([]);
+  /**
+   * 出发前要交代的底子（2026-11-27）。
+   *
+   * 从工作台点「玩着写」进来，原先落在一个只有「开写」按钮的空壳卡片上——
+   * 玩家不知道自己接的是哪一章、会不会覆盖已有正文、这一程会带哪些人。
+   * 这里在 initGame 顺手记下四项（都来自已有的项目详情接口，不新增请求）：
+   * 本章已有多少字、章纲、会出场的角色卡、世界设定条数（其中地点几处）。
+   */
+  const [chapterBrief, setChapterBrief] = useState<{
+    existingWords: number;
+    /** 本章已有正文的末尾（右栏「正文进度」在未开局时给玩家看「从哪儿接」） */
+    existingTail: string;
+    cast: Array<{ name: string; role: string }>;
+    loreTotal: number;
+    geoTotal: number;
+  }>({ existingWords: 0, existingTail: "", cast: [], loreTotal: 0, geoTotal: 0 });
   // 目标指定（阿游 R-目标）：本次行动针对的角色/生物/势力/物品；候选 = 角色卡 + 游戏实体 + 背包
   const [gameCharacters, setGameCharacters] = useState<Array<{ name: string; role: string }>>([]);
   const [actionTarget, setActionTarget] = useState("");
@@ -109,13 +125,17 @@ export function useGamePage() {
   const [conceptLoading, setConceptLoading] = useState(false);
   const [conceptError, setConceptError] = useState<string | null>(null);
 
-  // ── 游戏模式多风格视觉（A 任务）：三模式 + 降噪/停动，localStorage 记忆 ──
-  type GameTheme = "night" | "twilight" | "day";
+  // ── 游戏模式视觉：纸本「朱墨」为默认（2026-11-27），另留三套旧皮肤手动切换 ──
+  // 此前默认 night（紫黑），从工作台点「游戏模式」进来就是"以前的样子"，
+  // 与游戏本页（/gamesaga 硬编码 paper）完全两套材质。默认值统一到 paper。
+  // 换用新 storage key（-v2）：老 key 里的是旧皮肤选择，不该把老用户按在"以前的样子"里；
+  // 手动切过之后照样记得（写 v2）。
+  type GameTheme = "paper" | "night" | "twilight" | "day";
   const [gameTheme, setGameTheme] = useState<GameTheme>(() => {
     try {
-      const v = localStorage.getItem("nf-game-theme");
-      return v === "night" || v === "twilight" || v === "day" ? v : "night";
-    } catch { return "night"; }
+      const v = localStorage.getItem("nf-game-theme-v2");
+      return v === "paper" || v === "night" || v === "twilight" || v === "day" ? v : "paper";
+    } catch { return "paper"; }
   });
   const [denoise, setDenoise] = useState(() => {
     try { return localStorage.getItem("nf-game-denoise") === "1"; } catch { return false; }
@@ -167,14 +187,23 @@ export function useGamePage() {
       if (added.length === 0) return;
       playItemChime();
       const GLOW: Record<string, string> = {
+        // 与 themes 的 --game-particle 同值；缺省走朱色（默认主题就是纸本）
+        paper: "155,58,44",
         night: "167,139,250",
         twilight: "45,212,191",
         day: "99,102,241",
       };
       for (const it of added) {
         const key = `${it.name}|${it.owner || "主角"}`;
-        const color = `rgb(${GLOW[gameTheme] ?? "167,139,250"})`;
-        particlesRef.current?.emitBurst({ color, count: 14 });
+        const color = `rgb(${GLOW[gameTheme] ?? "155,58,44"})`;
+        // 迸发点放到右栏背包那一侧（2026-11-27）：默认落点是屏幕中央 30%–70% 的随机位置，
+        // 开局拿到第一件东西时正好炸在正文中间，纸面上像一串脏点。物品的"落点"本来就在背包。
+        particlesRef.current?.emitBurst({
+          color,
+          count: gameTheme === "paper" ? 10 : 14,
+          x: window.innerWidth - 200,
+          y: 150,
+        });
         const id = ++discoveryIdRef.current;
         setDiscoveries((prev) => [...prev, { id, label: `获得物品·${it.name}`, color }]);
         setTimeout(() => setDiscoveries((prev) => prev.filter((d) => d.id !== id)), 3000);
@@ -238,13 +267,62 @@ export function useGamePage() {
 
       setNodeOutline(node.outline || null);
       setLorebook(projData.lorebookEntries || []);
-      setGameCharacters(
-        (projData.characters || [])
-          .filter((c: any) => c?.name)
-          .map((c: any) => ({ name: c.name, role: c.role || "" }))
-      );
+      /**
+       * 角色卡里「主角」是玩家自己，不是可以去拜访的 NPC（2026-11-27 真机）。
+       * 原先直接全量塞进 gameCharacters，底部的牌就长出一张「找 沈砚」——
+       * 沈砚是本局扮演者，点它只会让 AI 安排"自己去找自己"。
+       * role 有英文 protagonist 也有中文「主角」（项目创建路径不同），两种都得挡。
+       */
+      const playAs = String(projData.playAsName || "");
+      const isPlayerSelf = (c: any) => {
+        if (!c?.name) return true;
+        const role = String(c.role || "");
+        if (role === "protagonist" || /主角|玩家/.test(role)) return true;
+        return !!playAs && c.name === playAs;
+      };
+      const castOthers = (projData.characters || []).filter((c: any) => !isPlayerSelf(c));
+      setGameCharacters(castOthers.map((c: any) => ({ name: c.name, role: c.role || "" })));
+      const briefCast = castOthers.slice(0, 4).map((c: any) => ({ name: c.name, role: c.role || "" }));
+      const briefLore = Array.isArray(projData.lorebookEntries) ? projData.lorebookEntries : [];
+      setChapterBrief({
+        existingWords: (node.content || "").length,
+        existingTail: (node.content || "").slice(-420),
+        cast: briefCast,
+        loreTotal: briefLore.length,
+        geoTotal: briefLore.filter((l: any) => l?.category === "geography").length,
+      });
       setTurns([]);
       setEndingNarrative("");
+
+      /**
+       * 恢复上一局（2026-11-27）：刷新或从工作台回来，别把「未开局」当默认。
+       *
+       * 真机踩到的：玩到第 3 轮刷新，回到「未开局」，再点「开写」等于重开一局，
+       * 前面写的全丢（每次开写都会新建会话）。这里先按 nodeId 问一次有没有 active 局，
+       * 有就接回来；没有才停在「出发前」。
+       */
+      try {
+        const resumeRes = await fetch(
+          `/api/game/state?nodeId=${encodeURIComponent(nodeId)}&projectId=${encodeURIComponent(projectId)}`,
+        );
+        const resume = await resumeRes.json().catch(() => null);
+        const s = resume?.ok ? resume.summary : null;
+        if (s?.sessionId && (s.currentRound || 0) > 0) {
+          const rc = reconcileFromSummary(s);
+          const { turns: rcTurns, ...rcState } = rc;
+          setTurns(rcTurns);
+          setState((prev) => ({
+            ...prev,
+            ...rcState,
+            sessionId: s.sessionId,
+            status: "playing",
+            lastNarrative: "",
+            error: null,
+          }));
+        }
+      } catch {
+        // 恢复失败就停在「出发前」，不阻断开新局
+      }
     } catch (err: any) {
       setState((s) => ({ ...s, status: "ready", error: err.message }));
     }
@@ -257,10 +335,18 @@ export function useGamePage() {
   const fireDiscoveries = (list: Array<{ name: string; type?: string; color?: string }> | undefined) => {
     if (!list || list.length === 0) return;
     for (const ne of list) {
-      const color = ne.color || "#E4B863"; // 品牌香槟金（--nv-gold）兜底，去紫离谱色
-      particlesRef.current?.emitBurst({ color });
+      // 纸本上香槟金会发黄光，兜底色改朱；迸发点挪到顶栏「发现」条那一带，
+      // 不再落在正文中央（同 flagNewItems 的理由）。
+      const color = ne.color || (gameTheme === "paper" ? "rgb(155,58,44)" : "#E4B863");
+      particlesRef.current?.emitBurst({
+        color,
+        count: gameTheme === "paper" ? 8 : 16,
+        x: window.innerWidth / 2 + (Math.random() - 0.5) * 180,
+        y: 96,
+      });
       const id = ++discoveryIdRef.current;
-      const typeLabel = ne.type === "角色" ? "角色" : ne.type === "势力" ? "势力" : ne.type === "物品" ? "物品" : ne.type === "地点" ? "地点" : "实体";
+      // 类型标签中英都认——旧写法只判中文，引擎入库的英文 type 全落到「实体」
+      const typeLabel = entityTypeLabel(ne.type);
       const label = `${typeLabel}·${ne.name}`;
       setDiscoveries((prev) => [...prev, { id, label, color }]);
       setTimeout(() => {
@@ -522,15 +608,9 @@ export function useGamePage() {
       flagNewItems(state.items, updatedItems);
       flagTrades(doneData.narrative);
 
-      // 自动推进：开启时，本轮结束后延迟触发下一轮「自动推进剧情」
-      if (autoAdvanceRef.current) {
-        if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
-        autoTimerRef.current = setTimeout(() => {
-          if (autoAdvanceRef.current && statusRef.current === "playing" && state.sessionId) {
-            handleAction("custom", "自动推进剧情");
-          }
-        }, 1400);
-      }
+      // 自动推进：由下面的 effect 统一驱动（见「自动推进循环」）。
+      // 旧写法在这里排 setTimeout，后果是"刚进页面点自动推进没反应"——
+      // 必须先自己手动走一步，循环才会启动。
 
       setCustomInput("");
     } catch (err: any) {
@@ -547,6 +627,39 @@ export function useGamePage() {
       }
     }
   };
+
+  // ── 自动推进循环（2026-11-27 改成状态驱动）─────────────────
+  /**
+   * 旧写法只在 handleAction 成功结束处排下一轮 setTimeout——于是：
+   * ① 刚进页面点「自动推进」什么都不发生，必须先自己手动走一步；
+   * ② 任何一次异常/中断都要重新手动启动。
+   *
+   * 现在由 status 驱动：`autoAdvance && status === "playing"` 就排一拍，
+   * 生成中（generating）自然不排，结束后回到 playing 又自动接上。
+   * 用 actionRef 取最新的 handleAction——它每轮都重建，直接进依赖会让定时器被无限重排。
+   */
+  const actionRef = useRef(handleAction);
+  useEffect(() => {
+    actionRef.current = handleAction;
+  });
+  useEffect(() => {
+    if (!autoAdvance) return;
+    if (state.status !== "playing") return;
+    if (!state.sessionId) return;
+    if (autoTimerRef.current) return;
+    autoTimerRef.current = setTimeout(() => {
+      autoTimerRef.current = null;
+      if (autoAdvanceRef.current && statusRef.current === "playing") {
+        actionRef.current("custom", "自动推进剧情");
+      }
+    }, 1400);
+    return () => {
+      if (autoTimerRef.current) {
+        clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+    };
+  }, [autoAdvance, state.status, state.sessionId]);
 
   // ── 停止生成 ────────────────────────────────────────────
   // abort 后等待后端权威态对账回拉（GET /api/game/state）覆盖前端，确保读到 abort 后的正确快照，
@@ -632,7 +745,27 @@ export function useGamePage() {
   };
 
   // ── 返回工作区 ──────────────────────────────────────────
-  const handleBack = () => {
+  /**
+   * 返回（2026-11-27）：进行中点左上角箭头，原先直接 router.push 走人，
+   * 这一程既不进正文也不打招呼——而准备页写着「点结束并导出，整程自动收尾成正文」，
+   * 玩家很容易以为"退出就自动收尾了"。现在先问一句，给两条都诚实的路：
+   *   先收尾 → 打开结束确认（含对比模式，作者自己选留哪边）
+   *   直接离开 → 对局保留，下次从这一程继续（不丢进度）
+   */
+  const handleBack = async () => {
+    if (state.status === "playing" && state.sessionId) {
+      const toEnd = await confirmDialog({
+        title: "这一程还没收尾",
+        description:
+          "「先收尾」会把整程写进本章正文（已有正文时让你选留哪边）；「直接离开」保留对局，下次进这一章接着玩。",
+        confirmText: "先收尾",
+        cancelText: "直接离开",
+      });
+      if (toEnd) {
+        setShowEndConfirm(true);
+        return;
+      }
+    }
     router.push(`/workspace/${projectId}`);
   };
 
@@ -640,5 +773,5 @@ export function useGamePage() {
   const showStartScreen =
     state.status === "ready" || (state.status === "ended" && !state.narrative);
 
-  return { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, showTutorial, setShowTutorial, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, setGameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen };
+  return { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, showTutorial, setShowTutorial, chapterBrief, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, setGameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen };
 }

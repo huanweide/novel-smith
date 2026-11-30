@@ -21,7 +21,17 @@ describe("Verify —— 人 / 物 / 路，只拦确定的", () => {
     }
   });
 
-  it("指名要送的东西不在身上 → 拦", () => {
+  it("泛指「把东西递过去」不拦——正文有、状态没登记，不是玩家空手（真机开场踩到）", () => {
+    // 真机场景：正文写「你拎着一袋药、两盒快餐」，结构化背包却是 0 件。
+    // 旧逻辑见「递」+ 背包空就判「你身上没有能送出手的东西」，第一轮把玩家踢回去。
+    const v = verifyIntent(
+      { actionType: "option", actionText: "选择：把东西递过去，随口问一句“屋里就你一个人？”" },
+      { items: [] }
+    );
+    expect(v.ok).toBe(true);
+  });
+
+  it("点名要送的东西不在身上 → 拦", () => {
     const v = verifyIntent({ actionType: "use_item", actionText: "把玉佩送给老板", targetItem: "玉佩" }, { items: ["干粮"] });
     expect(v.ok).toBe(false);
   });

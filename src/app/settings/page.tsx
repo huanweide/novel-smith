@@ -62,6 +62,8 @@ export default function SettingsPage() {
   const [imageBaseUrl, setImageBaseUrl] = useState("");
   const [imageApiKey, setImageApiKey] = useState("");
   const [imageModel, setImageModel] = useState("");
+  /** 新角色自动画头像（2026-11-29 用户定默认开）：与生图模型同一栏，关掉＝只手动画 */
+  const [autoAvatar, setAutoAvatar] = useState(true);
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
   const [bannedSaved, setBannedSaved] = useState(false);
@@ -130,6 +132,8 @@ export default function SettingsPage() {
         setSummarizeModel(s.summarizeModel || "");
         setImageBaseUrl(s.imageBaseUrl || "");
         setImageModel(s.imageModel || "");
+        // 缺字段按「开」——老库/老响应不该把默认开悄悄降级成关
+        setAutoAvatar(s.autoAvatar !== false);
         // 生图 Key 不回显（后端只给掩码）；已有就提示一句
         setImageApiKey("");
         setHasExistingKey(!!s.hasKey);
@@ -266,6 +270,7 @@ export default function SettingsPage() {
           imageBaseUrl,
           imageApiKey: imageApiKey.trim() || undefined, // 留空不覆盖已存 Key
           imageModel,
+          autoAvatar,
         }),
       });
       if (res.ok) {
@@ -671,15 +676,38 @@ export default function SettingsPage() {
               />
             </div>
             <div className="flex items-center gap-2.5">
+              <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">自动生成角色图</span>
+              <label className="flex min-w-0 flex-1 items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="mt-[3px] shrink-0"
+                  checked={autoAvatar}
+                  onChange={(e) => setAutoAvatar(e.target.checked)}
+                  aria-label="新角色自动生成角色图"
+                />
+                <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
+                  新建角色卡、正文里出现新角色时，按档案自动画一张立绘（会消耗生图额度）。
+                  小说角色卡与游戏本共用这一个开关；关掉后仍可在角色卡上手动生成。
+                </span>
+              </label>
+            </div>
+            <div className="flex items-center gap-2.5">
               <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">生图模型</span>
               <input
                 type="text"
+                list="image-model-options"
                 value={imageModel}
                 onChange={(e) => setImageModel(e.target.value)}
-                placeholder="留空 = Kwai-Kolors/Kolors"
+                placeholder="留空 = Kwai-Kolors/Kolors（可点选或手填）"
                 aria-label="生图模型"
                 className="input-glass flex-1 min-w-0 rounded-lg px-3 py-1.5 text-xs font-mono"
               />
+              <datalist id="image-model-options">
+                <option value="Kwai-Kolors/Kolors" label="硅基流动 · 默认，实测可用" />
+                <option value="Kwai-Kolors/Kolors-IP-Adapter-FaceID" label="硅基流动 · 人脸一致性" />
+                <option value="black-forest-labs/FLUX.1-schnell" label="硅基流动 · FLUX 快速" />
+                <option value="black-forest-labs/FLUX.1-dev" label="硅基流动 · FLUX 精细" />
+              </datalist>
             </div>
             <p className="text-[10px] text-[var(--nv-text-muted)] mt-1">
               硅基流动的 Kolors 免费额度就够用；写稿用别家时只想用一家的 Key，把两个 Key 填成同一个即可。改完记得点下方「保存设置」。

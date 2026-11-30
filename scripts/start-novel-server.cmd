@@ -1,60 +1,28 @@
 @echo off
 REM ============================================================
-REM start-novel-server.cmd —— Novel Smith 3001 服务启动器
+REM start-novel-server.cmd —— 转发壳。真正的启动逻辑在 launch-3001.mjs
 REM
-REM 为什么需要这个文件：
-REM   1. schtasks 的 /TR 有 261 字符上限，装不下带 cd / 日志重定向的完整命令；
-REM   2. 计划任务默认工作目录不是仓库根，next 找不到 next.config.ts / .next；
-REM      必须在命令里显式 cd /d 到仓库根；
-REM   3. 输出要落 server.log，否则任务失败时无处查因（Last Result 只有一个退出码）。
+REM 2026-11-29 改版原因（前两版的失败证据都在 server.log 里）：
+REM   旧版用 start "NovelSmith-3001" cmd /c ... 开新窗口，日志末尾留一个 ^C，
+REM   任务 LastTaskResult=1。原因是用户身份的 ONLOGON 任务，父控制台收到 Ctrl+C
+REM   会连坐杀掉子进程（0x8007042B PROCESS_ABORTED）；start 开的新窗口仍在同一个
+REM   console group 里，躲不掉。
+REM   serve.ps1 那条路则死在 Start-Process -UseNewEnvironment：
+REM   node 初始化阶段报 Assertion failed: ncrypto::CSPRNG(nullptr, 0)。
 REM
-REM ★ 本文件必须是 CRLF 行尾 ——
-REM   cmd.exe 直接不执行 LF-only 的批处理文件且不报错，表现是任务 /Run 返回
-REM   成功但「上次结果 255」、运行时间不更新、server.log 一行都不写。
-REM   仓库根 .gitattributes 已加 `*.cmd text eol=crlf` 兜底。
+REM 现在：node scripts/launch-3001.mjs 用 spawn(detached:true, stdio:ignore) + unref()
+REM 起 next，子进程自有进程组，与父控制台彻底断开（跟天道书院 supervisor 同一套）。
 REM
-REM ★ 为什么用 start 分离 ——
-REM   计划任务必须用**用户身份**跑（ONSTART + SYSTEM 跑不了 Prisma：
-REM   ERR_DLOPEN_FAILED，SYSTEM 加载不了 better-sqlite3 原生模块）。
-REM   但用户身份的 ONLOGON 任务，父控制台收到 Ctrl+C 时会连坐杀掉子进程
-REM   （上次结果 -2147023829 = 0x8007042B PROCESS_ABORTED，日志末尾一个 ^C）。
-REM
-REM   ⚠️ 必须用 start（开新窗口）而不是 start /b：
-REM      /b 不真正脱离进程树，cmd 退出时 next 被连带结束 ——
-REM      表现是日志里有 Ready 但端口根本不监听。
-REM      开新窗口后 next 有自己的控制台，Ctrl+C 只打到本 cmd.exe。
-REM
+REM ★ 本文件必须是 CRLF 行尾（cmd.exe 不执行 LF-only 批处理且不报错）。
+REM ★ 不需要再 cd：launch-3001.mjs 用 import.meta.url 自己算仓库根。
 REM 用法：双击运行，或由计划任务 NovelSmith-3001 调用
 REM ============================================================
 
 setlocal
 
 set "REPO=C:\Users\Administrator\Projects\novel-smith"
-set "PORT=3001"
-set "LOG=%REPO%\server.log"
+set "NODE=C:\Program Files\nodejs\node.exe"
+set "LAUNCHER=%REPO%\scripts\launch-3001.mjs"
 
-REM 端口已被占用说明服务还活着，别重复拉（会撞 EADDRINUSE）
-netstat -ano | findstr /R /C:"LISTENING.*:%PORT% " >nul 2>&1
-if %errorlevel%==0 (
-    echo [%date% %time%] 端口 %PORT% 已有服务在跑，跳过启动。
-    exit /b 0
-)
-
-cd /d "%REPO%"
-echo [%date% %time%] 启动 Novel Smith，端口 %PORT%，工作目录 %REPO%
-
-REM 开新窗口（不是 /b）让 next 彻底脱离本 cmd.exe 的进程树
-start "NovelSmith-3001" cmd /c "cd /d ""%REPO%"" && npx next start -p %PORT% >> ""%LOG%"" 2>&1"
-
-REM 给它起来的时间，确认成功再退出
-for /l %%i in (1,1,12) do (
-    timeout /t 2 /nobreak >nul
-    netstat -ano | findstr /R /C:"LISTENING.*:%PORT% " >nul 2>&1
-    if not errorlevel 1 (
-        echo [%date% %time%] 服务已就绪，端口 %PORT%
-        exit /b 0
-    )
-)
-
-echo [%date% %time%] 警告：24 秒内端口 %PORT% 未就绪，请查 %LOG%
-exit /b 1
+"%NODE%" "%LAUNCHER%"
+exit /b %errorlevel%

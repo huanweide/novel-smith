@@ -110,6 +110,9 @@ model CharacterCard {
   arcProgress   String @default("")
   tags          Json   @default(dbgenerated("'[]'"))
   reviewStatus  String @default("approved") // 自动填表待审：pending=待确认 approved=已确认
+  // 角色立绘版本号（2026-11-29）：图片落 data/avatars/character-<id>/，这里只记版本供前端缓存失效。
+  // 不把图片塞 JSON——一张 768×1024 的 PNG 进 charaterCards 会把整张档案撑到几 MB。
+  avatarVersion Int    @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -586,6 +589,10 @@ model GameSaga {
   // 与 GameState.entities 的分工：entities 是引擎每轮自动识别出的「谁在场」，这里是玩家/AI 可编辑的完整档案。
   characterSheets   Json?
   gameTime          String? // 游戏内时间
+  // 世界开关（2026-11-27）：{ allLive: boolean, chaptersPerRound: number }
+  // allLive —— 所有角色卡上的人都自己过日子（零模型每轮推进 + 够格的人写章）；
+  //            关着 = 只有卡上 live=true 的人动。
+  worldSettings     Json?
   longTermGoals     Json? // 长期目标（跨章主线）
   causality         Json? // R9 跨章因果种子库（游戏本持久）：[{ id, type, subject, description, plantedRound, triggered }]
   createdAt         DateTime @default(now())
@@ -683,6 +690,10 @@ model AppSettings {
   imageBaseUrl    String   @default("") // 生图 API Base URL（留空=https://api.siliconflow.cn/v1）
   imageApiKey     String   @default("") // 生图 API Key（留空=跟随 llmApiKey）
   imageModel      String   @default("") // 生图模型（留空=Kwai-Kolors/Kolors）
+  // 新角色自动画头像（2026-11-27 加，2026-11-29 改默认开，用户定「现在我们默认开」）：
+  // 正文里冒出一个人 / 名录里新建一张卡，建卡时顺手按档案画一张。
+  // 开关就在设置「生图」那一栏（与生图模型同一处），关掉＝只在卡上手动点「画一张」。
+  autoAvatar      Boolean  @default(true)
   updatedAt       DateTime @updatedAt
 }
 

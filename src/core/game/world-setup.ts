@@ -1,0 +1,320 @@
+/**
+ * 游戏模式的「世界设定」口径（v3.1.172）
+ *
+ * 为什么单独有这一份：游戏模式不是小说的一条分支，它是另一件事——
+ * 作者写书要定章纲、伏笔、节奏；玩家进世界要定「这是什么规则的地方、我扮演谁、
+ * 已经发生过什么」。两者都用聊天＋卡片，但聊的东西不能是同一套话。
+ *
+ * 复用小说的 11 步**底层枚举**（API / 卡片 / 已采纳都按这个走），
+ * 只替换步骤名、引导问题、开场方向——这就是"大幅参考，但页面不一样"。
+ */
+import type { AdoptedItem, ExploreStep } from "@/core/explore/types";
+
+/**
+ * 游戏世界的设定顺序——前后是依赖关系，不是十个孤立的问题：
+ * 先有地方（map）才谈得上谁占着它（factions）；先有力量与代价（power_system）
+ * 才写得出"已经发生过的事"（plot_thread）为什么会有那个后果；有了这段旧事，
+ * 才知道"你现在是谁"（protagonist）、"你凭什么"（golden_finger）、"谁在逼你"（core_conflict）。
+ * 不使用货币体系：那是小说的经济账，游戏里用不上。
+ */
+export const WORLD_SETUP_STEPS: readonly ExploreStep[] = [
+  "opening", "worldview", "map", "factions", "power_system",
+  "plot_thread", "protagonist", "golden_finger", "core_conflict", "free_talk",
+];
+
+export const WORLD_SETUP_LABELS: Record<ExploreStep, string> = {
+  opening: "世界基调",
+  worldview: "世界规则",
+  protagonist: "你扮演谁",
+  golden_finger: "你的依仗",
+  core_conflict: "核心矛盾",
+  factions: "势力人群",
+  power_system: "力量与代价",
+  currency: "货币体系",
+  map: "地理据点",
+  plot_thread: "事例故事",
+  free_talk: "自由补充",
+};
+
+/** 每步给一个「张口就能说」的例子，不要让玩家面对空框 */
+export const WORLD_SETUP_PROMPTS: Record<ExploreStep, string[]> = {
+  opening: [
+    "我想去一个药铺开在乱葬岗旁的世界，掌柜只给死人抓药",
+    "给我三个基调不同的世界，一个阴冷、一个热闹、一个荒诞",
+    "这个世界最反常的一条规矩是什么？",
+  ],
+  worldview: [
+    "这个世界的规则是什么？谁说了算，普通人怎么活下去",
+    "给我三条这个世界里人人都知道、但没人敢说破的事",
+    "生老病死在这里是怎么被对待的？",
+  ],
+  factions: [
+    "这里有哪些势力/人群在争什么？各自要什么",
+    "给我三个会跟玩家打交道的组织，说清他们为什么互相看不顺眼",
+    "最底层的人抱团了吗？靠什么活",
+  ],
+  power_system: [
+    "力量从哪里来？用一次付什么代价？谁有资格展开域界（心象的具象化），域内规则是什么",
+    "给我一张陷阱型能力：前几招看着没打中，其实叠加到最后一招一起爆——写清算路和破解",
+    "给我一张极之卡／反转卡术：反回去多少就自噬多少，是死斗底牌不是搞笑牌",
+  ],
+  protagonist: [
+    "我要扮演谁？姓名、身份、现在的处境、想要什么",
+    "给我三个可扮演的角色，各自带着一件麻烦",
+    "我这个角色有什么别人不知道的秘密？",
+  ],
+  golden_finger: [
+    "我有什么底牌？它有什么代价和限制",
+    "给我三个能撑住前期、但后期会反噬的依仗",
+    "这个依仗会不会被别人盯上？为什么",
+  ],
+  core_conflict: [
+    "谁在逼我？不解决会怎样",
+    "给我一个会在前三十章一直压着玩家的矛盾",
+    "这件事如果玩家不管，世界会变成什么样？",
+  ],
+  currency: ["这个世界用什么交换？谁定它的价"],
+  map: [
+    "有哪些有名字、能走到的地方？每处明面是什么、夹层谁在牟利、暗层藏哪个神秘组织",
+    "给我一个渡口／废寺／书院，写清触发词——踩到词就翻出隐藏组织",
+    "地图边缘有什么？为什么没人往外走？哪个地方能让某人的域界天然强三分？",
+  ],
+  plot_thread: [
+    "写一段已经发生过的具体事：什么时候、谁、在哪、做了什么、留下什么后果",
+    "给我一个这个世界的真实传闻，说清它为什么会被人记住",
+    "给我一件过去三十年里改变过这里的小事，要有细节和代价",
+  ],
+  free_talk: [
+    "还有什么是你想补进这个世界的？",
+    "把前面聊过的设定串成一段别人能看懂的介绍",
+    "你觉得还缺什么，才敢真的进去扮演？",
+  ],
+};
+
+/**
+ * 每一步都要说清「为什么现在聊这个」和「它帮后面的故事什么」。
+ * 这不是文案装饰：界面上给玩家看，发送时也塞给模型——否则 AI 只会照着步骤名
+ * 吐一堆孤立的设定，玩家收下十张卡也不知道它们彼此有什么关系。
+ */
+export const WORLD_SETUP_PURPOSES: Record<ExploreStep, { why: string; helps: string; example: string }> = {
+  opening: {
+    why: "先定这是个什么地方、什么调子——后面的规则、人物和事件都得长在同一块地上。",
+    helps: "开场第一句就照这个调子写；玩家问「这是哪」时，AI 不会临时编一个不搭的地方。",
+    example: "药铺开在乱葬岗旁，活人绕着走，掌柜只跟死人做生意。",
+  },
+  worldview: {
+    why: "先立铁律：什么不可违背、谁说了算、普通人怎么活。后面所有选择和后果都按它裁。",
+    helps: "玩家做事前，AI 知道什么能成、什么不能，不会今天能复活明天又不能。",
+    example: "名字可以当钱花，被收走名字的人会从所有人的记忆里消失。",
+  },
+  map: {
+    why: "把能走到的地方摆出来——势力要占地方，人物要有落脚点，事件要有发生地。每处还要埋三层皮：明面是什么、夹层谁在牟利、暗层藏着哪个神秘组织，配一句触发词。",
+    helps: "走到哪都能翻出一条暗线：「到临江渡可能撞见地听会」不是硬塞，是地图本来就写好了。域界也认地方——守了三十年的断桥，守桥人的域天然强三分。",
+    example: "临江渡：明面漕帮、夹层私盐商、暗层地听会；触发词「无字碑、夜香、失踪船」。",
+  },
+  factions: {
+    why: "地方有了，才谈得上谁在这些地方争什么。势力不是空名，是玩家会碰到的人和麻烦。",
+    helps: "玩家要找人、谈条件、树敌时，AI 知道对方要什么、为什么挡路。",
+    example: "引路人替活人跑腿抓药，药铺不认他们的名字，两边互相用又互相防。",
+  },
+  power_system: {
+    why: "不是列招式：要定力量从哪来、用一次付什么、谁有资格开「域界」——域界是心象的具象化，只有最强的那批人碰得到。还要把「叠势十三式」这类陷阱型能力说透：前十二招不是打空，是叠加到第十三招一起爆。",
+    helps: "后面每一场都是死斗，不是切磋：谁能开域、域内规则是什么、反转卡术与卡术反转怎么翻、极之卡拿什么去赌——全靠这一步给参照。没定清，打斗就只剩互相报招名。",
+    example: "无量空册（界内灌满垃圾信息）／破万法（界内能力无效）／生生不息（他想让谁复生谁就复生）；叠势十三式一生只有三次出其不意；反转卡术反回去多少就自噬多少。",
+  },
+  plot_thread: {
+    why: "写一段已经发生过的具体事（时间、地点、人、后果）。它是这个世界的样例：定笔法、定代价的分量，也让模型知道「这种事在这里通常怎么收场」。",
+    helps: "后面推新事件时照它的风格和因果尺度走，但只做参考、不照抄——新事仍由玩家的选择长出来。",
+    example: "三年前霜降后第七天，王老实拿名字换药救儿子；药到了，整条东街从此忘了他。",
+  },
+  protagonist: {
+    why: "前面有了地方、人、规矩和旧事，现在才问：你在这段历史里是谁？",
+    helps: "AI 知道你的身份、处境和别人怎么看你，第一幕就能把你放进具体关系里。",
+    example: "药铺伙计，从小在柜台后长大，见过太多被抹掉的名字。",
+  },
+  golden_finger: {
+    why: "你凭什么活过第一幕？底牌要有边界，不然第二幕就没戏了。",
+    helps: "开局有抓手，但每次用都要付账；AI 不会把底牌写成万能钥匙。",
+    example: "能记住被抹掉的名字——但每记一个，自己也忘掉一件事。",
+  },
+  core_conflict: {
+    why: "谁在逼你、不管会怎样——这是接下来三十章压力从哪来。",
+    helps: "每轮都有事可做；玩家的选项围着这件事长，而不是在世界里散步。",
+    example: "有人想打开黑陶罐把名字放回去，掌柜不许，你夹在中间。",
+  },
+  free_talk: {
+    why: "补前面聊不进去的东西，或者把最想加的一条钉死。",
+    helps: "进去之前最后校准一遍，避免" + "带着缺口开局。",
+    example: "把上面几条串成一段别人读得懂的设定说明。",
+  },
+  currency: {
+    why: "小说侧的经济账，游戏世界设定里用不到。",
+    helps: "无。",
+    example: "",
+  },
+};
+
+/**
+ * 塞进 config.direction，借探讨页那套提示词的「用户创作方向」通道
+ * 把 AI 从"写小说"掰到"搭一个能进去活的舞台"。
+ * 不改后端：这是前端能做的最大 steer。
+ */
+export const WORLD_SETUP_DIRECTION = [
+  "这是一本可玩的游戏本（第一视角扮演）的世界设定，不是连载小说。",
+  "我们正在搭一个玩家能进去活的舞台：所有设定必须具体到能当场做选择——在哪里、有谁、付出什么、发生过什么。",
+  "优先给能直接落地的规则、场景、人物处境和具体事例；不要写" + "泛泛的世界观套话，不要替玩家决定他下一步怎么做。",
+  "每次输出至少给一条能被记住的具体细节（名字、时间、地点、代价、后果）。",
+].join("");
+
+const joinItems = (list: AdoptedItem[]): string =>
+  list.map((i) => `【${WORLD_SETUP_LABELS[i.step]}】${i.title}：${i.content}`).join("\n\n");
+
+const pick = (adopted: AdoptedItem[], steps: ExploreStep[]) =>
+  adopted.filter((a) => steps.includes(a.step));
+
+/**
+ * 开局门槛：不能"聊两句就莫名其妙直接开始"。
+ * 必须有世界（基调/规则）+ 至少一条已经发生过的事（事例故事），再凑够 3 条设定。
+ */
+export function setupReadiness(adopted: AdoptedItem[]) {
+  const list = Array.isArray(adopted) ? adopted : [];
+  const hasWorld = list.some((a) => a.step === "opening" || a.step === "worldview");
+  const hasStory = list.some((a) => a.step === "plot_thread" || a.step === "free_talk");
+  return {
+    count: list.length,
+    hasWorld,
+    hasStory,
+    ready: list.length >= 3 && hasWorld && hasStory,
+  };
+}
+
+export interface SagaCreatePayload {
+  mode: "explore";
+  title: string;
+  synopsis: string;
+  characters: Array<{ name: string; role: string; background: string }>;
+  lore: Array<{ title: string; content: string }>;
+  /**
+   * 前置地理骨架（2026-11-28）：一行一条链，最外层在前。
+   * 原样传给建本接口，存进快照——开局第一次进地图就是三层。
+   */
+  geoChain?: string;
+  outline: string;
+  playAsName?: string;
+  chapterTitle: string;
+}
+
+/**
+ * 把设定卡映射成游戏本创建载荷（POST /api/game/saga 的 explore 模式）。
+ * 事例故事同时进 synopsis 与 lore：开场提示词读 synopsis，长期世界书读 lore——
+ * 只放一处的话，另一边就"看着有设定，实际没读到"（本项目反复踩的静默失效）。
+ */
+export function buildSagaPayload(
+  adopted: AdoptedItem[],
+  opts: { title?: string; playAsName?: string; geoChain?: string } = {},
+): SagaCreatePayload {
+  const list = Array.isArray(adopted) ? adopted : [];
+  const world = pick(list, ["opening", "worldview", "core_conflict", "golden_finger"]);
+  const story = pick(list, ["plot_thread", "free_talk"]);
+  const rules = pick(list, ["worldview", "factions", "power_system", "map", "plot_thread", "free_talk"]);
+  const protagonist = pick(list, ["protagonist"])[0];
+
+  // 卡片标题常写「主角·苏砚」「伙计·阿槐」——名字在后面，不是前面。
+  // 泛称（主角/玩家/伙计）一律不算名字，否则会把"伙计"当成角色名送进引擎。
+  const nameFromCard = protagonist
+    ? (protagonist.title
+        .split(/[·:：\-—\s（(]/)
+        .map((s) => s.trim())
+        .filter((s) => s && !/^(主角|主人公|玩家|我|你|某人|伙计|角色)$/.test(s))
+        .slice(-1)[0] || "")
+    : "";
+  const playAsName = opts.playAsName?.trim() || nameFromCard || undefined;
+  /**
+   * 地理骨架：玩家填了就用他填的；没填就从「地理据点」那几张卡里认——
+   * 卡片标题常常就是「东荒 › 天神州 › 天临城」这种写法，直接用。
+   * 都不像就留空，退回"走到才长"的老办法，不编。
+   */
+  const mapCards = pick(list, ["map"]);
+  const typedChain = String(opts.geoChain || "").trim();
+  const fromCards = mapCards
+    .map((a) => `${a.title || ""}${/[›>→／\/—]/.test(a.title || "") ? "" : ` ${a.content || ""}`}`)
+    .filter((s) => /[›>→／\/—]/.test(s))
+    .join("\n")
+    .trim();
+  const geoChain = typedChain || fromCards || undefined;
+
+  return {
+    mode: "explore",
+    title: opts.title?.trim() || "未命名世界",
+    synopsis: [...world, ...story].length ? joinItems([...world, ...story]) : "",
+    characters: protagonist
+      ? [{ name: playAsName || "主角", role: "玩家扮演", background: protagonist.content }]
+      : [],
+    lore: rules.map((a) => ({ title: `${WORLD_SETUP_LABELS[a.step]} · ${a.title}`, content: a.content })),
+    ...(geoChain ? { geoChain } : {}),
+    outline: story.length ? joinItems(story) : joinItems(pick(list, ["opening"])),
+    playAsName,
+    chapterTitle: "第一章",
+  };
+}
+
+/* ────────────────────────────────────────────────────────────
+ * 意图路由：用户一句话可能同时问「世界观 + 角色卡 + 战斗体系」。
+ * 不能因为当前停在「世界规则」，就把域界卡也贴成世界规则——
+ * 真机聊出来过：Discord 式的错标签会让后面的世界书全是乱的。
+ * 这里按关键词把话题归到它该去的步骤，按出现顺序返回。
+ * ──────────────────────────────────────────────────────────── */
+const INTENT_RULES: Array<{ step: ExploreStep; re: RegExp }> = [
+  { step: "power_system", re: /功法|能力|域界|领域|心象|心卡|技卡|势卡|奇卡|极之卡|反转|战斗|打斗|死斗|斗法|破万法|无量空册|生生不息|叠势|招式|内力|境界|特级|杀招|克制/ },
+  { step: "protagonist", re: /角色卡|人物|主角|扮演|你是谁|身份|人设|我扮演/ },
+  { step: "plot_thread", re: /事例故事|已经发生过|旧事|前传|传闻|那一年|三年前|历史|过去的事/ },
+  { step: "factions", re: /势力|组织|门派|世家|皇朝|朝廷|武林|隐者|帮会|商会|阵营|神秘组织/ },
+  { step: "map", re: /地图|地点|地理|据点|城|渡口|断桥|山谷|荒|裂口|地盘|地方/ },
+  { step: "core_conflict", re: /矛盾|冲突|敌人|追杀|危机|逼你|威胁|主线|麻烦/ },
+  { step: "golden_finger", re: /依仗|底牌|金手指|天赋|优势|外挂/ },
+  { step: "worldview", re: /世界观|世界规则|铁律|规矩|法则|谁说了算|秩序|时代/ },
+  { step: "opening", re: /基调|氛围|画风|风格|一个世界|什么调子/ },
+];
+
+export function detectIntents(text: string): ExploreStep[] {
+  const out: ExploreStep[] = [];
+  for (const rule of INTENT_RULES) {
+    if (rule.re.test(text) && !out.includes(rule.step)) out.push(rule.step);
+  }
+  return out;
+}
+
+/**
+ * 反馈类话语（否掉上一批、要求换、纠正语气）不是新话题，不该被里面的
+ * 某个词带去别的步骤——不然用户说"这几张不满意，别黑深长"，
+ * 就因为"深"字跳到力量体系，卡就贴错地方了。这种时候贴在用户当前那一步。
+ */
+const FEEDBACK_RE =
+  /^(?:换一批|换几个|再给|重来|不满意|不喜欢|不是这个|不对|改一改|换个|重新|继续|接着|就这样|可以|好的|行)/;
+
+export function primaryIntent(text: string, fallback: ExploreStep): ExploreStep {
+  if (FEEDBACK_RE.test(text.trim())) return fallback;
+  return detectIntents(text)[0] ?? fallback;
+}
+
+/** 大纲/设定稿解析结果 → 设定卡。每条都按内容归到它该去的步骤。 */
+export function mapOutlineToAdopted(input: {
+  characters?: Array<{ name?: string; role?: string; background?: string }>;
+  loreEntries?: Array<{ title?: string; content?: string }>;
+  plotOutline?: string;
+}): AdoptedItem[] {
+  const out: AdoptedItem[] = [];
+  const push = (step: ExploreStep, title: string, content: string) => {
+    if (!title.trim() || !content.trim()) return;
+    out.push({ id: `import_${out.length}_${Date.now()}`, step, title: title.trim(), content: content.trim(), timestamp: Date.now() });
+  };
+  for (const c of input.characters || []) {
+    push("protagonist", c.name?.trim() || "未名角色", [c.role, c.background].filter(Boolean).join("："));
+  }
+  for (const l of input.loreEntries || []) {
+    const text = `${l.title || ""} ${l.content || ""}`;
+    push(primaryIntent(text, "worldview"), l.title?.trim() || "世界设定", l.content?.trim() || "");
+  }
+  if (input.plotOutline?.trim()) push("plot_thread", "事例故事 · 大纲梗概", input.plotOutline);
+  return out;
+}

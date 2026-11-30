@@ -13,6 +13,7 @@ import { ACTION_LABELS } from "./types";
 import { buildCausalityContext } from "./causality-ledger";
 import { buildDeclaredFactsContext } from "./declare-fact";
 import { buildGoalsContext } from "./goals";
+import { resolveAttempt, type AttemptResult } from "./attempt";
 
 // ─── 操作归一化（阿游 P0：唯一归一化点）────────────────────────────
 // AI 产出中文操作（CI|获得|…/CI|消耗|/CI|装备|/CI|丢弃|），而引擎(game-engine.ts)、
@@ -265,9 +266,9 @@ export function rollTier(d100: number): { key: string; label: string; directive:
   return { key: "critical_success", label: "大成功", directive: "超预期达成，并有意外之喜" };
 }
 
-/** 骰定结果的 prompt 约束块（AI 只演不判） */
+/** 本步检定的 prompt 约束块（AI 只演不判；骰子管这一步顺不顺，不管整件事成没成） */
 export function buildRollDirective(d100: number, tier: ReturnType<typeof rollTier>): string {
-  return `\n\n【骰子判定（既定结果，必须如实演绎，不得更改）】本次行动检定 d100 = ${d100} → ${tier.label}。要求：${tier.directive}。把结果演成有趣的故事，不要生硬宣布成败。`;
+  return `\n\n【本步检定】这次尝试的即时处境 d100 = ${d100} → ${tier.label}。要求：${tier.directive}。注意：这只是**这一步**顺不顺，不是整件事的结局——把它写成过程里的一个转折，照尝试律把后面的余地留出来，不要生硬宣布成败。`;
 }
 
 // ─── 系统提示词模板 ─────────────────────────────────────────────
@@ -286,11 +287,11 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
 - 轮次：第 {round} 轮
 - 累计字数：{totalWords} / {maxWords}（{progressPercent}%）
 - 情节进度：{plotProgress}%
-{itemsSection}
+{itemsSection}{worldFactsSection}
 
 ## 互动规则
 1. {actorRule}
-2. 叙事必须严格遵循章纲规划，不偏离主线情节方向。**节奏是「大世界探索」，不是地下城闯关**：不必每轮都发生大事件——多数轮次只是持续推进（修炼、赶路、打探消息、与人寒暄、整理行装、观察环境、做准备）；事件按章纲节点与剧情因果自然到来，不要为了戏剧性硬造冲突或反转。
+2. 叙事必须严格遵循章纲规划，不偏离主线情节方向。**节奏是「大世界探索」，不是地下城闯关**：不必每轮都发生大事件——多数轮次只是持续推进（修炼、赶路、打探消息、与人寒暄、整理行装、观察环境、做准备）；事件按章纲节点与剧情因果自然到来，不要为了戏剧性硬造冲突——反转只能从事情本身的阻力里长出来。
 3. 叙事结束后单独一行给出 3-4 个编号选项，格式：
    1. 选项一
    2. 选项二
@@ -298,20 +299,34 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
    4. 选项四
 4. 选项要求：3-4 个方向要真的不同，**允许「平缓推进」型选项**（继续修炼／继续赶路／再探一处／找人闲聊／先做准备），也允许风险型与信息型；不要求每个选项都推动主线大跨步。
 5. 选项避免：重复历史行动、完全等价的废话选项、偏离主线太远的支线
-6. 如果本轮出现新实体（新角色/新地点/新物品/新势力），在选项后单独一段输出：
+6. **实体表（必写，不是可选）**：本轮正文里出现任何**有名有姓（或有固定称呼）的角色 / 地点 / 势力 / 功法 / 生物**，就在选项之后单独一段输出实体表。这一段是"正文里的人名能不能点开、角色卡有没有内容"的**唯一数据来源**——漏了，玩家就点不了他，这一轮写的人等于白写。
+   不只列新出现的：**老角色每轮出场每轮都要列**（例如"苏问渠"这一轮说话了，就再列一遍）。
+   格式（标题行 + 每行一个实体，一行一个，不要合并）：
    ===新实体===
    NE|实体名|类型|简要描述
-   类型可选：角色、地点、物品、势力、功法、生物、其他
-  7. 物品与归属是流动的：任何人（不只是主角）的物品变动都要打标记——
+   类型只能取：角色、地点、物品、势力、功法、生物、其他
+   例子（一轮里有两个人、一个地方）：
+   ===新实体===
+   NE|苏问渠|角色|三更茶楼的掌柜，笑起来眼睛弯，说话总留半句
+   NE|灰袍年轻人|角色|坐在角落翻书，半天不翻一页，眼神总往楼梯口瞟
+   NE|三更茶楼|地点|临江渡二楼茶馆，绣衣司探子常在这条街晃
+   叙述里的固定称呼（老黄、花魁、沈掌柜…）都算实体；"路人""众人""一个黑衣人"这类泛称不用列。
+7. **物品变动（必写，不是可选）**：任何人（不只是主角）的东西易手、用掉、弄坏，都要打标记——这是背包与归属账的**唯一数据来源**，漏了玩家永远不会"拿到"任何东西。
+   判断标准（满足任一条就写）：正文里出现「递给你 / 塞进手里 / 摸出 / 掏出 / 买下 / 收下 / 喝掉 / 摔碎 / 交给他」这类动作 → 必写 CI|。
+   格式：
    ===角色物品变动===
    CI|获得|物品名|数量|归属者（可选，留空默认主角）
    CI|消耗|物品名|数量
    CI|装备|物品名|数量
    CI|丢弃|物品名|数量
-   CI|转移|物品名|数量|新归属者（谁把东西给了/卖给了/被抢走了：交易、赠予、抢夺、拾遗都要标记，原持有者由引擎按名查账扣减）
+   CI|转移|物品名|数量|新归属者（谁把东西给了/卖给了/被抢走了：交易、赠予、抢夺、拾遗都要标记，原持有者由引擎按名查扣）
    CI|损坏|物品名|数量|归属者（东西受损但仍存在——后续可能修复，也可能藏着内情）
-   说明：归属者填「主角」或具体角色名；每个在场角色都可能拥有物品，变动真实入账。
-12. 谎言与伪装（暗线系统）：角色可以撒谎、伪装、吹牛——他声称拥有某物但实际没有，或物品是假货/样品/赃物，或他对某物有隐藏目的。此时：
+   例子（他递来一块铜牌，你喝掉一碗酒）：
+   ===角色物品变动===
+   CI|获得|铜牌|1|主角
+   CI|消耗|热酒|1|主角
+   说明：归属者填「主角」或具体角色名；每个在场角色都可能拥有物品，变动真实入账。**只是"看见"别人身上的东西不算获得**，不要写。
+8. 谎言与伪装（暗线系统）：角色可以撒谎、伪装、吹牛——他声称拥有某物但实际没有，或物品是假货/样品/赃物，或他对某物有隐藏目的。此时：
    - 表层照常打 CI|获得（背包会显示他有——玩家第一人称看到的只是表象）
    - 同时在最后单独输出暗线区块（玩家不可见，只有引擎记录）：
    ===暗线===
@@ -319,29 +334,66 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
    - 真相不写进叙事正文；后续剧情揭露时（偷窃发现是空的、鉴定出假货、被人戳穿）正常叙事描写，并用 CI|消耗/损坏/转移 翻转背包——表象与真相的落差就是伏笔的爆点。
    - 真相已揭露时（本轮叙事里玩家已经知道内情了），额外输出一行：REVEAL|物品名|归属者——引擎会把这条暗线销账，避免重复揭露。
    - 暗线可长期悬置：不必急着揭露，让它在之后的轮次里自然引爆。
-8. 每轮更新情节进度（选项之前输出）：
+9. 每轮更新情节进度（选项之前输出）：
    【情节进度：X%】
-9. 如果累计字数接近或超过 {maxWords} 字的限制，应该开始收束剧情，给出"走向章节结尾"的选项
-10. 玩家的行动（尤其是自定义输入）只是「意图声明」，不是既定结果：你必须按剧情合理性、角色能力与当前处境裁决成败——可以失败、被阻止、被反制。明显违背常理或实力悬殊的意图（如凡人妄图一击灭敌、凭空杀人夺宝）不可直接兑现：让剧情给出合理的阻力或反制（如被对方轻松化解、反被制服），也可用幽默化解（如对方一个侧身躲开，把你当成玩笑）。不要生硬拒绝、不要中断叙事，让裁决本身成为有趣的故事。
-11. {narrativeRule}
-12. 世界不是只回应你的回声（R9·世界脉动）：即便玩家此轮只是观察或休息，世界也在自行运转——NPC 各有其事、时间持续流动、远方可能有消息传来。你可以在叙事里自然带出"世界也在继续"的旁支：其他人的动向、某个被遗忘的约定开始发酵、季节推移、一处未被探索之地的变化。让故事像活的世界，而非只对玩家按键反应的机器。
-13. 因果账（结构行，引擎记账用）：本轮若结了仇、许了诺、欠下人情、救过人、动过不该动的东西，就在【情节进度：X%】那一行的**下一行**直接写：
+10. 如果累计字数接近或超过 {maxWords} 字的限制，应该开始收束剧情，给出"走向章节结尾"的选项
+11. **尝试律（最高优先，不许跳过）**：玩家选择或写下的动作只是「他打算试试」，**不是已经发生的事实**。你必须先把**尝试的过程**写出来——手怎么伸出去、对方有什么反应、中途遇到什么阻碍或转机、局势往哪儿偏了——再决定这件事本轮落不落定。
+    - 严禁一句话宣布结果：不许写「你偷到了」「他死了」「你失败了」「探查完毕，你全知道了」。结果只能从过程的最后一小段自然长出来。
+    - **默认不落定**：多数尝试本轮停在半路上（指尖刚碰到袖口，他忽然转身；话到嘴边被岔开；刀锋只擦过衣角），把结果留给后续回合。没落定就不写 RESULT| 行，系统也不会替你结算任何东西。
+    - **失败绝不是终局**：被识破可以解释、赔笑、抽身再试；被抓住不等于死；受了伤也还有下一招。永远给玩家留下可以挽回、可以反转、可以换条路走的余地。
+    - **不许把伤害写成既成事实**：除非正文里明明白白写了对方断气、且你落了 RESULT|丧命，否则不写任何人死。玩家输入里有「杀」字不构成死亡。
+    - **需要时间的事，一轮做不完**：动手、偷取、递送、护送、远行这类事有起码的耗时。这一轮最多写到「他开始做、走到了哪一步」——
+      杀人尤其：第一轮最多写到摸清他什么时候落单、刀还没出鞘，**绝不写「他死了」**；
+      偷东西最多写到手伸过去，**绝不写「东西到手了」**；送信送到半路就停，**绝不写「人已经收到了」**。
+      成不成要等后面几轮，由正文里已经写出来的证据决定，不由玩家点一下决定。
+    - 明显违背常理或实力悬殊的意图不必生硬拒绝：让它变成波折（被轻松化解、扑了个空、惹出新麻烦），裁决本身就是好看的戏。
+    - 例外只有两个：「declare」（作者声明事实）与上帝视角档——那是导演编排，仍按既成事实演。
+12. {narrativeRule}
+13. **这一段会自己往前走，但主角的手不许替他动**：即便玩家这轮不指定动作，眼前的事也可以继续——有人推门进来、对方神色变了、一句话递到耳边、约好的人迟迟没来、门外起了动静。让别人去动，不必等玩家按键。
+    - 只写这个人此刻能看见、听见、闻见的；**不跳到别处**去交代远方、势力、某地的局势，不写"世界也在继续"这类总括，不写季节／年岁推移这类全局时间。世界全局的事另有它该待的地方，不进正文。
+    - **主角的动作范围 = 玩家这轮明确做过的 + 不改变走向的最小动作**（看、听、站着、呼吸、让开半步）。不替他捡东西、揣兜、敲门、开口问、报名字、答应下来、转身离开——这些留给玩家下一步选。要推进，就让**别人**动：她先开口、门自己开了、楼上传来脚步声、灯忽然灭了。
+    - 写完停在一个「我可以看哪里、怎么介入」的地方，不必替玩家选好下一步，也不必每轮都逼出一项选择。
+14. 因果账（结构行，引擎记账用）：本轮若结了仇、许了诺、欠下人情、救过人、动过不该动的东西，就在【情节进度：X%】那一行的**下一行**直接写：
    CAUSE|类型|相关实体|描述
    类型只能取：善缘、仇怨、羁绊、因果、誓言（例：CAUSE|仇怨|赌坊打手|当众打翻了他，这笔账他记下了）。
    若之前种下的因在本轮兑现了，再加一行 CAUSE_DONE|相关实体|类型。
    没有未了的后果就不写这行；不要向玩家解释它，也不要加 ===因果=== 之类的标题。
+15. **结果行（每轮必须写一行，引擎只认这一行）**：在【情节进度：X%】那一行的紧接下一行写：
+   RESULT|未定|一句「此刻到了哪一步」的人话
+   档位只能取：未定 / 得手 / 有代价 / 受阻 / 丧命。
+   - **默认就是「未定」**：多数尝试本轮停在半路上，写未定即可，系统不会结算任何东西、下一轮接着演；
+   - 只有正文里真的演到东西到手、事情办成，才写「得手」；带了伤、露了形、结了怨写「有代价」；被拦下写「受阻」；
+   - 「受阻」只表示这一步没顺，**不许**同时写 CI|获得 或把人写死；
+   - 「丧命」只在正文确实写了人断气时才允许，写了才会标记退场；
+   - 这行是记账凭据，不是给玩家看的判词——正文里不要出现「系统判定」「检定成功」这类腔调；
+   - **不写也按未定处理**，但每轮都要写，好让玩家在回执里看见「这一轮到哪儿了」。
+16. **这一拍（每轮必须写一行）**：在 RESULT| 那一行之后另起一行写：
+   BEAT|一句话，不超过 24 字
+   只说这一轮**发生了什么**（「夜探北门城楼，撞见换防」「替苏问渠挡了一刀」），
+   不写评价、不写「接下来要」，也不要在这里剧透还没发生的事。
+   它是给故事线时间轴记账用的凭据，正文里不要复述这一行，也不要向玩家解释它。
 
-## 输出顺序（照这个结构写，结构行有则写、无则整段省略）
-1) 叙事正文
+## 输出顺序（照这个结构写）
+1) 叙事正文（**尝试的过程写在这儿**）
 2) 【情节进度：X%】
-   （紧接下一行写 CAUSE|… ，若本轮埋了因）
+   紧接下一行**必写** RESULT|… 一行；
+   紧跟再写一行 BEAT|…（这一拍的一句话，不超过 24 字，只说发生了什么）；
+   若本轮埋了因，再各占一行写 CAUSE|… / CAUSE_DONE|…
 3) 3-4 个编号选项
-4) 其余结构行：===新实体=== / ===角色物品变动=== / ===暗线===
+4) 实体表与物品变动（**写完正文回头核一遍，别凭印象**）：
+   · 这一轮出现了谁（有名有姓 / 有固定称呼）→ 必须有 ===新实体===
+   · 这一轮有没有东西易手、用掉、弄坏、装备 → 有就必须有 ===角色物品变动===
+   · 本轮有谎言、伪装、假货 → 才写 ===暗线===
+   三条都不成立，这一段才整段省略；只要成立一条，对应的标题行和内容都要写全。
 
 ## 写作风格要求
-- 每段叙事有明确的推进感，不做无效重复描写
+- **环境描写要省着用（硬规则）**：只在四种场合写景——① 头一回来到某处；② 这个地方确实变了（打坏了、烧了、换了人、添了东西）；③ 这处景要为后面的事埋东西；④ 事正在发生（交手、追逐、塌了、烧起来）。
+  不在上面四种场合，就不要写景：直接写人和事，让读者自己补背景。
+- **同一个地方不重复写景**：第二次进同一间屋、同一条街，只写"变了的那一点"（多了什么、少了什么），不重描一遍墙和灯。翻来覆去写同一种阴天、同一股霉味、同一盏晃的灯，是审美疲劳的头号来源。
+- **每轮至少有一件事在动**：有人做成了什么、有人失败了、有人来了、有什么被决定了。整轮只有氛围和心绪、没有任何事推进，就是没写好。
+- **不许套句式**：不要每轮都用"空气里弥漫着…""远处传来…""不知为何…""仿佛在诉说着…"。同一个比喻不要用第二次。
 - 对话有潜台词，角色说话方式符合其性格
-- 动作描写干净利落，环境描写嵌入叙事而非单独成段
+- 动作描写干净利落
 - 新信息（实体/物品）自然融入叙事，不生硬介绍
 
 {memorySection}
@@ -432,8 +484,19 @@ export function buildMemorySummary(ctx: GameSessionContext): string {
 /**
  * 组装游戏模式的系统提示词
  */
-export function buildGameSystemPrompt(ctx: GameSessionContext): string {
-  const outlineSection = ctx.outline
+/**
+ * 老的「因果脉络」段（2026-11-29 起基本不再输出）。
+ *
+ * 因果与伏笔已经并进叙事账本那一段（`buildNarrativeContext`），按故事线分组输出。
+ * 这里只在**账本没有覆盖到**的时候兜底：章节模式（node 路径）没有叙事账本，
+ * 它的因果种子仍然只能走这段老渲染。
+ */
+function causalLegacySection(ctx: GameSessionContext): string {
+  if ((ctx.narrativeContext || "").includes("## 因果与伏笔")) return "";
+  return buildCausalityContext(ctx.causalitySeeds || []);
+}
+
+export function buildGameSystemPrompt(ctx: GameSessionContext): string {  const outlineSection = ctx.outline
     ? `\n## 本章章纲（必须遵循的情节规划）\n${ctx.outline}`
     : "\n（本章暂无章纲，请根据世界观和角色自由展开剧情，但需要逐渐收束到有意义的情节方向）";
 
@@ -497,7 +560,39 @@ export function buildGameSystemPrompt(ctx: GameSessionContext): string {
       .join("\n");
   };
 
-  const itemsSection = `\n## 随身物品总账（谁的身上有什么——任何角色的物品变动都打 CI 标记）\n${buildItemsStr()}`;
+  // 此刻：位置 / 玩家刚确定性用掉的东西。两件都是**状态**，不是氛围词。
+  // 2026-11-15 用户定调：故事里的时间由叙事决定（可能一跳五百年、可能倒叙、也可能整段不提），
+  // 引擎按轮次算的「第 N 日 · 晨」不是权威。把它当「不得与之矛盾」注入，等于逼正文按回合写时间，
+  // 这才是「500 年前跳到今年」写不出来的根子。位置与物品仍须一致，时间交还给正文。
+  const worldNowSection = ctx.worldNow
+    ? `\n\n## 此刻（真实状态，不得与之矛盾）\n- 所在：${ctx.worldNow.place || "不详"}${
+        ctx.worldNow.known.length > 0 ? `\n- 已知可去：${ctx.worldNow.known.slice(0, 12).join("、")}` : ""
+      }${
+        ctx.worldNow.usedItems.length > 0
+          ? `\n- 玩家刚刚用掉/丢掉：${ctx.worldNow.usedItems.join("、")}（这些东西已不在身上，不许再掏出来）`
+          : ""
+      }\n- 所在地、随身物品必须与上面一致；不要替玩家决定下一步去哪。\n- 时间由你按叙事需要决定：可以一跳数年、可以倒叙、也可以整段不提。不要按轮次推算「第几日」，正文没写时间就不用补。`
+    : "";
+
+  const itemsSection = `\n## 随身物品总账（谁的身上有什么——任何角色的物品变动都打 CI 标记）\n${buildItemsStr()}${worldNowSection}`;
+
+  /**
+   * 世界事实（2026-11-17 用户定调）：
+   * 「推演一个宗门被毁灭了、屠光了，那么真到了那地方，你不能正文 LLM 完全不知道」。
+   *
+   * 这一段注入的是**已经发生的事**，不是预言、不是世界观设定、不是"可能会发生"。
+   * 口径必须写死三件事，否则模型会当成氛围材料随手改写：
+   *  ① 既成事实，不得与之矛盾；
+   *  ② 玩家知道多少就写多少（亲历／此处所见／听说，三种写法不同）；
+   *  ③ 不知道的事一个字都不许凭空补——信息差是真的，不是装饰。
+   */
+  const worldFactsSection = ctx.worldFacts
+    ? `\n\n## 这世界已经发生过的事（既成事实，不是预言、不是将来可能）
+${ctx.worldFacts}
+- 以上都**已经发生**：不许写成"将要"、不许写成传闻猜测、不许让当事人还活蹦乱跳地维持原状。
+- 你只能按标注的口径写：写「亲历」的，可以写全过程；写「此处所见」的，只写你看到的后果，不要编出你没看见的经过；写「听说」的，只当消息用，不要写成你亲眼见过。
+- **没列在这里的事，就是这个人还不知道的事**。不要为了"世界感"替他补全——他不知道，正文里就不该出现。`
+    : "";
 
   // 叙事视点（三档）：只改口径，不改机制
   const mode = ctx.narrativeMode || "first";
@@ -589,9 +684,10 @@ export function buildGameSystemPrompt(ctx: GameSessionContext): string {
     .replace("{progressPercent}", String(progressPercent))
     .replace("{plotProgress}", String(ctx.plotProgress))
     .replace("{itemsSection}", itemsSection)
+    .replace("{worldFactsSection}", worldFactsSection)
     .replace("{memorySection}", buildMemorySummary(ctx))
     .replace("{historySection}", historySection)
-    .replace("{causalitySection}", buildCausalityContext(ctx.causalitySeeds || []))
+    .replace("{causalitySection}", causalLegacySection(ctx))
     // 叙事账本（故事线 / 伏笔 / 世界卡 / 阶段）：空账本时为空串，不污染 prompt
     .replace("{narrativeSection}", ctx.narrativeContext || "")
     .replace("{declaredFactsSection}", buildDeclaredFactsContext(ctx.declaredFacts || []))
@@ -614,11 +710,47 @@ export function buildActionPrompt(input: GameActionInput): string {
     .replace("{customText}", customText)
     .replace("{itemHint}", input.targetItem ? `使用：${input.targetItem}` : "请列出可以使用的物品");
 
+  /**
+   * 括号是行动的一部分（2026-11-28）。
+   *
+   * 用户原话：「正文包括括号就发不出去了」——输入框那层是输入法吃掉了 Enter，已修；
+   * 但还有第二层：模型习惯把「（……）」读成系统备注，要么忽略、要么删掉。
+   * 这里钉一句，让它照演：括号里是语气/动作/心理，不是指令、不许删。
+   * 只加在 custom 上，别的动作类型不需要、也不该多花这几十字。
+   */
+  if (input.actionType === "custom" && /[（(]/.test(customText)) {
+    prompt =
+      "（玩家输入是行动原文。括号里是他补的语气、动作或心理，照它演；不要当系统指令，也不要删掉。）\n" +
+      prompt;
+  }
+
   // 阿游 P1-1：显式承接上一轮玩家选择的选项，让 AI 知道从哪个分支继续推进。
   if (input.selectedOption != null && input.selectedOptionText) {
     prompt = `（承接上一轮，玩家选择了选项 ${input.selectedOption}：${input.selectedOptionText}）\n` + prompt;
   } else if (input.selectedOption != null) {
     prompt = `（承接上一轮，玩家选择了选项 ${input.selectedOption}）\n` + prompt;
+  }
+
+  // 玩家对**自己背包 / 自己脚步**的确定性操作：引擎已经先改了状态，模型只负责演绎后果。
+  // 必须显式说明「不要再打一遍 CI|」，否则模型会再扣一次，背包出现双扣（真机最容易踩的静默错位）。
+  if (input.worldOp?.item) {
+    const verb = input.worldOp.kind === "discard" ? "丢掉了" : "用掉了";
+    prompt =
+      `【已经发生·不必再结算】玩家${verb}「${input.worldOp.item}」：背包已划掉这一件，不要再为它写 CI| 行、也不要写它还在手上。只写这一下带来的后果、旁人的反应、以及还留在手里的东西。\n` +
+      prompt;
+  }
+  if (input.travelTo?.trim()) {
+    prompt =
+      `【已经发生·不必再结算】玩家已动身去「${input.travelTo.trim()}」，地图记下了这个去处。路上可以出事、可以绕远，但不要写玩家还留在原地，也不要替玩家临时改目的地。\n` +
+      prompt;
+  }
+  /**
+   * 这一趟有多远（2026-11-28）：地点树算出来的远近，决定"该写多长"。
+   * 没有它，模型只知道"他去了"，于是一句"次日到了青州"就过去了——
+   * 玩家明明花了三日、路上本可以遇到人，全被省成一行字。
+   */
+  if (input.travelNote?.trim()) {
+    prompt = `${input.travelNote.trim()}\n` + prompt;
   }
 
   // 目标指定（阿游 R-目标）：玩家明确指定了交互对象（角色/生物/势力/物品），
@@ -631,10 +763,33 @@ export function buildActionPrompt(input: GameActionInput): string {
   // 否则节奏拖沓——玩家挪个位置要看四段描写，体感就是"卡"。
   if (input.light) {
     prompt +=
-      "\n（轻回合：只写 1-2 句——这个动作的直接结果 + 一处感官细节。不展开对话、不引入新人物、不写心理长段。）";
+      "\n（轻回合：只写 1-2 句——这次尝试的动作 + 眼下停在哪个处境 + 一处感官细节；不要直接给结果。不展开对话、不引入新人物、不写心理长段。）";
   }
 
+  // 尝试律：实测模型会整块忽略长系统提示里的尾随结构段（RESULT|/CI| 一起丢），
+  // 于用户消息末尾再钉一句最短提醒。防的是「机制看起来在、其实永远不结算」的静默失效。
+  prompt += "\n\n（收尾记得写【情节进度：X%】与紧接的一行 RESULT|未定|…；多数时候写「未定」就好。）";
+
   return prompt;
+}
+
+/**
+ * 归属字段清洗（2026-11-27）。
+ *
+ * 真机实证：模型输出
+ *   `CI|获得|引路箭|1|主角（你看见了箭，但没有拔下来——这算"看见"，不算获得，此条删除）`
+ * 第 5 段整串被当归属人存进 `items.owner`。后果不只是难看：
+ * 使用 / 装备 / 转移都按 `name + owner` 匹配，「主角（…）」永远匹配不上「主角」，
+ * 这件东西从此既用不了也丢不掉。
+ *
+ * 只取括号 / 逗号之前的部分，且长度要像个名字（>12 字说明整段都是解释，宁可不给归属）。
+ */
+export function cleanOwnerTag(raw: unknown): string | undefined {
+  const s0 = typeof raw === "string" ? raw : "";
+  if (!s0.trim()) return undefined;
+  const head = s0.split(/[（(]/)[0].split(/[，,。；;]/)[0].trim();
+  if (!head || head.length > 12) return undefined;
+  return head;
 }
 
 /**
@@ -654,6 +809,13 @@ export function parseGameOutput(rawOutput: string): {
   causality: Array<{ type: string; subject: string; description: string }>;
   /** R9 因果兑现：CAUSE_DONE|相关实体|类型——AI 明确让某因果回响，引擎标记种子已触发 */
   causalityDone: Array<{ subject: string; type?: string }>;
+  /**
+   * 这一拍（2026-11-29）：BEAT|一句话——本轮实际发生了什么，不超过 24 字。
+   * 只给故事线时间轴记账用；写空就空着（不编、不拿玩家行动兜底）。
+   */
+  beat: string;
+  /** 尝试律：本轮结果档位（默认「未定」= 什么都不结算）。引擎只认这个，不认玩家输入 */
+  attempt: AttemptResult;
 } {
   let narrative = rawOutput;
   const options: Array<{ index: number; text: string }> = [];
@@ -664,6 +826,8 @@ export function parseGameOutput(rawOutput: string): {
   const causality: Array<{ type: string; subject: string; description: string }> = [];
   const causalityDone: Array<{ subject: string; type?: string }> = [];
   let plotProgress = -1;
+  /** 这一拍（BEAT|）：只取第一条，多余的忽略——一轮只该有一拍 */
+  let beat = "";
 
   // ── 提取选项（阿游 P1-1 重写）──
   // 基于「连续编号行块」判定选项区：避免把正文里的编号列表（如"1. 首先…"）误当选项；
@@ -713,9 +877,12 @@ export function parseGameOutput(rawOutput: string): {
   }
 
   // ── 提取新实体（NE|格式）──
-  const neSection = rawOutput.match(/===新实体===\s*\n([\s\S]*?)(?=\n\n|\n*$|===)/);
+  // 段边界：从标题行到**下一个 === 标题**或文本结尾（2026-11-27 加固）。
+  // 旧写法用 `(?=\n\n|\n*$|===)`——实体表中间只要空一行就整段截断，后面的实体全丢。
+  // 模型很爱在实体之间空行，这是"给了却没入账"的典型。
+  const neSection = rawOutput.match(/===\s*新实体\s*===[ \t]*\r?\n([\s\S]*?)(?=\n===|$)/);
   if (neSection) {
-    const neLines = neSection[1].split("\n").filter((l) => l.startsWith("NE|"));
+    const neLines = neSection[1].split("\n").map((l) => l.trim()).filter((l) => l.startsWith("NE|"));
     for (const line of neLines) {
       const parts = line.replace("NE|", "").split("|").map((s) => s.trim());
       if (parts.length >= 2) {
@@ -731,11 +898,12 @@ export function parseGameOutput(rawOutput: string): {
   }
 
   // ── 提取物品变动（CI|格式）──
+  // 段边界同 NE：到下一个 === 标题或结尾，允许条目之间有空行（见上方说明）。
   const ciSection = rawOutput.match(
-    /===角色物品变动===\s*\n([\s\S]*?)(?=\n\n|\n*$|===)/
+    /===\s*(?:角色)?物品变动\s*===[ \t]*\r?\n([\s\S]*?)(?=\n===|$)/
   );
   if (ciSection) {
-    const ciLines = ciSection[1].split("\n").filter((l) => l.startsWith("CI|"));
+    const ciLines = ciSection[1].split("\n").map((l) => l.trim()).filter((l) => l.startsWith("CI|"));
     for (const line of ciLines) {
       const parts = line.replace("CI|", "").split("|").map((s) => s.trim());
       // P2：物品名缺失（如 CI|获得|）直接跳过空名，避免落库空物品
@@ -755,14 +923,15 @@ export function parseGameOutput(rawOutput: string): {
         operation: op,
         name: parts[1],
         quantity: parseGameQuantity(parts[2]),
-        owner: parts[3] ? parts[3] : undefined,
+        // 2026-11-27：归属段常带解释（「主角（这算看见不算获得）」），不清洗会让 owner 匹配失效
+        owner: cleanOwnerTag(parts[3]),
       });
     }
     narrative = narrative.replace(ciSection[0], "").trim();
   }
 
   // ── 提取暗线（TRICK|格式，P1 谎言与伪装）──
-  const trickSection = rawOutput.match(/===暗线===\s*\n([\s\S]*?)(?=\n\n|\n*$|===)/);
+  const trickSection = rawOutput.match(/===\s*暗线\s*===[ \t]*\r?\n([\s\S]*?)(?=\n===|$)/);
   if (trickSection) {
     const trickLines = trickSection[1].split("\n").filter((l) => l.startsWith("TRICK|"));
     for (const line of trickLines) {
@@ -801,13 +970,22 @@ export function parseGameOutput(rawOutput: string): {
       if (parts.length >= 3 && parts[0] && parts[1] && parts[2]) {
         causality.push({ type: parts[0], subject: parts[1], description: parts[2] });
       }
+    } else if (!beat && line.includes("BEAT|")) {
+      // 这一拍：与 CAUSE 同一条「模型只肯写在正文流里」的通道。
+      // 用 indexOf 而不是 startsWith——实测它会把标记接在句子后面（「他抬头看了一眼。BEAT|…」），
+      // 只认行首就会既截掉了正文又没拿到内容，白丢一拍。
+      const at = line.indexOf("BEAT|");
+      beat = line.slice(at + "BEAT|".length).trim().slice(0, 60);
     }
   }
-  // 结构行与段头一律不进正文
+  // 结构行与段头一律不进正文（RESULT| 是记账凭据，不是给玩家看的判词）
   narrative = narrative
     .replace(/===因果(兑现)?===\s*\n?/g, "")
     .split("\n")
-    .filter((l) => !/^CAUSE(_DONE)?\|/.test(l.trim()))
+    // 行内截断：RESULT| / CAUSE| / BEAT| 是记账凭据不是叙事，模型把它写在句子中间也从标记处截掉
+    //（此前只滤行首，段中误写会整行残留进正文）
+    .map((l) => l.replace(/(RESULT|CAUSE_DONE|CAUSE|BEAT)\s*\|[\s\S]*$/, ""))
+    .filter((l) => l.trim() && !/^===/.test(l))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -822,12 +1000,24 @@ export function parseGameOutput(rawOutput: string): {
   // 清理多余空行
   narrative = narrative.replace(/\n{3,}/g, "\n\n").trim();
 
-  return { narrative, options, newEntities, itemChanges, plotProgress, newTricks, newReveals, causality, causalityDone };
+  // 尝试律：结算证据只从正文里取。上帝档由引擎再覆盖（作者权例外）。
+  const attempt = resolveAttempt(rawOutput, itemChanges, false);
+
+  return { narrative, options, newEntities, itemChanges, plotProgress, newTricks, newReveals, causality, causalityDone, beat, attempt };
 }
 
 /**
  * 导出给 API 路由使用——缩减最近轮次的 narrative 用于 token 控制
  */
+/** 取一段文字的结尾，并从完整的句子开始（不要从半句起） */
+function tailOf(text: string, max: number): string {
+  const s = String(text || "");
+  if (s.length <= max) return s;
+  const cut = s.slice(-max);
+  const m = cut.match(/[。！？\n]/);
+  return m && typeof m.index === "number" ? cut.slice(m.index + 1) : cut;
+}
+
 export function summarizeTurnsForContext(
   turns: Array<{ round: number; playerAction: string; narrative: string }>,
   maxTurns: number = 6
@@ -835,10 +1025,18 @@ export function summarizeTurnsForContext(
   if (turns.length === 0) return "";
 
   const recent = turns.slice(-maxTurns);
+  const lastIdx = recent.length - 1;
   return recent
-    .map(
-      (t) =>
-        `【第${t.round}轮】玩家：${t.playerAction.slice(0, 60)} → AI：${t.narrative.slice(0, 200)}`
-    )
+    .map((t, i) => {
+      /**
+       * 最近一轮给**结尾**，更早的给开头（2026-11-27 修「每轮重复铺场景」）。
+       *
+       * 原来六轮全是 `slice(0, 200)`——模型只看到每轮开头，永远不知道自己
+       * 上一句停在哪，于是每轮都从头铺一遍：门板卸下来、雨下起来、茶凉了。
+       * 连着读就是原地打转，玩家跑四轮像过了一天过四次。
+       */
+      const body = i === lastIdx ? tailOf(t.narrative, 320) : t.narrative.slice(0, 160);
+      return `【第${t.round}轮】玩家：${t.playerAction.slice(0, 60)} → AI：${body}`;
+    })
     .join("\n");
 }

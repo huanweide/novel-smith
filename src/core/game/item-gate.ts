@@ -99,8 +99,23 @@ export function gateLoot(changes: LootCandidate[]): LootGateResult {
   return { keep, trinkets, titles };
 }
 
-/** 称号入册：去重、上限 20、新的在前 */
-export function mergeTitles(prev: string[] | null | undefined, incoming: string[]): string[] {
+/**
+ * 玩家亲手处置（用掉 / 扔掉）某件东西时，模型对**同一件**的处置回执全是噪音：
+ * 扣减已经由引擎按玩家意图执行了，再留一条 `equip` 就会让玩家看到
+ * 「装备归字铜牌 → 消耗归字铜牌」两行——他明明只是把牌子收起来。
+ *
+ * 只清同一件东西的处置类回执（consume/discard/destroy/equip/unequip），
+ * 不动别的物品，也不动 gain/transfer——那是世界给的结果，不是玩家的手。
+ */
+export function dropDisposalDuplicates<T extends { name: string; operation: string }>(
+  changes: T[],
+  name: string
+): T[] {
+  const disposal = new Set(["consume", "discard", "destroy", "equip", "unequip"]);
+  return (changes || []).filter((c) => !(c.name === name && disposal.has(c.operation)));
+}
+
+/** 称号入册：去重、上限 20、新的在前 */export function mergeTitles(prev: string[] | null | undefined, incoming: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const t of [...incoming, ...(prev || [])]) {
@@ -117,4 +132,36 @@ export function mergeTitles(prev: string[] | null | undefined, incoming: string[
 export function lootNotice(c: LootCandidate, kind: LootKind): string {
   if (kind === "title") return `得到称号：${c.name}`;
   return `发现物品：${c.name}`;
+}
+
+/**
+ * 物品门类（2026-11-27）：背包网格按它上色、滤镜按它分组。
+ *
+ * 为什么需要：`applyItemChanges` 里 `category: "other"` 是**硬编码**，
+ * 而 CI| 标记本身也不带分类，于是背包里所有东西都是「其他」——
+ * 网格的类别色边、类别筛选全成了摆设（真机截图：一件归字铜牌落在"其他"里）。
+ *
+ * 判据是纯关键词、确定性、零模型。顺序有意义：
+ *   货币 → 信物/线索（牌符令印…）→ 消耗 → 装备。
+ * 「归字铜牌」先命中"牌"归任务，而不是被当成装备——它是线索，不是武器。
+ * 拿不准就 other，宁可不上色也不乱归。
+ */
+export type ItemCategory = "currency" | "quest" | "consumable" | "equipment" | "other";
+
+const CATEGORY_RULES: Array<{ cat: ItemCategory; words: string[] }> = [
+  { cat: "currency", words: ["银两", "银票", "碎银", "铜钱", "铜板", "金锭", "银锭", "钱袋", "交子", "通宝"] },
+  { cat: "quest", words: ["牌", "符", "令牌", "印", "契", "卷", "册", "图", "钥", "名册", "残页", "手札", "密信", "书信", "锦囊"] },
+  { cat: "consumable", words: ["药", "丹", "膏", "散", "丸", "酒", "茶", "饼", "香", "汤", "粥", "干粮", "伤药", "箭", "弹丸", "火折", "火石"] },
+  { cat: "equipment", words: ["刀", "剑", "枪", "棍", "鞭", "弓", "弩", "甲", "衣", "袍", "靴", "冠", "佩", "镯", "钗", "戒", "扇", "伞", "镜"] },
+];
+
+export function classifyItemCategory(name: string): ItemCategory {
+  const n = (name || "").trim();
+  if (!n) return "other";
+  for (const rule of CATEGORY_RULES) {
+    for (const w of rule.words) {
+      if (n.includes(w)) return rule.cat;
+    }
+  }
+  return "other";
 }

@@ -60,6 +60,32 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
     return () => { alive = false; };
   }, []);
 
+  // 游戏门要知道「你有没有停在某条世界线上」——这是两道门最实在的差别：
+  // 小说门（还没开书）永远是空白开始，游戏门可能是「接着上次」。
+  // 拿不到就退回一句样例场景，不摆空状态。
+  const [sagaPulse, setSagaPulse] = useState<{
+    count: number; title: string; chapter: number; playAs: string | null;
+  } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/game/saga", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive) return;
+        const list: any[] = Array.isArray(d?.sagas) ? d.sagas : [];
+        if (!list.length) { setSagaPulse(null); return; }
+        const top = list[0];
+        setSagaPulse({
+          count: list.length,
+          title: top.title || "未命名世界",
+          chapter: top.chapterCount || 0,
+          playAs: top.playAsName || null,
+        });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   // FE-9：项目列表走轻量服务端状态层（进程内缓存 + 失效），删除/重试即 refetch。
   // initialProjects 由服务端预取注入（SSR）：首屏直接用、不再发客户端请求；
   // 服务端取数失败时为空，则回退到原有客户端 fetch 逻辑（加载/错误 UI 不变）。
@@ -206,7 +232,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto py-1 -my-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* py-1 -my-1：给按钮 hover 轻抬（-1px）与光晕留出纵向空间——overflow-x-auto 容器纵向同样裁切， */}
             {/* 无此呼吸空间时「开始创作」跳起会被容器边缘切掉（负 margin 抵消，布局不变） */}
-            <Link href="/explore" title="开始创作：先选小说模式或游戏模式，共用同一套 11 步探讨" className="btn-primary nf-btn-flow text-xs h-8 px-3.5 rounded-xl inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0">
+            <Link href="/explore" title="开始创作：进小说模式，先聊设定再写成书" className="btn-primary nf-btn-flow text-xs h-8 px-3.5 rounded-xl inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0">
               <Icon name="sparkles" size={14} /> <span className="whitespace-nowrap">开始创作</span>
             </Link>
             <span className="w-px h-5 bg-[var(--nv-border-2)] mx-0.5" aria-hidden="true" />
@@ -263,36 +289,96 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
         </div>
       </header>
 
-      {/* Hero 欢迎区 */}
+      {/* ── Hero：一个世界，两道门 ──
+          以前这里是「构建你的小说宇宙」+ 三个小说 CTA，游戏模式要往下滚 600px 才见到一张等价小卡，
+          没进来的人根本发现不了还有第二种玩法（用户原话：别人都没进来，就完全发现不了）。
+          现在第一屏就是岔路口：左门是作者的活（重结构、可回头改），右门是玩家的活（重此刻、立刻能动手），
+          两门材质也不同——游戏门直接套纸本朱墨皮肤，免得进去之后突然变脸。 */}
       <section aria-label="欢迎" className="relative z-10 overflow-hidden border-b border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-1)] to-transparent">
-        <div className="relative max-w-7xl mx-auto px-6 py-14 md:py-20">
-          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-            <div className="max-w-2xl">
-              <div className="nf-hero-rise inline-flex items-center gap-2 mb-6 px-3 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[11px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的小说创作引擎
-              </div>
-              <h2 className="nf-hero-rise nf-hero-title text-4xl md:text-6xl font-bold tracking-tight text-foreground leading-[1.15]" style={{ animationDelay: "120ms" }}>
-                构建你的<span className="text-gradient">小说宇宙</span>
-              </h2>
-              <p className="nf-hero-rise nf-hero-sub mt-5 text-base leading-relaxed max-w-xl" style={{ animationDelay: "240ms" }}>
-                用 AI 探讨灵感、拆解好书、管理角色与世界观——从一句话构思到完整成稿，一站式完成。
-              </p>
-            </div>
-            <div className="nf-hero-rise flex shrink-0 flex-wrap gap-3" style={{ animationDelay: "360ms" }}>
-              <Link href="/explore" className="btn-primary nf-btn-flow text-sm px-7 py-3.5 rounded-xl inline-flex items-center gap-1.5 font-medium shadow-[0_0_24px_rgba(228,184,99,0.30)]">
-                <Icon name="sparkles" size={15} /> 开始创作
+        <div className="relative mx-auto max-w-7xl px-6 py-10 md:py-14">
+          <div className="nf-hero-rise inline-flex items-center gap-2 mb-5 px-3 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[11px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的世界构建引擎
+          </div>
+          <h2 className="nf-hero-rise nf-hero-title max-w-3xl text-3xl md:text-5xl font-bold tracking-tight text-foreground leading-[1.2]" style={{ animationDelay: "120ms" }}>
+            先造一个世界，<br className="hidden md:block" />
+            再决定<span className="text-gradient">写成书</span>，还是<span className="text-gradient">走进去</span>。
+          </h2>
+          <p className="nf-hero-rise nf-hero-sub mt-4 max-w-2xl text-sm leading-relaxed md:text-base" style={{ animationDelay: "240ms" }}>
+            世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍。
+          </p>
+
+          <div className="nf-hero-rise mt-7 grid gap-4 md:grid-cols-2" style={{ animationDelay: "360ms" }}>
+            {/* 左门 · 写成一本书：作者站在世界外面，管结构 */}
+            <Link
+              href="/explore"
+              className="group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-5 transition-all hover:border-[var(--nv-primary)]/50 hover:bg-[var(--nv-surface-2)]"
+            >
+              <span className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-primary)]/12 text-[var(--nv-primary)]">
+                  <Icon name="book" size={17} />
+                </span>
+                <span className="text-base font-semibold text-[var(--nv-text-primary)]">写成一本书</span>
+                <span className="ml-auto font-mono text-[10px] tracking-[0.14em] text-[var(--nv-text-muted)]">01 · 小说模式</span>
+              </span>
+              <span className="mt-3 block text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                先和 AI 把世界聊透：世界观、主角、金手指、核心冲突、势力、力量体系、地图、情节脉络。
+              </span>
+              {/* 目录式清单：作者关心的是结构，所以这里摆的是流程，不是场景 */}
+              <span className="mt-3 block flex-1 space-y-1.5 border-l border-[var(--nv-border-2)] pl-3 text-[11px] leading-relaxed text-[var(--nv-text-secondary)]">
+                <span className="block">章纲 —— 先定结构，再动笔</span>
+                <span className="block">正文 —— 逐章推进，续写与精修</span>
+                <span className="block">成稿 —— 一致性审查，导出 EPUB / DOCX</span>
+              </span>
+              <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-primary)]">
+                开始写 <Icon name="arrowRight" size={12} className="transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </Link>
+
+            {/* 右门 · 走进一个世界：玩家站在世界里面，管此刻（纸本朱墨皮肤，进来之后同一套） */}
+            <div data-game-theme="paper" className="rounded-2xl border border-[var(--nv-border-2)] bg-[var(--zm-paper)] transition-colors hover:border-[var(--nv-creative)]/50">
+              <Link href="/gamesaga" className="group flex h-full flex-col p-5">
+                <span className="flex items-center gap-2">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
+                    <Icon name="gamepad" size={17} />
+                  </span>
+                  <span className="text-base font-semibold text-[var(--nv-text-primary)]">走进一个世界</span>
+                  <span className="ml-auto font-mono text-[10px] tracking-[0.14em] text-[var(--nv-text-muted)]">02 · 游戏模式</span>
+                </span>
+                {/* 一句第一人称的话比任何说明都快：一眼看出这不是写作工具 */}
+                <span
+                  className="mt-3 block border-l-2 border-[var(--nv-creative)]/45 pl-3 text-[13px] leading-relaxed text-[var(--nv-text-secondary)]"
+                  style={{ fontFamily: "var(--zm-kai)" }}
+                >
+                  {sagaPulse
+                    ? `你上次停在《${sagaPulse.title}》${sagaPulse.chapter > 0 ? `第 ${sagaPulse.chapter} 章` : "还没开场"}${sagaPulse.playAs ? `，你扮演${sagaPulse.playAs}` : ""}。`
+                    : "「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来，等你写下名字。」"}
+                </span>
+                <span className="mt-3 block flex-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                  {sagaPulse
+                    ? `${sagaPulse.count} 条世界线在等你继续；也可以重新设定一个新世界——规则、角色、事例故事都聊清楚再进去。`
+                    : "先把世界聊清楚——规则、势力、你扮演谁、已经发生过什么——再进去扮演一件事。开场照着这些写，不会把你扔进陌生地方。"}
+                </span>
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-creative)]">
+                  {sagaPulse ? "接着玩" : "现在就进去"}
+                  <Icon name="arrowRight" size={12} className="transition-transform group-hover:translate-x-0.5" />
+                </span>
               </Link>
-              {/* v3.1.149：导入小说独立成 CTA（不再藏在顶栏无文字图标里） */}
-              <button
-                onClick={() => setNovelImportOpen(true)}
-                className="btn-ghost inline-flex items-center gap-1.5 rounded-xl border border-[var(--nv-accent)]/45 px-5 py-3.5 text-sm text-[var(--nv-accent)] transition-colors hover:bg-[var(--nv-accent-soft)]"
-              >
-                <Icon name="upload" size={15} /> 导入小说
-              </button>
-              <Link href="/dissect" className="btn-ghost text-sm px-5 py-3.5 rounded-xl inline-flex items-center gap-1.5">
-                <Icon name="book" size={14} /> 拆书分析
-              </Link>
             </div>
+          </div>
+
+          {/* 次级入口：有稿子的人、想学结构的人——都归到小说这一边，不占门的位子 */}
+          <div className="nf-hero-rise mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--nv-text-tertiary)]" style={{ animationDelay: "440ms" }}>
+            <span>手上有稿子？</span>
+            <button
+              onClick={() => setNovelImportOpen(true)}
+              className="inline-flex items-center gap-1 font-medium text-[var(--nv-accent)] hover:underline"
+            >
+              <Icon name="upload" size={12} /> 导入小说继续写
+            </button>
+            <span className="text-[var(--nv-text-muted)]" aria-hidden="true">·</span>
+            <Link href="/dissect" className="inline-flex items-center gap-1 font-medium text-[var(--nv-text-secondary)] hover:text-[var(--nv-text-primary)]">
+              <Icon name="book" size={12} /> 拆一本书看结构
+            </Link>
           </div>
 
           {/* v3.1.135 零门槛试用引导：仅在 AI 未配置时出现，命中流失风险最高的访客 */}
@@ -321,53 +407,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
         </div>
       </section>
 
-      {/* ── 模式入口（v3.2）：小说 / 游戏（自由）——两条路互相独立，别让人猜 ── */}
-      <section aria-label="选择模式" id="modes" className="relative z-10 border-b border-[var(--nv-border-2)]">
-        <div className="mx-auto max-w-7xl px-6 py-8">
-          <p className="text-[11px] tracking-[0.18em] text-[var(--nv-text-tertiary)]">两种模式 · 共用同一套世界设定</p>
-          <div className="mt-3 grid gap-4 md:grid-cols-2">
-            {/* 小说模式：产出是一本书 */}
-            <Link
-              href="/explore"
-              className="group relative overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-5 transition-all hover:border-[var(--nv-accent)]/60 hover:bg-[var(--nv-surface-2)]"
-            >
-              <span className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-accent-soft)] text-[var(--nv-accent)]">
-                  <Icon name="book" size={17} />
-                </span>
-                <span className="text-base font-semibold text-[var(--nv-text-primary)]">小说模式</span>
-                <span className="ml-auto rounded-full border border-[var(--nv-border-2)] px-2 py-0.5 text-[10px] text-[var(--nv-text-tertiary)]">产出是一本书</span>
-              </span>
-              <span className="mt-3 block text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-                章纲、正文、角色与世界书，按章节推进到成稿；可导入已有 txt / epub / docx 续写，随时导出。
-              </span>
-              <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-accent)]">
-                开始写小说 <Icon name="arrowRight" size={12} className="transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </Link>
-
-            {/* 游戏（自由）模式：产出是一条世界线 */}
-            <Link
-              href="/gamesaga"
-              className="group relative overflow-hidden rounded-2xl border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/[0.05] p-5 transition-all hover:border-[var(--nv-creative)]/60 hover:bg-[var(--nv-creative)]/[0.09]"
-            >
-              <span className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
-                  <Icon name="gamepad" size={17} />
-                </span>
-                <span className="text-base font-semibold text-[var(--nv-text-primary)]">游戏（自由）模式</span>
-                <span className="ml-auto rounded-full border border-[var(--nv-creative)]/30 px-2 py-0.5 text-[10px] text-[var(--nv-creative)]">产出是一条世界线</span>
-              </span>
-              <span className="mt-3 block text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-                没有强制主线：你扮演一个人，自己定目标、自己声明设定，种下的因会在后面回响。玩出的内容可导出回小说。
-              </span>
-              <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-creative)]">
-                进入自由模式 <Icon name="arrowRight" size={12} className="transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </Link>
-          </div>
-        </div>
-      </section>
+      {/* 模式选择已经并进 Hero 的两道门——同一页摆两处选模式，等于让人选两遍。 */}
 
       {/* 灵感文体墙：精选文体悬浮卡，点击即以该文体开局（取代旧版「纸舟星海」） */}
       <GenreWall onPick={(genre) => router.push('/explore?genre=' + encodeURIComponent(genre))} loadingId={null} />
@@ -405,11 +445,11 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
         ) : projects.length === 0 ? (
           <div className="py-10">
             <p className="text-center text-[var(--nv-text-tertiary)] text-sm mb-8">
-              还没有小说项目。三种方式各管一件事，挑一种开始你的故事：
+              还没有小说项目。写书用探讨模式；想直接玩，去 Hero 右边的「走进一个世界」。
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <FeatureCard icon="upload" title="导入小说" desc="已有 txt / epub / docx 稿子？导入后直接变成可读可续写的作品，并自动提炼角色、世界观、伏笔" cta="导入我的小说" onClick={() => setNovelImportOpen(true)} />
-              <FeatureCard featured icon="sparkles" title="探讨模式" desc="所有创作的起点：对话式聊出世界观、角色与大纲；聊完可选「小说模式」进写作台，或「游戏模式」化身角色亲历剧情" href="/explore" cta="开始探讨" />
+              <FeatureCard featured icon="sparkles" title="探讨模式" desc="写小说的前置：对话式聊出世界观、角色、势力与情节脉络，聊完进写作台。玩游戏走另一条路——先设定世界，再进去扮演" href="/explore" cta="开始探讨" />
               <FeatureCard icon="book" title="拆书分析" desc="逆向学习别人的结构与文风，不生成正文——想「变成我的作品」请用导入小说" href="/dissect" cta="去拆书" />
               <FeatureCard icon="shield" title="去 AI 味检测" desc="粘贴一段文字，本地扫描机器味、逐段给改法——不需要 API Key 就能用" href="/detector" cta="立刻试试" />
             </div>
@@ -519,19 +559,19 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
       <Modal open={tourOpen} onClose={() => setTourOpen(false)} title="功能导览 · 从灵感到成书" icon="lightbulb" size="md">
         <div className="space-y-2.5 text-xs text-[var(--nv-text-secondary)] leading-relaxed">
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3">
-            <p className="mb-1 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]"><Icon name="sparkles" size={13} className="text-[var(--nv-accent)]" /> 第一步 · 探讨模式（所有创作的起点）</p>
-            <p className="mb-2">先选最终产出：<strong className="text-[var(--nv-text-primary)]">小说模式</strong>或<strong className="text-[var(--nv-text-primary)]">游戏模式</strong>。两种模式共用同一套 11 步探讨——和 AI 聊出世界观、角色、势力与力量体系、开局场景；聊透一次，写小说与进去扮演都不必重新设定。探讨结果还能导出 json，换个项目/设备导入复用同一份开局。</p>
+            <p className="mb-1 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]"><Icon name="sparkles" size={13} className="text-[var(--nv-accent)]" /> 写书这条路 · 探讨模式</p>
+            <p className="mb-2">写小说才需要先定设定：和 AI 走 11 步聊出世界观、角色、势力与力量体系、地图、情节脉络，聊透后生成项目进写作台。探讨结果能导出 json，换个项目/设备导入复用同一份开局。</p>
             <Link href="/explore" onClick={() => setTourOpen(false)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--nv-accent)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--nv-accent)] hover:bg-[var(--nv-accent)]/20">前往探讨模式 <Icon name="arrowRight" size={11} /></Link>
           </div>
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3">
-            <p className="mb-1 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]"><Icon name="book" size={13} className="text-[var(--nv-creative)]" /> 第二步 · 写作工作台</p>
+            <p className="mb-1 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]"><Icon name="book" size={13} className="text-[var(--nv-creative)]" /> 写作工作台</p>
             <p className="mb-2">写作主战场：左侧章节树、中间正文、右侧工具箱（润色对照、结构化表格、角色卡、世界书、伏笔管理都在这里）。</p>
-            <p className="text-[10px] text-[var(--nv-text-tertiary)]">进入任意作品即可开始；顶栏的「游戏模式」按钮可随时切换玩法。</p>
+            <p className="text-[10px] text-[var(--nv-text-tertiary)]">进入任意作品即可开始。</p>
           </div>
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3">
-            <p className="mb-1 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]"><Icon name="gamepad" size={13} className="text-[var(--nv-creative)]" /> 游戏模式 · 从探讨进入（或派生已有小说）</p>
-            <p className="mb-2">在探讨模式里选「游戏模式」，聊透后一键变成游戏本：化身角色亲历剧情，一章一局，选项/自由行动推进，跑团检定掷骰定成败；每个角色都有随身物品，还会撒谎藏伏笔。</p>
-            <Link href="/gamesaga" onClick={() => setTourOpen(false)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--nv-creative)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--nv-creative)] hover:bg-[var(--nv-creative)]/20">前往游戏本（已有小说的世界） <Icon name="arrowRight" size={11} /></Link>
+            <p className="mb-1 flex items-center gap-1.5 font-medium text-[var(--nv-text-primary)]"><Icon name="gamepad" size={13} className="text-[var(--nv-creative)]" /> 玩游戏这条路 · 游戏模式（先设定，再进去）</p>
+            <p className="mb-2">先用聊天＋卡片把世界的规则、势力、角色和一段事例故事设定好，设定够了才开局；进去后选项与自由行动推进，跑团检定掷骰定成败，每个角色都有随身物品、还会撒谎藏伏笔。想进已有小说的世界，就在这一页选那本书做前传。</p>
+            <Link href="/gamesaga" onClick={() => setTourOpen(false)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--nv-creative)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--nv-creative)] hover:bg-[var(--nv-creative)]/20">前往游戏模式 <Icon name="arrowRight" size={11} /></Link>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3">

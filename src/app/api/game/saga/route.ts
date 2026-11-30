@@ -15,6 +15,22 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getApprovedCharacters, getApprovedLore } from "@/lib/approved-cards";
+import { loadProjectMaterials } from "@/lib/materials";
+import { cardsFromMaterials } from "@/core/game/materials";
+import { chainFromLoreTitles } from "@/core/game/geo-chain";
+import { emptyLedger, writeEnvelope } from "@/core/game/narrative/ledger";
+import type { SagaWorldCard } from "@/core/game/narrative/types";
+
+/**
+ * 素材 → 账本里初始的世界卡。
+ *
+ * 为什么必须在建本那一刻就搬（2026-11-28）：世界卡不是"游玩中随手登记的几条"，
+ * 它是**作者已经写好的一整本书的设定**。之前只在游玩时自动登记，于是新建的游戏本
+ * 打开「世界」面板是空的，玩家以为要自己一条条填。人族、地理、货币这些早就在库里。
+ */
+function seedLedger(cards: SagaWorldCard[]) {
+  return writeEnvelope(null, [], { ...emptyLedger(), worldCards: cards }) as any;
+}
 
 export async function POST(req: Request) {
   try {
@@ -31,13 +47,32 @@ export async function POST(req: Request) {
       const snapshot = {
         bookName: title,
         synopsis: (body.synopsis || "").trim(),
+        /**
+         * 前置地理骨架（2026-11-28）：「东荒 › 天神州 › 天临城」。
+         * 存在建本这一刻，开局第一次打开地图就已经是三层——
+         * 不靠玩家走到、也不靠正文恰好提到，才补出上一层。
+         * 原样存（字符串/二维数组都收），解析放到用的时候：格式以后能升级，快照不用重写。
+         */
+        ...(body.geoChain ? { geoChain: body.geoChain } : {}),
         characters: characters.map((c: any) => ({
           name: c.name || "",
           role: c.role || "主角",
           currentStatus: "alive",
           background: c.background || "",
+          // 关系要进快照（2026-11-27 真机）：丢了这条，"他和谁有仇"在建本那一刻就没了，
+          // 有仇的人一辈子不会起心——世界安静得像没人。
+          ...(Array.isArray(c.relations) && c.relations.length ? { relations: c.relations } : {}),
         })),
-        lore: lore.map((l: any) => ({ title: l.title || "", content: l.content || "" })),
+        // 世界书不能只存标题正文：地点兜底靠 category=geography + keys，
+        // 丢了这两样，独立游戏本里「此刻在哪」永远建立不起来（探索/据点整层废掉）
+        lore: lore.map((l: any) => ({
+          title: l.title || "",
+          content: l.content || "",
+          ...(l.category ? { category: l.category } : {}),
+          ...(Array.isArray(l.keys) && l.keys.length ? { keys: l.keys } : {}),
+          ...(typeof l.depth === "number" ? { depth: l.depth } : {}),
+          ...(typeof l.insertionOrder === "number" ? { insertionOrder: l.insertionOrder } : {}),
+        })),
         derivedAt: new Date().toISOString(),
       };
       const saga = await prisma.gameSaga.create({
@@ -48,6 +83,8 @@ export async function POST(req: Request) {
           // 探讨时若指定了主角名，直接作为扮演视角
           playAsName: (body.playAsName || "").trim() || null,
           rollMode: body.rollMode === "free" ? "free" : "tabletop",
+          // 探讨成果里的世界书，就是这一本的世界素材池——开局就能在「世界」里看见
+          causality: seedLedger(cardsFromMaterials({ lore }).cards),
         },
       });
       // 首章：章纲来自探讨的「情节脉络」，开场即有方向
@@ -102,18 +139,40 @@ export async function POST(req: Request) {
     if (!project) return NextResponse.json({ error: "小说项目不存在" }, { status: 404 });
 
     // 前传快照：书名/总纲/全部章节正文/角色卡/世界书（冻结为那一刻的世界线）
-    const [characters, lore] = await Promise.all([
+    const [characters, lore, materials] = await Promise.all([
       getApprovedCharacters(prisma, projectId, { take: 50 }),
       getApprovedLore(prisma, projectId, { take: 50 }),
+      // 世界素材池取全量（世界书 400 + 结构化表格 30 张），比快照的 50 条宽得多：
+      // 快照只服务地名库和人物，真正影响每一轮怎么写的是这批卡
+      loadProjectMaterials(projectId),
     ]);
+    const seeded = cardsFromMaterials(materials).cards;
+    /**
+     * 派生本的前置地理骨架：从项目里 geography 条目的**标题**按层推。
+     * 只在"每层恰好一个"时才串（东荒/天神州/天临城）——
+     * 同一层有两个就说明这世界是多枝的，硬串成一条线是在编。
+     */
+    const derivedChain = chainFromLoreTitles(
+      (materials.lore || []).filter((l) => String(l.category || "") === "geography").map((l) => l.title),
+    );
     const snapshot = {
       bookName: project.name,
       synopsis: project.synopsis || "",
       chapters: project.storyNodes.map((n) => ({ id: n.id, title: n.title, content: n.content || "" })),
       characters: characters.map((c: any) => ({
         name: c.name, role: c.role, currentStatus: c.currentStatus, background: c.background || "",
+        // 同 explore：关系是"他为什么会动"的唯一动机来源，不能在快照里丢
+        ...(Array.isArray(c.relations) && c.relations.length ? { relations: c.relations } : {}),
       })),
-      lore: lore.map((l: any) => ({ title: l.title, content: l.content })),
+      // 同上：派生快照也保留 category / keys，项目被删后游戏本自己还认得地名
+      lore: lore.map((l: any) => ({
+        title: l.title, content: l.content,
+        ...(l.category ? { category: l.category } : {}),
+        ...(Array.isArray(l.keys) && l.keys.length ? { keys: l.keys } : {}),
+        ...(typeof l.depth === "number" ? { depth: l.depth } : {}),
+      })),
+      // 前置地理骨架（见 explore 分支同一段注释）：派生本从项目标题推，推不出就空着
+      ...(derivedChain.length ? { geoChain: derivedChain } : {}),
       derivedAt: new Date().toISOString(),
     };
 
@@ -122,6 +181,9 @@ export async function POST(req: Request) {
         projectId,
         title: (body.title || "").trim() || `游戏本 · ${project.name}`,
         sourceSnapshot: JSON.stringify(snapshot),
+        // 整库继承：世界书条目 + 结构化表格行，建本那一刻全部变成这张世界卡池。
+        // 玩家进游戏先看到"这个世界已经有什么"，而不是一张要他填的空表。
+        causality: seedLedger(seeded),
       },
     });
     // 首章自动建（前传字数作为本章已有正文的续接起点为空——游戏从新章开始）
@@ -142,22 +204,50 @@ export async function GET(req: Request) {
     const sagas = await prisma.gameSaga.findMany({
       where: projectId ? { projectId } : {},
       orderBy: { updatedAt: "desc" },
-      include: { chapters: { orderBy: { index: "asc" } } },
+      include: {
+        chapters: {
+          orderBy: { index: "asc" },
+          // 列表页要显示"玩到第几章、多少字、几轮"——只取每章最近一局，别把历史会话全拖出来
+          include: {
+            sessions: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { currentRound: true, totalWords: true, updatedAt: true },
+            },
+          },
+        },
+      },
     });
     return NextResponse.json({
       ok: true,
-      sagas: sagas.map((s) => ({
-        id: s.id,
-        title: s.title,
-        projectId: s.projectId,
-        status: s.status,
-        playAsName: s.playAsName,
-        rollMode: s.rollMode,
-        chapterCount: s.chapters.length,
-        activeChapterId: s.chapters.find((c) => c.status === "active")?.id ?? null,
-        createdAt: s.createdAt,
-        updatedAt: s.updatedAt,
-      })),
+      sagas: sagas.map((s) => {
+        // 「玩到第几章」＝有进度的章里 index 最大的那个（不是章节总数：第 3 章建了没玩不算）
+        const played = s.chapters
+          .map((c) => ({ index: c.index, sess: c.sessions[0] }))
+          .filter((x) => x.sess && (x.sess.currentRound || 0) > 0)
+          .sort((a, b) => b.index - a.index)[0];
+        const words = s.chapters.reduce(
+          (sum, c) =>
+            sum + (c.status === "archived" ? (c.content || "").length : c.sessions[0]?.totalWords || 0),
+          0
+        );
+        return {
+          id: s.id,
+          title: s.title,
+          projectId: s.projectId,
+          status: s.status,
+          playAsName: s.playAsName,
+          rollMode: s.rollMode,
+          chapterCount: s.chapters.length,
+          activeChapterId: s.chapters.find((c) => c.status === "active")?.id ?? null,
+          /** 玩到第几章（没有进度时 null） */
+          playedChapterIndex: played?.index ?? null,
+          playedRound: played?.sess?.currentRound ?? 0,
+          playedWords: words,
+          createdAt: s.createdAt,
+          updatedAt: s.updatedAt,
+        };
+      }),
     });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "加载游戏本失败" }, { status: 500 });
