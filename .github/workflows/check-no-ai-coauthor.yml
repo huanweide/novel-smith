@@ -39,9 +39,12 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           PATTERN: 'Co-Authored-By:.*(Claude|Copilot|Cursor|Codex|Hunyuan|DeepSeek|WorkBuddy|OpenAI|Gemini|GPT|ChatGPT|Qwen|Kimi|通义|文心|混元)'
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -euo pipefail
-          BODY="${{ github.event.pull_request.body }}"
+          # 必须经 env 传入：直接把表达式写进 run 会让 PR 描述里的 ${...}/`...` 被 shell 再解析一次，
+          # dependabot 的 changelog 含 ${extends} 时会把脚本打挂，误报成「署名违规」。
+          BODY="${PR_BODY}"
           FOUND="$(printf '%s' "${BODY}" | grep -iE "${PATTERN}" || true)"
           if [ -n "${FOUND}" ]; then
             echo "::error::PR 描述中包含 AI 署名尾注，违反项目署名铁律"
