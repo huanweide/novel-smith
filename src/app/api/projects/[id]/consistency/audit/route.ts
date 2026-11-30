@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auditBaselineConflicts } from "@/core/consistency/detectConflicts";
-import { jsonError } from "@/lib/api";
+import { jsonFail } from "@/lib/api";
 import { classifyError } from "@/lib/api-error";
 
 /**
@@ -19,11 +19,11 @@ export async function POST(
   const { id } = await params;
   try {
     const project = await prisma.project.findUnique({ where: { id }, select: { id: true } });
-    if (!project) return jsonError("项目不存在", 404);
+    if (!project) return jsonFail("项目不存在", 404);
     const result = await auditBaselineConflicts(id);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     const info = classifyError(e as Error);
-    return jsonError(info.error, info.status, info.code);
+    return jsonFail(info.error, info.status, info.code);
   }
 }

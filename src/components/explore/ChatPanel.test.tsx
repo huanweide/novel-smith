@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeAll } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ChatPanel } from "./ChatPanel";
 import type { ExploreMessage, AdoptCard } from "@/core/explore/types";
 
 // jsdom 没有 scrollIntoView，ChatPanel 挂载/消息变化时会调用
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
+});
+beforeEach(() => {
+  localStorage.clear();
 });
 
 const card = (id: string, title: string): AdoptCard => ({
@@ -91,5 +94,91 @@ describe("ChatPanel - 探讨对话面板", () => {
     expect(screen.getByText("深夜异单系统")).toBeTruthy();
     // 徽标文本出现（卡片 step 标签）
     expect(screen.getAllByText("开篇").length).toBeGreaterThan(0);
+  });
+});
+
+// ── 输入区（2026-11-23 重做）：写长句的地方，不是一条输入框 ─────────────────
+describe("ChatPanel - 输入与流式", () => {
+  const greeting: ExploreMessage[] = [{ role: "agent", content: "你想写什么？" }];
+
+  it("Enter 发送，Shift+Enter 不发送（要能换行）", () => {
+    const onSend = vi.fn();
+    setup(greeting, { onSend });
+    const ta = screen.getByPlaceholderText(/把你的想法写出来/) as HTMLTextAreaElement;
+
+    fireEvent.change(ta, { target: { value: "主角是个瞎子" } });
+    fireEvent.keyDown(ta, { key: "Enter", shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(ta, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("主角是个瞎子");
+  });
+
+  it("中文输入法选词时的回车不发送（否则每选一次词就发一条）", () => {
+    const onSend = vi.fn();
+    setup(greeting, { onSend });
+    const ta = screen.getByPlaceholderText(/把你的想法写出来/);
+    fireEvent.change(ta, { target: { value: "清河" } });
+    fireEvent.keyDown(ta, { key: "Enter", isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("生成中：发送键变「停止」，点了调 onStop", () => {
+    const onStop = vi.fn();
+    setup([{ role: "user", content: "写" }, { id: "m1", role: "agent", content: "", streaming: true }], {
+      loading: true,
+      streaming: true,
+      onStop,
+    });
+    fireEvent.click(screen.getByText("停止"));
+    expect(onStop).toHaveBeenCalled();
+  });
+
+  it("流式气泡带光标与实时字数（让人知道它在写，不是卡住）", () => {
+    setup([{ id: "m1", role: "agent", content: "他推开门，屋里没有人。", streaming: true }], {
+      loading: true,
+      streaming: true,
+    });
+    expect(screen.getByText(/正在写 · \d+ 字/)).toBeTruthy();
+  });
+
+  it("写完显示用时与字数（这一轮到底花了多久，让人心里有数）", () => {
+    setup([{ id: "m1", role: "agent", content: "他推开门，屋里没有人。", ms: 8400, chars: 12 }]);
+    expect(screen.getByText(/8\.4s · 12 字/)).toBeTruthy();
+  });
+
+  it("草稿会存下来：误刷新不丢写了一半的话", async () => {
+    setup(greeting);
+    const ta = screen.getByPlaceholderText(/把你的想法写出来/);
+    fireEvent.change(ta, { target: { value: "写到一半的想法" } });
+    await waitFor(() => expect(localStorage.getItem("explore_draft")).toBe("写到一半的想法"));
+  });
+
+  it("长卡片可展开（三行是默认，不是上限）", () => {
+    const long = "甲".repeat(120);
+    setup([{ role: "agent", content: "给你一张", cards: [{ id: "c1", title: "长设定", content: long, step: "opening" }] }]);
+    expect(screen.getByText("展开全文")).toBeTruthy();
+  });
+});
+
+describe("ChatPanel - 气泡排版", () => {
+  it("加粗标记不显示星号（读起来像人说话，不像代码）", () => {
+    const { container } = render(
+      <ChatPanel
+        messages={[{ role: "agent", content: "**第一副：药钱按寿算**\n\n后面还有正文。" }]}
+        loading={false}
+        mode="chat"
+        currentStep="opening"
+        adoptStatus={{}}
+        aiConfigured
+        onSend={vi.fn()}
+        onStepChange={vi.fn()}
+        onModeChange={vi.fn()}
+        onAdoptCard={vi.fn()}
+        onReroll={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("第一副：药钱按寿算")).toBeTruthy();
+    expect(container.textContent).not.toContain("**");
   });
 });

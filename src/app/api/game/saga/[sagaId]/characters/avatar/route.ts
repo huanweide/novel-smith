@@ -22,26 +22,7 @@ import {
   PORTRAIT_SIZE,
 } from "@/core/game/avatar";
 import { generateImage, IMAGE_DEFAULTS, sniffMime } from "@/core/llm/image-client";
-import { completeText, getEffectiveConfig } from "@/core/llm/client";
-
-/**
- * 提示词精炼：确定性拼的提示词拼不出性别与年龄段（「苏绾」是女名，但规则读不出来），
- * 交给一次轻 LLM 调用补齐——它只改写提示词，不碰判定、不碰数据。
- * 任何失败都回退确定性提示词（生成链路不因这一步而断）。
- */
-async function refinePortraitPrompt(sheet: Record<string, any>, draft: string): Promise<string> {
-  try {
-    const refined = await completeText(
-      "你是插画师的提示词作者。根据中文小说角色档案写一句中文人物立绘提示词。必须明确：性别、大致年龄段、服饰与气质（贴合身份背景）。只输出提示词本身，不要解释，不超过60字。",
-      `角色名：${sheet?.name || "未知"}\n身份：${sheet?.role || "不详"}${sheet?.title ? ` · ${sheet.title}` : ""}\n外貌：${sheet?.appearance || "档案未填，按名字与身份合理推断"}\n性格：${sheet?.personality || "不详"}\n背景：${(sheet?.background || "不详").slice(0, 120)}\n\n初稿（供参考，可改写得更准）：${draft}`,
-      { maxTokens: 120, temperature: 0.4 }
-    );
-    const t = (refined || "").trim().replace(/^["「]|["」]$/g, "");
-    return t.length >= 10 && t.length <= 120 ? t : draft;
-  } catch {
-    return draft;
-  }
-}
+import { refinePortraitPrompt } from "@/core/llm/portrait";
 
 type Params = { params: Promise<{ sagaId: string }> };
 
@@ -113,7 +94,19 @@ export async function POST(req: Request, { params }: Params) {
           synopsis = proj?.synopsis || "";
         } catch { /* 世界观拿不到不影响生成 */ }
       }
-      const prompt = await refinePortraitPrompt(sheet, composePortraitPrompt(sheet, synopsis));
+      /**
+       * 玩家自己写了提示词就用它**原样**（2026-11-27）：
+       * 他既然写了，就不该被模型"改良"成另一句话。
+       */
+      const custom = String(body.prompt || "").trim();
+      let prompt = custom
+        ? custom.slice(0, 300)
+        : await refinePortraitPrompt(sheet, composePortraitPrompt(sheet, synopsis));
+      // 重 roll：带一个随机变体后缀，确保换一张而不是同一张构图（Kolors 对提示词尾部敏感）
+      if (typeof body.roll === "number" && Number.isFinite(body.roll)) {
+        const variants = ["构图略微侧身", "光线偏暖侧光", "背景加一株竹影", "衣纹更飘逸", "神色更沉静", "机位稍仰"];
+        prompt = `${prompt}。${variants[body.roll % variants.length]}`;
+      }
       const result = await generateImage(
         {
           baseUrl: settings?.imageBaseUrl || IMAGE_DEFAULTS.baseUrl,

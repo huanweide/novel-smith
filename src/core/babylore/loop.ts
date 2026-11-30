@@ -14,6 +14,7 @@ import { babyloreFill, markChapterFilled, FillResult } from "./fill";
 import { evaluateIfCell } from "./ifcell";
 import { buildProjectOverrides } from "@/core/llm/client";
 import { rankRecallItemsWithDecay } from "./recall-effectiveness";
+import { buildSemanticHints } from "@/core/memory/semantic-recall";
 
 export interface RecallBuildInput {
   projectId: string;
@@ -52,7 +53,15 @@ export async function buildRecallBlock(input: RecallBuildInput): Promise<RecallB
     rows: t.rows || [],
   }));
 
-  const recallRaw = recallContext(recallText, cleanLore as any, tableShapes);
+  /**
+   * 语义召回（2026-11-26 修静默断线）：`buildSemanticHints` 与 0.62 阈值早就写好，
+   * 但此前只有「召回预览页」调它，写章主链路传的是三个参数——语义分支永远走不到，
+   * 等于这套向量召回从没在正文里生效过。
+   * 这里补上第 4 参：没配置 embedding / 没有回填过向量时它自己返回 null（零成本），
+   * 配了才会多一次 embedding 调用换更准的设定召回。
+   */
+  const semantic = await buildSemanticHints(recallText, projectId).catch(() => null);
+  const recallRaw = recallContext(recallText, cleanLore as any, tableShapes, semantic ?? undefined);
 
   // 按特异性（score=命中关键词长度）降序，优先保留高价值长词命中（避免 200+ 词条时截掉关键长词），
   // 再 table 精确命中优先于 lorebook，限制总数避免 prompt 膨胀

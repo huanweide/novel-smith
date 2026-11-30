@@ -1,5 +1,5 @@
 import { asArray } from "@/lib/utils";
-import type { CharacterData } from "@/components/workspace/types";
+import type { CharacterData } from "@/types/workspace";
 
 export interface CharacterFilterCriteria {
   search: string;

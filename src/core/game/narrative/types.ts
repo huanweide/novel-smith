@@ -23,6 +23,39 @@ import type { WorldCategory } from "@/lib/world-category-classifier";
 export type SagaLineType = "main" | "side";
 /** 统一漂移：不抄小说系统里定义了却全链路未用的 paused，也不抄历史残留的 thread */
 export type SagaLineStatus = "active" | "completed" | "abandoned";
+/**
+ * 明线 / 暗线（2026-11-29 用户：「支线不一定与主角有关……可能是暗线，
+ * 只会默默出结果，可能主角一直不知道」）。
+ *
+ *   open   明线：玩家在「故事」页看得见
+ *   hidden 暗线：主角不知道，**只有上帝/GM 视角**能看见（和 secretLedger 同一条规矩）
+ *
+ * 可选字段：老存档没有它，归一化时按 open 补——不写迁移。
+ */
+export type SagaLineVisibility = "open" | "hidden";
+/** 这条线是谁开的：引擎自然长出 / 玩家自己开 / AI 出草稿后确认 / NPC 过日子长出 */
+export type SagaLineOrigin = "auto" | "player" | "ai" | "npc";
+
+/**
+ * 线的走法（2026-11-29 用户在工作台可选）。
+ *
+ * 用户原话：「在工作台，可选择倾向，多线交汇（倾向于自我开展多线并行，暗线等），
+ * 慢节奏（少线，多支线），核心主线（沿着主线推进，合理构造支线）」。
+ *
+ * 它**不是**叙事判据，只是「线长得多快」的一个参数：
+ *   weave 每条线更容易开（同一主题两轮就成线），也更愿意开与主角无关的暗线；
+ *   slow  门槛最高，只开旁线，宁可把事都挂在已有线上；
+ *   core  门槛居中，优先往自动主线「眼前这条路」上挂，只有明显与它无关才开旁线。
+ *
+ * 默认 core：先把故事讲清楚，热闹是玩家主动选的，不是默认塞给他的。
+ */
+export type SagaLineStyle = "weave" | "slow" | "core";
+
+/** 发展脉络的一条节拍：**还没发生**的规划，不参与进度计算 */
+export interface SagaLineBeat {
+  title: string;
+  content?: string;
+}
 
 /** 抄 StorylineEvent.kind：里程碑 / 普通事件 / 线索集（CLUE 不进时间轴因果链） */
 export type SagaEventKind = "MILESTONE" | "EVENT" | "CLUE";
@@ -62,6 +95,24 @@ export interface SagaStoryline {
   events: SagaLineEvent[];
   createdRound: number;
   updatedRound: number;
+  /** 明线/暗线（可选：老存档归一化时补 open） */
+  visibility?: SagaLineVisibility;
+  /** 来源（可选）：auto 引擎自然生长 / player 玩家开 / ai 草稿确认 / npc 他过日子长出 */
+  origin?: SagaLineOrigin;
+  /**
+   * 涉及人物（专名，≤8）。起线时由 LLM 给，之后引擎从真实事件里补——
+   * 用户要的是「这条线牵扯到谁」，不是再读一遍正文。
+   */
+  cast?: string[];
+  /**
+   * 发展脉络（2026-11-29）：**还没发生**的规划节拍，3-6 条。
+   *
+   * 为什么不塞进 events：events 是「已经发生」，参与进度、因果链、跨章编年；
+   * 把规划混进去会让进度虚高、让 AI 以为那件事已经写过了。
+   * beats 只做两件事：工作台上给玩家看「这条线打算怎么走」，以及注入提示词当走向参考。
+   * 铁律照旧——**不写结局**。
+   */
+  beats?: SagaLineBeat[];
 }
 
 // ─── 伏笔（PendingCommitment 五状态机）─────────────────────────
@@ -106,6 +157,12 @@ export interface SagaCommitment {
   developmentHint?: string;
   /** 协同：这条伏笔来自哪颗因果种子；兑现时反查销账 */
   linkedSeedId?: string;
+  /**
+   * 归到哪条故事线（2026-11-29）。
+   * 与 CausalitySeed.lineId 同源：种子种下时就带过来，手动埋的伏笔也可以直接指定。
+   * 提示词据此按线分组——「这条线还欠着什么」，模型才知道该在哪条线上还。
+   */
+  lineId?: string;
 }
 
 // ─── 世界卡（LorebookEntry 15 类）───────────────────────────────
@@ -153,12 +210,25 @@ export interface NarrativeLedger {
   stageKey?: string;
 }
 
-/** 提示词预算封顶（不是数据库限制）：超出时保留较新 / 未收束的 */
+/**
+ * 提示词预算封顶（不是数据库限制）：超出时保留较新 / 未收束的。
+ *
+ * worldCards 从 60 提到 400（2026-11-28）：世界卡不再是"游玩中随手登记的几条"，
+ * 而是**作者已写好的整个素材池**（世界书条目 + 结构化表格行整库继承）。
+ * 60 条会把一本写了一百多条设定的书砍掉一半，而且是静默砍——玩家只会觉得"我写的怎么没了"。
+ * 池子大不影响 token：一轮最多注入 14 条，选取由 selectByDepthKeys 负责。
+ */
 export const NARRATIVE_CAPS = {
-  storylines: 12,
+  /**
+   * 从 12 提到 30（2026-11-29）：线开始「自己长」之后，一个中局本子
+   * 有十几条线是常态（NPC 各一条暗线 + 玩家开的 + 引擎长出来的）。
+   * 12 会把刚长出来的线挤掉，甚至砍掉自动主线「眼前这条路」。
+   * 淘汰规则见 ledger.trimStorylines：自动主线永不被砍，玩家线优先于引擎线。
+   */
+  storylines: 30,
   eventsPerLine: 60,
   commitments: 40,
-  worldCards: 60,
+  worldCards: 400,
   chronicle: 30,
 } as const;
 
@@ -207,15 +277,29 @@ export const COMMITMENT_STATUS_LABEL: Record<SagaCommitmentStatus, string> = {
   detected: "已察觉",
   partially_fulfilled: "部分收",
   fulfilled: "已收",
-  voided: "悬空",
+  voided: "已作废",
 };
 
 /** 故事线类型/状态中文（抄 StorylineWorkbench 下拉） */
-export const LINE_TYPE_LABEL: Record<SagaLineType, string> = { main: "主线", side: "支线" };
+// 2026-11-29：「支线」改称「旁线」——用户说「故事线不是真正主线支线」，
+// 这两个字读起来像在派任务；"旁"只是位置，不是等级。
+export const LINE_TYPE_LABEL: Record<SagaLineType, string> = { main: "主线", side: "旁线" };
 export const LINE_STATUS_LABEL: Record<SagaLineStatus, string> = {
   active: "活跃中",
   completed: "已完结",
   abandoned: "已废弃",
+};
+
+/** 三种走法的中文与一句说明（工作台三选一，选了立刻生效） */
+export const LINE_STYLE_LABEL: Record<SagaLineStyle, string> = {
+  weave: "多线交汇",
+  slow: "慢节奏",
+  core: "核心主线",
+};
+export const LINE_STYLE_HINT: Record<SagaLineStyle, string> = {
+  weave: "多线并行，允许暗线，同时推进多条故事",
+  slow: "少开新线，已有线索慢速推进",
+  core: "沿主线推进，仅当内容明显无关时另开旁线",
 };
 
 /** 事件类别中文（抄 StorylineWorkbench 时间轴兜底标题） */

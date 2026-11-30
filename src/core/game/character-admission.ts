@@ -51,13 +51,35 @@ const GENERIC_NAMES = new Set([
   "某人", "某人甲", "未知", "无名", "无名氏", "???", "？？？",
 ]);
 
+import { isPersonLike } from "./semantic-names";
+
 /** 名字合法性：空、太长、纯标点都不算名字 */
 function hasValidName(name: string): boolean {
   const n = (name || "").trim();
   if (!n) return false;
   if (n.length > 20) return false;
   if (/^[^\p{Script=Han}\p{L}\p{N}]+$/u.test(n)) return false; // 纯标点/符号
+  if (looksLikeDescription(n)) return false;
   return true;
+}
+
+/**
+ * 「那个人」的描摹不算名字。
+ *
+ * 2026-11-28 真机（三垣江湖第 15 轮）右栏世界卡里躺着四张卡：
+ * 「小字」「小的」「那小厮」「弹琵琶的姑娘」。前两个是补扫把「一行小字」「小的去办」
+ * 当成了称呼，后两个是模型把它们当 NE| 名字报上来。
+ * 判据不靠枚举，靠结构——名字里不会出现这些：
+ *   ① 指示词开头（那/这/某/一个…）：那是在指人，不是在叫名；
+ *   ② 含「的」：中文人名没有「的」，有「的」就是「什么样的谁」；
+ *   ③ 纯方位+的人（门外的小子）已被 ② 覆盖。
+ * 泛称（店小二/老汉）仍由 GENERIC_NAMES 管，两套分工不重叠。
+ */
+function looksLikeDescription(n: string): boolean {
+  if (/^[那这某啥谁]\S/.test(n)) return true;
+  if (n.includes("的")) return true;
+  if (/^(一个|几个|两个|三个|两个半|半个)/.test(n)) return true;
+  return false;
 }
 
 /**
@@ -88,10 +110,21 @@ export function shouldAdmitCard(
   if (o.alreadySaved) return true;
   if (!hasValidName(name)) return false;
   const n = name.trim();
+  /**
+   * 「老/小/阿 + 一个字」：第二字得像个人名（姓氏或小名用字）才认。
+   *
+   * 2026-11-28 真机：这张表以外的路（`ensureSagaCards` 的自动补卡）把
+   * 「小字」「小的」「那小厮」又建回来了三次——清一次长一次。
+   * 所以判据收进准入，一条规则管所有入口（补扫 / 模型 NE| / 引擎兜底）。
+   * 与 `semantic-names` 共用同一张字表（`isPersonLike`），不各写一份。
+   *
+   * 和 GENERIC_NAMES 同级、同样允许 `hasBrief` 放行：作者真给「老者」写过简介，
+   * 那就不是随手一个泛称，是人。
+   */
+  if (/^[老小阿].$/.test(n) && !isPersonLike(n[1])) return !!o.hasBrief;
   if (GENERIC_NAMES.has(n)) return !!o.hasBrief; // 泛称但有作者简介 → 作者钦定的重要角色，放行
   return true;
 }
-
 /** 一次准入判定的人话解释（名录里「为什么没有他」的悬浮提示） */
 export function admissionReason(
   name: string,
@@ -100,7 +133,13 @@ export function admissionReason(
   const o = opts || {};
   if (o.isPlayer) return "这是你自己";
   if (o.alreadySaved) return "已有档案";
-  if (!hasValidName(name)) return "连个正经名字都没有";
+  if (!hasValidName(name)) {
+    return "连个正经名字都没有";
+  }
+  const nm = (name || "").trim();
+  if (/^[老小阿].$/.test(nm) && !isPersonLike(nm[1])) {
+    return o.hasBrief ? "作者写过简介的角色" : "「老/小/阿 + 一个字」不是称呼（小字 / 小数这一类）";
+  }
   if (GENERIC_NAMES.has(name.trim())) {
     return o.hasBrief ? "作者钦定的角色" : "无名之辈（店小二这一类），不立卡";
   }

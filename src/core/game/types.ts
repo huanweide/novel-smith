@@ -6,6 +6,9 @@
  * 最终累积正文保存为章节内容。
  */
 
+import type { WorldClock } from "./world-clock";
+import type { PlaceState } from "./place-ledger";
+
 // ─── 行动类型（6 个快捷按钮 + 自定义输入 + 选项选择）──────────
 
 export type GameActionType =
@@ -61,14 +64,29 @@ export interface GameItem {
   source: string;     // 获得来源描述
   acquiredRound: number;
   owner?: string;     // 归属者（谁的物品），默认「主角」
+  /**
+   * 藏着的（2026-11-27）：别人看他的背包时**看不见**，要探查/有人告诉才知道。
+   *
+   * 判据只有一条：这东西是不是"摆在明面上"。
+   * 铁匠打的刀摆在砧上，谁都看得见；他偷来的东西藏在怀里，得凑近看、或者有人点破。
+   * 自己的背包当然全看得见——不需要这个字段。
+   */
+  hidden?: boolean;
   equipped?: boolean; // 是否已装备（阿游 P0-3）
   damaged?: boolean;  // P1 万物可交互：受损（仍存在，可修复/藏内情）
+  /** 结构化来源：谁给的 / 从谁那来的（source 是给人看的一句话，这个是给状态核对的） */
+  from?: string;
+  /** 结构化来源轮次：第几轮到了手上 */
+  fromRound?: number;
+  /** 最后一次转手给了谁 */
+  to?: string;
 }
 
 // ─── 物品变动记录 ─────────────────────────────────────────────
 
 export interface ItemChange {
-  // 7 值：与引擎 applyItemChanges / 前端 applyFrontendItemChanges 实际分支完全对齐（阿游 Round12 B2 修类型谎言）
+  // 与 game-prompts 的 OP_MAP 归一结果、game-engine.applyItemChanges /
+  // reconcile.applyFrontendItemChanges 的分支**逐项对齐**（2026-11-15 补齐漏掉的 transfer/damage）
   operation:
     | "gain"      // 获得
     | "consume"   // 消耗
@@ -76,6 +94,8 @@ export interface ItemChange {
     | "discard"   // 丢弃
     | "unequip"   // 脱下/解下（仅清 equipped，不删物品）
     | "destroy"   // 损毁（数量递减，归零移除）
+    | "transfer"  // 转手（旧主扣减、新主入账）
+    | "damage"    // 受损但仍在（不移除）
     | "skip";     // 流转/出售（安全跳过，不入库）
   name: string;
   quantity?: number;
@@ -109,6 +129,20 @@ export interface GameActionInput {
     successRate: number;
     reasons?: string[];
   };
+  /** 探查通道（人物卡：打量/打听/感知/追底细）——引擎据此注入「这一眼能看见什么」的硬规则 */
+  inspectChannel?: "observe" | "inquire" | "sense" | "background";
+  /** 玩家对**自己背包**的确定性操作：不需要模型同意，引擎先扣再让模型演绎后果 */
+  worldOp?: { kind: "use" | "discard"; item: string; owner?: string };
+  /** 点地图格子直接前往（位置落进存档，不是只往输入框打一行字） */
+  travelTo?: string;
+  /**
+   * 这一趟有多远（2026-11-28）：由引擎按地点树算好，给提示词一句硬约束。
+   * 形状是「出城走大半日，才到青州」这类人话，不是数字——
+   * 模型需要知道"该写多长"，不需要知道"几里"。
+   */
+  travelNote?: string;
+  /** 这一趟花几段时间（来自动作/意图牌的数据，不是引擎对世界的假设） */
+  costPeriods?: number;
 }
 
 // ─── AI 回合输出 ──────────────────────────────────────────────
@@ -144,6 +178,14 @@ export interface GameSessionContext {
   worldLore: Array<{
     title: string;
     content: string;
+    /**
+     * 触发关键词（2026-11-27）。原本只给 title/content 用于拼提示词，
+     * 但 geography 条的 keys 是**作者亲手写的真地名**（临江渡/断桥/鬼市…），
+     * 拿它从正文里认"此刻在哪"比从正文猜地名可靠得多。给注入用的那份可省略。
+     */
+    keys?: unknown;
+    /** 世界书分类（15 类）。用来区分"临江渡"（地理）与"银两"（货币）——不带这个就没法安全地认地点。 */
+    category?: string;
   }>;
   previousTurns: Array<{
     round: number;
@@ -174,6 +216,19 @@ export interface GameSessionContext {
    * 只有「玩家看得见 + AI 也看得见」才算协同，单做 UI 不算。
    */
   narrativeContext?: string;
+  /** 此刻：时间 / 位置 / 刚被确定性用掉的物品。三件都是逻辑事，不是世界常识 */
+  worldNow?: {
+    clock: string;
+    place: string;
+    known: string[];
+    usedItems: string[];
+  };
+  /**
+   * 世界**已经发生过**的事（不是预言），已按玩家知情度过滤：亲历 / 此处所见 / 听说。
+   * 空串 = 玩家对这个世界一无所知——那就一个字都不许凭空写出来。
+   * 2026-11-17 用户定调：宗门被屠光了，玩家走到那儿，正文不许还写香火鼎盛。
+   */
+  worldFacts?: string;
   /** 章序元数据，供结算时的 syncRound 记编年 / 算阶段（避免重复查库） */
   sagaMeta?: {
     chapterIndex: number;
@@ -201,11 +256,25 @@ export interface GameSessionSummary {
   items: GameItem[];
   lastOptions: GameOption[];
   allNarrative: string;     // 全部累积正文
+  /** 真实世界时钟 / 地点账（放在摘要顶层，前端刷新后不用再猜） */
+  clock?: WorldClock;
+  places?: PlaceState;
   turns: Array<{
     round: number;
     playerAction: string;
     narrative: string;
     options: GameOption[];
+    /** 尝试律回执（extensions.attempts 按轮次恢复，刷新后仍可见） */
+    attemptLabel?: string;
+    attemptNote?: string;
+    attemptHint?: string;
+    inspectBrief?: string;
+    /** 后果三行：你 / 世 / 时（无变化的行不出现） */
+    youLines?: string[];
+    worldLines?: string[];
+    /** 「与此同时」：本轮世界自己长出来的一件事（正文后一行旁白） */
+    worldBeat?: string[];
+    timeLine?: string;
   }>;
 }
 
@@ -223,6 +292,18 @@ export interface CausalitySeed {
   plantedRound: number; // 埋下轮次
   triggered: boolean;   // 是否已兑现（回响）
   triggeredRound?: number;
+  /**
+   * 归到哪条故事线（2026-11-29）。
+   * 用户原话：「因果伏笔本身就可能是一条线的一个契机」——所以一颗因可以开成一条线，
+   * 也可以事后挂到某条已有的线上。空 = 还没归线（工作台把它列在「还没归线的」）。
+   */
+  lineId?: string;
+  /**
+   * 这颗因是被谁标成"已了"的（2026-11-29）。
+   * engine = 正文里确定性命中；player = 玩家在工作台手动点。
+   * 分开记的原因：手标可以不演就销账，事后要能看出哪些账是这么销的。
+   */
+  triggeredBy?: "engine" | "player";
 }
 
 /** 玩家声明事实：玩家用"作者权"直接声明一个世界既定事实（FATE Core 式"declare a story detail"） */

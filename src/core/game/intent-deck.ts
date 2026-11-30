@@ -123,6 +123,8 @@ export function buildIntentDeck(input: DeckInput, limit = 8): IntentCard[] {
   }
 
   // 认识但不在场的人：给一张"找"——想见某人时要有下一步，而不是只被拦下
+  // 2026-11-27：不再标 risk。找人本来就是要跑一趟，副标「不知在何处」已经说明不确定；
+  // 每张牌都挂个「险」，等于让"危险"这个词贬值——真正要命的牌反而看不出来。
   for (const p of (input.elsewhere || []).filter((x) => x && x.name).slice(0, 2)) {
     out.push({
       id: `find:${p.name}`,
@@ -130,7 +132,6 @@ export function buildIntentDeck(input: DeckInput, limit = 8): IntentCard[] {
       verb: "找",
       object: p.name,
       hint: "不知在何处",
-      risk: true,
       actionType: "explore",
       actionText: `去找${p.name}`,
       target: p.name,

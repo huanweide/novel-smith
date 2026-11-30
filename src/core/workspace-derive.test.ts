@@ -5,7 +5,7 @@ import {
   narrativeStageOf,
 } from "./workspace-derive";
 import { computeNarrativeStage } from "./pipeline/narrative-stage";
-import type { ProjectData, StoryNodeData } from "@/components/workspace/types";
+import type { ProjectData, StoryNodeData } from "@/types/workspace";
 
 /** 构造最小 StoryNodeData 测试夹具（仅填外提逻辑用到的字段）。 */
 const makeNode = (

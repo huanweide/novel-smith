@@ -1,4 +1,5 @@
-import type { ProjectData, StoryNodeData } from "@/components/workspace/types";
+// 类型住在最底层（2026-11-29）：领域层不许向 UI 层借类型，否则那层永远拆不掉
+import type { ProjectData, StoryNodeData } from "@/types/workspace";
 import { NODE_TYPE } from "./node-type";
 import {
   computeNarrativeStage,

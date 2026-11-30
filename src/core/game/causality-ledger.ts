@@ -80,9 +80,59 @@ export function markSeedTriggered(
     if (match) {
       match.triggered = true;
       match.triggeredRound = round;
+      // 引擎按正文命中的，与玩家手标分开记（2026-11-29）
+      match.triggeredBy = "engine";
     }
   }
   return next;
+}
+
+/**
+ * 玩家在工作台手动记一颗因（2026-11-29）。
+ *
+ * 用户原话：「因果伏笔也可以在这同步记录，本身就可能是一条线的一个契机」。
+ * 手动记的因必须和 AI 种的长得一样（同 id 规则以外的字段全同），否则
+ * 工作台能记、引擎收不到——那又是"只写界面"的老毛病。
+ */
+export function makeManualSeed(
+  input: { type?: string; subject: string; description: string; lineId?: string },
+  round: number,
+  seedIndex = 0,
+): CausalitySeed | null {
+  const subject = (input.subject || "").trim().slice(0, 120);
+  const description = (input.description || "").trim().slice(0, 300);
+  if (!subject || description.length < 2) return null;
+  const type = (CAUSALITY_TYPES as string[]).includes(input.type || "")
+    ? (input.type as CausalityType)
+    : "因果";
+  return {
+    id: `cs_${round}_m${seedIndex}_${Date.now().toString(36)}`,
+    type,
+    subject,
+    description,
+    plantedRound: round,
+    triggered: false,
+    ...(input.lineId ? { lineId: input.lineId } : {}),
+  };
+}
+
+/**
+ * 手动把一颗因标成已了（2026-11-29）。
+ * 只改这一颗；找不到就原样返回。谁标的要留痕（triggeredBy="player"），
+ * 因为手标可以不演就销账，事后得能看出哪些账是这么销的。
+ */
+export function closeSeedManually(
+  seeds: CausalitySeed[],
+  seedId: string,
+  round: number,
+): { seeds: CausalitySeed[]; closed: CausalitySeed | null } {
+  let closed: CausalitySeed | null = null;
+  const next = (seeds || []).map((s) => {
+    if (s.id !== seedId || s.triggered) return s;
+    closed = { ...s, triggered: true, triggeredRound: round, triggeredBy: "player" as const };
+    return closed;
+  });
+  return { seeds: next, closed };
 }
 
 /** 合并新种下的种子到已有列表（用于每轮持久化前合并） */
@@ -105,8 +155,12 @@ export function mergeSeeds(
     }
     const triggered = prev.triggered || s.triggered;
     const merged: CausalitySeed = { ...prev, ...s, triggered };
-    if (triggered) merged.triggeredRound = prev.triggeredRound ?? s.triggeredRound;
-    else delete merged.triggeredRound;
+    if (triggered) {
+      merged.triggeredRound = prev.triggeredRound ?? s.triggeredRound;
+      // 谁标的也要保住：并集里只要有一边是玩家手标，就记 player（不会因为再合并一次退回 engine）
+      const by = prev.triggeredBy || s.triggeredBy;
+      if (by) merged.triggeredBy = by;
+    } else delete merged.triggeredRound;
     map.set(s.id, merged);
   }
   return Array.from(map.values());

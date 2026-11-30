@@ -9,6 +9,7 @@ import {
   isConfrontationalAction,
   rollTier,
   buildRollDirective,
+  cleanOwnerTag,
 } from "./game-prompts";
 import { syncRound } from "./narrative/sync";
 import { buildNarrativeContext } from "./narrative/context";
@@ -402,11 +403,15 @@ describe("isConfrontationalAction / rollTier —— 检定判定", () => {
     expect(rollTier(100).key).toBe("critical_success");
   });
 
-  it("骰定约束块含既定结果与档位指令", () => {
+  it("检定约束块只裁本步、不把结果钉成结局（尝试律 2026-11-15）", () => {
     const d = buildRollDirective(87, rollTier(87));
     expect(d).toContain("d100 = 87");
     expect(d).toContain("成功");
-    expect(d).toContain("必须如实演绎");
+    // 旧文案「既定结果，必须如实演绎」正是黑箱源头：骰子一掷，整件事结局钉死。
+    expect(d).not.toContain("既定结果");
+    expect(d).not.toContain("必须如实演绎");
+    expect(d).toContain("这一步");
+    expect(d).toContain("余地");
   });
 });
 
@@ -429,10 +434,13 @@ describe("叙事账本注入提示词 · 协同闭环", () => {
     });
     const context = buildNarrativeContext(r.ledger, { chapterIndex: 0, totalChapters: 1 });
     const prompt = buildGameSystemPrompt({ ...baseCtx, narrativeContext: context });
-    expect(prompt).toContain("## 待收伏笔");
+    // 2026-11-29：因果与伏笔合成一段（原来「## 待收伏笔」与「## 因果脉络」是相邻两段同义话）
+    expect(prompt).toContain("## 因果与伏笔");
+    expect(prompt).not.toContain("## 待收伏笔");
     expect(prompt).toContain("老陈");
     expect(prompt).toContain("## 故事线");
     expect(prompt).not.toContain("{narrativeSection}");
+    expect(prompt).not.toContain("## 因果脉络");
   });
 
   it("不传上下文时该段为空，模板其它内容不受影响", () => {
@@ -496,5 +504,157 @@ describe("关系上下文注入 · 好感与定义关系", () => {
     });
     expect(clean).not.toContain("好感");
     expect(clean).not.toContain("玩家定义关系");
+  });
+});
+
+// 尝试律（2026-11-15）：解析层要能把「结果凭据」读出来，且绝不让它混进玩家看到的正文。
+describe("尝试律 · RESULT| 解析与结算证据", () => {
+  it("RESULT| 行被解析成结果档位，且不留在叙事正文里", () => {
+    const r = parseGameOutput(
+      "你伸手去够他袖口，指尖刚碰到布边，他忽然侧身。\n\n【情节进度：7%】\nRESULT|得手|铜牌落进掌心\n\n1. 收手赔笑\n2. 再试一次\n3. 换个话题"
+    );
+    expect(r.attempt.outcome).toBe("gained");
+    expect(r.attempt.note).toContain("铜牌");
+    expect(r.narrative).not.toContain("RESULT|");
+    expect(r.narrative).toContain("指尖刚碰到布边");
+  });
+
+  it("没写 RESULT| 就是未定——解析器不会替模型宣布结果", () => {
+    const r = parseGameOutput(
+      "你刚要开口，门外传来脚步声。\n\n【情节进度：8%】\n\n1. 先不出声\n2. 迎上去\n3. 退到屏风后"
+    );
+    expect(r.attempt.outcome).toBe("undecided");
+    expect(r.attempt.source).toBe("default");
+  });
+
+  it("提示词明确要求写尝试过程、默认不落定、失败非终局", () => {
+    const prompt = buildGameSystemPrompt({
+      bookName: "测试书", chapterTitle: "第一章", outline: null, existingContent: null,
+      characters: [], worldLore: [], previousTurns: [], entities: [], items: [],
+      currentRound: 1, totalWords: 0, maxWords: 3000, plotProgress: 5,
+    });
+    expect(prompt).toContain("尝试律");
+    expect(prompt).toContain("默认不落定");
+    expect(prompt).toContain("失败绝不是终局");
+    expect(prompt).toContain("RESULT|未定");
+    expect(prompt).toContain("每轮必须写一行");
+    expect(prompt).not.toContain("必须如实演绎，不得更改");
+  });
+});
+
+/**
+ * 结构行解析加固（2026-11-27）。
+ *
+ * 真机实证：第一章跑满 3 轮、正文里全是临江渡/三更茶楼/苏问渠，
+ * 落库却是 entities 0 / items 0。原因分两层：
+ *   ① 提示词把标记写成"有则写、无则整段省略" → 模型整段省掉（已改硬）；
+ *   ② 解析器用 `(?=\n\n|\n*$|===)` 切段 → **实体之间空一行，后面全丢**。
+ * 这一组钉住第 ② 层：模型怎么排版都得收得到。
+ */
+describe("结构行解析 —— 排版不该吃掉账", () => {
+  const body = "你走进三更茶楼，苏问渠递来一盏茶。";
+  const options = "【情节进度：20%】\nRESULT|未定|刚坐下\n\n1. 问茶\n2. 上楼\n3. 走";
+
+  it("实体之间空行不影响入账（旧正则在这里截断）", () => {
+    const raw = `${body}\n${options}\n===新实体===
+NE|苏问渠|角色|三更茶楼掌柜
+
+NE|灰袍年轻人|角色|角落翻书
+
+NE|三更茶楼|地点|临江渡二楼茶馆`;
+    const out = parseGameOutput(raw);
+    expect(out.newEntities.map((e) => e.name)).toEqual(["苏问渠", "灰袍年轻人", "三更茶楼"]);
+  });
+
+  it("条目带前导空格 / 全角空格也认", () => {
+    const raw = `${body}\n${options}\n===新实体===
+  NE|苏问渠|角色|掌柜
+　NE|三更茶楼|地点|茶馆`;
+    const out = parseGameOutput(raw);
+    expect(out.newEntities.map((e) => e.name)).toEqual(["苏问渠", "三更茶楼"]);
+  });
+
+  it("物品变动同样：空行不截断，且「物品变动」这种省写法也认", () => {
+    const raw = `${body}\n${options}\n===物品变动===
+CI|获得|铜牌|1|主角
+
+CI|消耗|热酒|1|主角`;
+    const out = parseGameOutput(raw);
+    expect(out.itemChanges.map((c) => `${c.operation}:${c.name}`)).toEqual([
+      "gain:铜牌",
+      "consume:热酒",
+    ]);
+  });
+
+  it("三段连写时各收各的，不互相串味", () => {
+    const raw = `${body}\n${options}\n===新实体===
+NE|苏问渠|角色|掌柜
+===角色物品变动===
+CI|获得|铜牌|1
+===暗线===
+TRICK|铜牌|主角|空心的，里面什么都没有`;
+    const out = parseGameOutput(raw);
+    expect(out.newEntities.map((e) => e.name)).toEqual(["苏问渠"]);
+    expect(out.itemChanges.map((c) => c.name)).toEqual(["铜牌"]);
+  });
+
+  it("提示词把「必写」写死了，不再留「有则写、无则省略」的口子", () => {
+    const prompt = buildGameSystemPrompt({
+      bookName: "测试书", chapterTitle: "第一章", outline: null, existingContent: null,
+      characters: [], worldLore: [], previousTurns: [], entities: [], items: [],
+      currentRound: 1, totalWords: 0, maxWords: 3000, plotProgress: 5,
+    });
+    expect(prompt).toContain("实体表（必写，不是可选）");
+    expect(prompt).toContain("物品变动（必写，不是可选）");
+    expect(prompt).toContain("===新实体===");
+    expect(prompt).not.toContain("结构行有则写、无则整段省略");
+    // 编号必须是连续的 1..15（乱编号会让模型把规则当成不同层级）
+    const nums = (prompt.match(/^(\d+)\. /gm) || []).map((s) => parseInt(s, 10));
+    const inRules = nums.filter((n) => n >= 1 && n <= 15);
+    expect(new Set(inRules).size).toBe(15);
+  });
+});
+
+/**
+ * 归属清洗（2026-11-27）。
+ *
+ * 真机实证：模型输出
+ *   `CI|获得|引路箭|1|主角（你看见了箭，但没有拔下来——这算"看见"，不算获得，此条删除）`
+ * 第 5 段整串被当归属人存进 items.owner。后果是这件东西**既用不了也丢不掉**——
+ * 使用/装备/转移全按 `name + owner` 匹配，「主角（…）」永远匹配不上「主角」。
+ */
+describe("cleanOwnerTag —— 归属段带解释要清掉", () => {
+  it("括号里的解释整段砍掉，只留名字", () => {
+    expect(cleanOwnerTag("主角（你看见了箭，但没有拔下来——这算“看见”，不算获得，此条删除）")).toBe("主角");
+    expect(cleanOwnerTag("主角(只是看见)")).toBe("主角");
+  });
+
+  it("逗号/句号后面跟解释也砍掉", () => {
+    expect(cleanOwnerTag("李尘，不算获得")).toBe("李尘");
+    expect(cleanOwnerTag("苏问渠。此条删除")).toBe("苏问渠");
+  });
+
+  it("正常归属原样保留", () => {
+    expect(cleanOwnerTag("主角")).toBe("主角");
+    expect(cleanOwnerTag("裴无咎")).toBe("裴无咎");
+  });
+
+  it("空串 / 整段都是解释 / 超长串 → 不给归属（走默认主角）", () => {
+    expect(cleanOwnerTag("")).toBeUndefined();
+    expect(cleanOwnerTag("   ")).toBeUndefined();
+    expect(cleanOwnerTag("这只是一段很长的说明文字用来测试长度上限是否生效")).toBeUndefined();
+  });
+
+  it("接线：解析 CI| 时真的走清洗", () => {
+    const out = parseGameOutput([
+      "你接过箭。",
+      "【情节进度：10%】",
+      "RESULT|得手|箭到手了",
+      "",
+      "1. 甲",
+      "===角色物品变动===",
+      "CI|获得|引路箭|1|主角（这算看见不算获得，此条删除）",
+    ].join("\n"));
+    expect(out.itemChanges[0].owner).toBe("主角");
   });
 });

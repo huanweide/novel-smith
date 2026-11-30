@@ -17,15 +17,19 @@
 
 import { WORLD_CATEGORY_LABELS } from "@/lib/world-category-classifier";
 import { formatStage, stageOf } from "./worldline";
-import { activeCommitments, computePayoffStats } from "./foreshadow";
-import { approvedCards } from "./worldcard";
+import { computePayoffStats } from "./foreshadow";
+import { selectCardsForContext } from "./worldcard";
 import { aggregatedClues, computeStorylineProgress, timelineOf } from "./storyline";
+import { CAUSAL_STATUS_LABEL, collectCausalItems, type CausalItem } from "./causal-view";
+import type { CausalitySeed } from "../types";
 import type { NarrativeLedger, SagaStoryline } from "./types";
 
 function fmtLine(line: SagaStoryline, storylines: SagaStoryline[]): string {
   const typeLabel = line.type === "main" ? "主线" : "支线";
   const out: string[] = [`【剧情线：${line.title}】（${typeLabel}）`];
   if (line.description) out.push(`  简述：${line.description}`);
+  // 涉及人物（2026-11-29）：这条线到底牵扯谁——不写就没人在正文里认得出来
+  if (line.cast?.length) out.push(`  涉及人物：${line.cast.slice(0, 6).join("、")}`);
 
   // 要素：只报已填的，不把空占位塞给模型
   const keys = line.type === "main"
@@ -58,13 +62,91 @@ function fmtLine(line: SagaStoryline, storylines: SagaStoryline[]): string {
       out.push(`    · ${e.title || e.content}${e.tag ? `（${e.tag}）` : ""}`);
     }
   }
+  /**
+   * 发展脉络（2026-11-29）：**还没发生**的走向，只给参考。
+   * 措辞必须写死「可以偏离」——否则它就从"参考"变成了派任务，
+   * 和「自由＝知道此刻能做什么，不是让玩家照着大纲走」相冲突。
+   * 同样不许据此写结局：结局要由故事自己长出来。
+   */
+  if (line.beats?.length) {
+    out.push(`  发展脉络（还没发生，只作走向参考，可以偏离；不要据此提前写结局）：`);
+    out.push(`    ${line.beats.map((b) => b.title).join(" → ")}`);
+  }
   return out.join("\n");
+}
+
+/** 没归线的一组（用一个不可能撞上真实 lineId 的键） */
+const UNLINED = "__unlined__";
+
+/**
+ * 因果与伏笔，按故事线分组（2026-11-29）。
+ *
+ * 为什么要分组：原来提示词里「因果脉络」与「待收伏笔」是相邻两段、说的是同一句话，
+ * 而且都不说这是哪条线的账——模型只能在任意场景随手兑现。分组后它看到的是
+ * 「这条线还欠着什么」，兑现才有地方落。
+ */
+export function formatCausalityByLine(
+  items: CausalItem[],
+  storylines: SagaStoryline[],
+  stats?: { payoffRate: number },
+): string {
+  const open = items.filter((i) => i.status !== "done" && i.status !== "void");
+  const closed = items.filter((i) => i.status === "done" || i.status === "void");
+  if (open.length === 0 && closed.length === 0) return "";
+
+  const titleOf = (id: string) => storylines.find((s) => s.id === id)?.title || "";
+  const groups = new Map<string, CausalItem[]>();
+  for (const it of open) {
+    const title = it.lineId ? titleOf(it.lineId) : "";
+    const key = title || UNLINED;
+    const list = groups.get(key) || [];
+    list.push(it);
+    groups.set(key, list);
+  }
+
+  const head = stats
+    ? `## 因果与伏笔（${open.length} 条还没了，收束率 ${Math.round(stats.payoffRate * 100)}%）`
+    : `## 因果与伏笔（${open.length} 条还没了）`;
+  const lines: string[] = [head];
+  for (const [key, list] of groups) {
+    lines.push(key === UNLINED ? "【还没归到线上】" : `【线：${key}】还欠着：`);
+    for (const it of list) {
+      const round = it.plantedRound ? `（第${it.plantedRound}轮种下）` : "";
+      lines.push(`- [${CAUSAL_STATUS_LABEL[it.status]}] 关于「${it.subject}」：${it.description}${round}`);
+    }
+  }
+  if (open.length > 0) {
+    lines.push("以上「因」尚未兑现，请在合适的剧情时机让其自然结果；不必本轮，可延后。不要生硬点破。");
+  }
+  if (closed.length > 0) {
+    lines.push(`已经了了的（只作连贯参考，不要重提）：${closed.slice(-8).map((c) => c.subject).join("、")}`);
+  }
+  return lines.join("\n");
 }
 
 /** 完整上下文；账本为空时返回空串（调用方据此跳过注入，不污染 prompt） */
 export function buildNarrativeContext(
   ledger: NarrativeLedger | null | undefined,
-  opts: { chapterIndex?: number; totalChapters?: number } = {},
+  opts: {
+    chapterIndex?: number;
+    totalChapters?: number;
+    /** 本轮文本（玩家行动 + 最近正文）：depth≥3 的卡要在里面被提到才会注入 */
+    text?: string;
+    /** 世界卡注入上限（默认 14） */
+    maxCards?: number;
+    /**
+     * 跳过世界设定段（2026-11-28）。
+     * 游戏本路径已由 `worldLore` 单独注入同一批卡（见 core/game/lore-source），
+     * 这里再灌一遍就是同一段设定写两次——白烧 token，还可能两处口径不一致。
+     */
+    skipWorldCards?: boolean;
+    /**
+     * 因果种子（2026-11-29）：信封里的那批原始种子。
+     * 账本只存伏笔（commitments），种子在信封的另一个键里；不传就只能显示伏笔那一半，
+     * 玩家在工作台记的因就漏进不了提示词。
+     */
+    seeds?: CausalitySeed[];
+  } = {},
 ): string {
   if (!ledger) return "";
   const sections: string[] = [];
@@ -75,17 +157,31 @@ export function buildNarrativeContext(
     for (const line of activeLines.slice(0, 6)) sections.push(fmtLine(line, ledger.storylines));
   }
 
-  const pending = activeCommitments(ledger).slice(0, 12);
-  if (pending.length > 0) {
-    const stats = computePayoffStats(ledger.commitments);
-    sections.push(`## 待收伏笔（${pending.length} 条未了，收束率 ${Math.round(stats.payoffRate * 100)}%）`);
-    for (const c of pending) {
-      sections.push(`- 【${c.status === "partially_fulfilled" ? "部分收" : "已埋未收"}】${c.description}（第${c.plantedRound}轮埋下）`);
-    }
-    sections.push("以上「因」尚未兑现，请在合适的剧情时机让其自然结果；不必本轮，可延后。不要生硬点破。");
-  }
-
-  const cards = approvedCards(ledger.worldCards).slice(0, 20);
+  /**
+   * 因果与伏笔（2026-11-29 合一）。
+   *
+   * 原来这里是「待收伏笔」一段，而 prompt 模板在它上面还挨着一段 `{causalitySection}`
+   * （因果种子）——两段说的是同一句「尚未兑现，请在合适时机结果」，数据却各存一份。
+   * 现在合成一段，按故事线分组：模型看到的是「这条线还欠着什么」，而不是散装清单。
+   */
+  const causalItems = collectCausalItems(ledger.commitments, opts.seeds, ledger.storylines);
+  const causalText = formatCausalityByLine(
+    causalItems,
+    ledger.storylines,
+    computePayoffStats(ledger.commitments),
+  );
+  if (causalText) sections.push(causalText);
+  // 2026-11-26：不再全量灌 20 张——常驻（depth≤2）每轮都带，
+  // 触发（depth≥3）只有本轮文本提到才带。选卡逻辑见 selectCardsForContext。
+  // 2026-11-28：素材池整库继承后常驻条目变多（地理/势力/种族各几十条），
+  // 常驻自己也要留出触发位，否则"这轮真提到的那条"永远挤不进来。
+  const maxCards = opts.maxCards ?? 14;
+  const cards = opts.skipWorldCards
+    ? []
+    : selectCardsForContext(ledger.worldCards, opts.text || "", {
+        max: maxCards,
+        residentMax: Math.max(3, Math.floor(maxCards * 0.65)), // 14 → 9
+      });
   if (cards.length > 0) {
     // 按 15 类分组，抄 sync-global-prompt 的注入口径
     const grouped = new Map<string, string[]>();
@@ -95,7 +191,7 @@ export function buildNarrativeContext(
       list.push(`${c.title}${c.content ? `：${c.content.slice(0, 80)}` : ""}`);
       grouped.set(k, list);
     }
-    sections.push("## 世界设定（玩家已确认）");
+    sections.push(`## 世界设定（玩家已确认 · 本轮相关 ${cards.length} 条）`);
     for (const [k, list] of grouped) sections.push(`### ${k}（${list.length}条）\n${list.join("\n")}`);
   }
 

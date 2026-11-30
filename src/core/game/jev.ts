@@ -68,6 +68,13 @@ export type Verdict =
 
 const GIFT_WORDS = /(送|赠|给|递|塞给|交给|献给|献上)/;
 const MOVE_WORDS = /(去|前往|赶往|返回|回到|动身|启程)/;
+/** 泛指词不算「点名」：说「把东西递过去」不等于说「把玉佩递过去」。 */
+const GENERIC_ITEM = /^(东西|这个|那个|它|这些|那些|礼物|物件|货|玩意|玩意儿)$/;
+/** 从「把X递给/交给/送给…」里抽具体物品名；抽不到返回空（空＝不拦）。 */
+function pickGiftItem(text: string): string {
+  const m = text.match(/把([\u4e00-\u9fa5A-Za-z0-9]{1,10}?)(?:递给|交给|送给|塞给|呈给|奉给)/);
+  return m ? m[1] : "";
+}
 
 function has(list: string[] | undefined, name: string): boolean {
   if (!list || list.length === 0 || !name) return false;
@@ -116,24 +123,19 @@ export function verifyIntent(
   const target = norm(intent.target || "");
   const itemName = norm(intent.targetItem || "");
 
-  // 1) 送礼/递交：没有东西就是没有（最确定的一条）
+  // 1) 送礼/递交：**点名的东西**没有才是真没有（最确定的一条）
+  //    真机踩到：「把东西递过去」被判「你身上没有能送出手的东西」——
+  //    正文写着「你拎着一袋药、两盒快餐」，结构化背包却是空的（开场没入库）。
+  //    「东西」是泛指、不是点名；状态没登记是登记没跟上，不是玩家空手。
+  //    文件头判据：拿不准一律放过，拦错比放过多更伤自由感。
   const isGift = GIFT_WORDS.test(text) || intent.actionType === "use_item" && GIFT_WORDS.test(text);
   if (isGift) {
-    const need = itemName || "";
-    if (need) {
-      if (!has(scene.items, need)) {
-        return {
-          ok: false,
-          code: "no_item",
-          reason: `你身上没有${need}`,
-          alternatives: ["去市集看看", "先找件能拿得出手的东西"],
-        };
-      }
-    } else if (!scene.items || scene.items.length === 0) {
+    const named = itemName || pickGiftItem(text);
+    if (named && !GENERIC_ITEM.test(named) && !has(scene.items, named)) {
       return {
         ok: false,
         code: "no_item",
-        reason: "你身上没有能送出手的东西",
+        reason: `你身上没有${named}`,
         alternatives: ["去市集看看", "先找件能拿得出手的东西"],
       };
     }
