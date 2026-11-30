@@ -106,7 +106,18 @@ import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } fr
 // 语义层（2026-11-30）：正文 → 变更单 → 四个容器。第一步只接地点状态。
 import { applyFactionChanges, applyItemCardChanges, applySemanticChanges, buildSemanticPrompt, cardNamesFrom, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
 // 章纲 / 长期记忆（2026-11-30）：表格子装不下的，靠这一层记住
-import { buildDigestPrompt, cleanDigest, digestMemorySection, looksCopied, shouldWriteDigest } from "./narrative/digest";
+import {
+  buildCompactPrompt,
+  buildDigestPrompt,
+  canAcceptCompact,
+  cleanDigest,
+  digestMemorySection,
+  looksCopied,
+  shouldWriteDigest,
+  pickCompact,
+  DIGEST_COMPACT_TARGET,
+  DIGEST_SOFT_MAX,
+} from "./narrative/digest";
 import type { DiscoveryKind } from "./discovery-view";
 
 /**
@@ -4249,7 +4260,7 @@ export async function writeChapterDigest(
   try {
     const chapter = await prisma.gameSagaChapter.findUnique({
       where: { id: chapterId },
-      select: { id: true, index: true, title: true, content: true, digest: true },
+      select: { id: true, sagaId: true, index: true, title: true, content: true, digest: true },
     });
     if (!chapter) return { written: false, reason: "missing" };
 
@@ -4328,6 +4339,84 @@ export async function writeChapterDigest(
         return { written: false, reason: "copied" };
       }
       console.log(`[game/digest] 第 ${chapter.index} 章章纲重写后 ${digest.length} 字`);
+    }
+
+    /**
+     * 压短（2026-11-30 用户：「压缩章纲，保住有用的记忆信息即可」）。
+     *
+     * 为什么要两道：提示词里已经写着「150–300 字」，真机交上来 777 字——
+     * 跟「不许照抄」是同一类事，**质量要求只能靠检测兜底**。
+     * 只压字数又会丢记忆（砍掉「崩口里嵌着东西」，下一章就接不上），
+     * 所以判据不是字数，是 `canAcceptCompact` 那四条：
+     *   不是空的 / 没砍过头 / 真压下来了 / **原版的专名一个没少**。
+     *
+     * 专名清单来自这一局的世界卡（人名/地名/物名/势力名）——
+     * 账本里没有的名字（正文临时提一句的）不参与判定，免得把「三十文」也当必须保留。
+     */
+    if (digest.length > DIGEST_SOFT_MAX) {
+      const known = readNarrative(sess?.extensions).worldCards
+        .map((c) => String(c?.title || "").trim())
+        .filter((t) => t.length >= 2 && t.length <= 12)
+        .slice(0, 60);
+
+      const runCompact = async (keep: string[], reject?: { length: number; reason: string }, temp = 0.2) => {
+        const ans = await (client as any)
+          .chat({
+            model: config.writerModel,
+            messages: [
+              {
+                role: "system",
+                content: buildCompactPrompt({ digest, keep, target: DIGEST_COMPACT_TARGET, reject }),
+              },
+              { role: "user", content: "压缩这份纪要。" },
+            ],
+            temperature: temp,
+            maxTokens: 600,
+            role: "writer",
+          })
+          .catch(() => null);
+        return cleanDigest(typeof ans?.content === "string" ? ans.content : "");
+      };
+
+      const before = digest.length;
+      /**
+       * 最多试三次（2026-11-30 真机）：同一个提示词，一章压到 128 字、另一章只压到 744 字，
+       * 模型对字数没概念。单次定生死会让「明明能压」的章白白保留原版。
+       * 每次把上一版的问题告诉它，它才有个具体的东西要超过。
+       */
+      const WHY: Record<string, string> = {
+        no_gain: "比原版只短了不到两成，等于没压",
+        too_long: "字数还超上限，写成了正文的缩短版",
+        lost_names: "把专名换成了「某人」「船家」这类泛称",
+        narrative: "还是正文的口气（满篇「你」），要写成台账：谁 · 做了什么 · 结果",
+        too_short: "砍得太狠，事情本身都删没了",
+        empty: "没有输出",
+      };
+      const attempts: string[] = [];
+      let reject: { length: number; reason: string } | undefined;
+      let keep = known;
+      for (let i = 0; i < 4; i++) {
+        // 温度随尝试往上抬：同一段话 0.2 时它认定"压不下去"，0.4 时常就敢删了
+        const t = await runCompact(keep, reject, 0.2 + i * 0.13);
+        attempts.push(t);
+        const v = canAcceptCompact({ original: digest, compacted: t, names: known });
+        if (v.ok) break;
+        reject = { length: t.length, reason: WHY[v.why || "empty"] || "不合格" };
+        keep = Array.from(new Set([...(v.missing || []), ...known])).slice(0, 40);
+      }
+
+      const picked = pickCompact(attempts, digest, known);
+      if (picked.why === "accepted" || picked.why === "partial") {
+        digest = picked.text;
+        console.log(
+          `[game/digest] 第 ${chapter.index} 章章纲压短：${before} → ${digest.length} 字${
+            picked.why === "partial" ? "（次优：专名全在，压短三成以上）" : ""
+          }`
+        );
+      } else {
+        // 宁可这一章长一点，也不要把线悄悄压没（纪律：删除长期记忆不解释）
+        console.warn(`[game/digest] 第 ${chapter.index} 章压缩未通过（${picked.why}），保留原版 ${before} 字`);
+      }
     }
 
     // 写回前重读：这几十秒里可能已经有人写过（和 NPC 写卡同一个坑）

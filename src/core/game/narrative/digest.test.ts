@@ -8,6 +8,9 @@ import {
   shouldWriteDigest,
   looksCopied,
   DIGEST_MAX_CHARS,
+  buildCompactPrompt,
+  canAcceptCompact,
+  pickCompact,
 } from "./digest";
 
 /**
@@ -235,5 +238,190 @@ describe("章纲：抄正文要能被认出来", () => {
 
   it("正文太短不判", () => {
     expect(looksCopied(body.slice(0, 100), "一句话的正文。")).toBe(false);
+  });
+});
+
+/**
+ * 压缩章纲（2026-11-30 用户：「压缩章纲，保住有用的记忆信息即可」）。
+ *
+ * 门槛为什么不是字数而是专名：只压字数会把「崩口里嵌着东西」这种线压没，
+ * 下一章再也接不上。所以压缩的验收标准是**原版的专名一个没少**。
+ */
+describe("压缩：压得短，但不丢名字", () => {
+  const names = ["沈观澜", "老黄", "照夜刀", "临江渡", "镇武司", "虞城"];
+
+  const longDigest =
+    "沈观澜在临江渡下船，二十文从老黄手里买下一柄裹布长刀，取名照夜刀，刀身有崩口和血锈。" +
+    "镇武司巡丁在渡口设卡查军械，专挑夜船。他避开盘查，绕到栈桥西头，从水下的石阶上了岸。" +
+    "当夜宿在城墙根的旧更房，房主是个哑巴，收了三个钱就点头。" +
+    "半夜他听见隔壁有人低声说话，说虞城那边已经封了城门，进去的人要验路引。" +
+    "他把刀从布里抽出来看了半宿，崩口里似乎嵌着一小块暗色的东西，抠不出来。" +
+    "天亮前他自己去栈桥看了一眼，昨日那艘夜船已经烧成焦木，只剩半截船头露在水面。" +
+    "老黄没再出现，码头上有人说天没亮就看见他撑船往北去了，船上还多了一个裹着头的人。";
+
+  it("提示词把该扔的和该留的分开写", () => {
+    const p = buildCompactPrompt({ digest: longDigest, keep: names });
+    expect(p).toContain("必须留下");
+    expect(p).toContain("没结的账");
+    expect(p).toContain("可以砍");
+    expect(p).toContain("不许新增");
+    expect(p).toContain("280"); // 目标字数
+    expect(p).toContain("照夜刀"); // keep 名单进了提示词
+  });
+
+  it("压得对：短了、专名都在 → 收", () => {
+    const short =
+      "沈观澜在临江渡下船，二十文从老黄手里买下裹布长刀，取名照夜刀，刀有崩口血锈。" +
+      "镇武司巡丁在渡口设卡查军械。当夜宿城墙根旧更房，听说虞城封城要验路引。" +
+      "照夜刀的崩口里嵌着一块抠不出的暗色物。天亮栈桥上的夜船烧成焦木，老黄撑船往北去了，船上多了个裹头的人。";
+    const v = canAcceptCompact({ original: longDigest, compacted: short, names });
+    expect(v.ok).toBe(true);
+  });
+
+  it("丢了名字 → 拒，并说出丢了哪个", () => {
+    // 长度够（不会被 too_short 挡），但把「照夜刀」「老黄」换成了"长刀""船家"——
+    // 这正是模型压缩时最爱的省事写法：事还在，名字没了，下一章就认不出是谁。
+    const short =
+      "沈观澜在临江渡下船，花二十文买下一柄裹布长刀，刀身有崩口和血锈。" +
+      "镇武司巡丁在渡口设卡查军械，专挑夜船，他绕到栈桥西头从石阶上了岸。" +
+      "当夜宿在城墙根的旧更房，房主哑巴收了三个钱。半夜听见隔壁说虞城封了城门，进去要验路引。" +
+      "刀口里嵌着一块抠不出的暗色东西。天亮前栈桥那艘夜船烧成焦木，只剩半截船头露在水面，" +
+      "船家没再出现，有人说他撑船往北去了，船上多了个裹头的人。";
+    const v = canAcceptCompact({ original: longDigest, compacted: short, names });
+    expect(v.ok).toBe(false);
+    expect(v.why).toBe("lost_names");
+    expect(v.missing).toContain("照夜刀");
+    expect(v.missing).toContain("老黄");
+  });
+
+  it("没压动 → 拒（长度只掉一成不算压缩）", () => {
+    const v = canAcceptCompact({
+      original: longDigest,
+      compacted: longDigest.slice(0, Math.floor(longDigest.length * 0.9)),
+      names,
+    });
+    expect(v.ok).toBe(false);
+    expect(v.why).toBe("no_gain");
+  });
+
+  it("掉了三成但还超 380 字 → 拒（够短才算压好）", () => {
+    // 真机现场：566 → 417 字，长度掉了、专名也在，可 417 字里还在写
+    // 「他跨上电动车，拧动油门」——只是正文的缩短版，不算纪要
+    const orig = longDigest + longDigest;
+    const v = canAcceptCompact({ original: orig, compacted: orig.slice(0, 400), names });
+    expect(v.ok).toBe(false);
+    expect(v.why).toBe("too_long");
+  });
+
+  it("砍过头 → 拒（剩几十字肯定是把事都删了）", () => {
+    const v = canAcceptCompact({ original: longDigest, compacted: "沈观澜到了临江渡。", names });
+    expect(v.ok).toBe(false);
+    expect(v.why).toBe("too_short");
+  });
+
+  it("空的不收", () => {
+    expect(canAcceptCompact({ original: longDigest, compacted: "  ", names }).why).toBe("empty");
+  });
+
+  it("原版本来就短时不拿绝对下限卡它", () => {
+    const orig = "沈观澜买了照夜刀，老黄走了。".repeat(6); // ~100 字
+    const v = canAcceptCompact({ original: orig, compacted: "沈观澜买了照夜刀，老黄走了。", names });
+    // 100 → 16 字，掉了 84%，判砍过头；但判据是相对原版，不是固定 90 字
+    expect(v.why).toBe("too_short");
+  });
+});
+
+/** 接线守卫：压缩得真跑在写入之前，否则又是「函数写好了没人调」 */
+describe("接线：章纲写入时会压", () => {
+  const engine = readFileSync(join(__dirname, "../game-engine.ts"), "utf8");
+
+  it("超长会触发压缩", () => {
+    expect(engine).toContain("digest.length > DIGEST_SOFT_MAX");
+    expect(engine).toContain("buildCompactPrompt({ digest, keep, target: DIGEST_COMPACT_TARGET, reject })");
+    expect(engine).toContain("pickCompact(attempts");
+  });
+
+  it("压不合格要重压一次，还不合格就保留原版", () => {
+    expect(engine).toContain("canAcceptCompact({ original: digest, compacted");
+    expect(engine).toContain("保留原版");
+  });
+
+  it("专名清单取自考世界卡，不是硬编码", () => {
+    expect(engine).toContain("readNarrative(sess?.extensions).worldCards");
+  });
+});
+
+
+/**
+ * 从几次尝试里挑最终那版（2026-11-30 真机）。
+ *
+ * 现场：780 字的纪要三次分别 523/596/708，越压越长——不是模型偷懒，
+ * 是那一章确实塞满了人和线。硬压到 380 就得删事，所以留了一档「次优」：
+ * 专名全在、真压下来三成，即使还超字数也用——780 → 520 也是压了三分之一。
+ */
+describe("压缩：几次尝试里挑哪一版", () => {
+  const names = ["沈观澜", "老黄", "照夜刀", "临江渡"];
+
+  const base =
+    "沈观澜在临江渡下船，从老黄手里买下一柄裹布长刀，取名照夜刀，刀身有崩口和血锈。" +
+    "巡丁在渡口设卡，他绕到栈桥西头从水下石阶上岸，当夜宿在城墙根的旧更房。" +
+    "半夜听见隔壁说虞城封了城门，进去要验路引。他把刀抽出来看了半宿，崩口里嵌着一块抠不出的暗色东西。" +
+    "天亮前栈桥那艘夜船烧成焦木，老黄没再出现，有人说他撑船往北去了。";
+
+  it("有一条合格就用它（越早越省，不挑最长的）", () => {
+    const good =
+      "沈观澜在临江渡从老黄手里买下照夜刀，刀有崩口血锈。巡丁设卡，他绕栈桥西头上岸，宿旧更房。" +
+      "听说虞城封城要验路引。崩口里嵌着抠不出的东西。天亮夜船烧成焦木，老黄撑船往北去了。";
+    const r = pickCompact([good, base.slice(0, 300)], base, names);
+    expect(r.accepted).toBe(true);
+    expect(r.why).toBe("accepted");
+    expect(r.text).toBe(good);
+  });
+
+  it("都不合格但有一条「压短三成 + 专名全在」→ 次优收，取其中最短的", () => {
+    // 原版 ~760 字；候选 a 只掉一成五（不合格），候选 b 压到 420 字：
+    // 既超 380 的上限，又确实压下来三成——这一档才叫「次优」
+    const orig = base.repeat(5);
+    const a = orig.slice(0, Math.floor(orig.length * 0.85));
+    const b = orig.slice(0, 420);
+    const r = pickCompact([a, b], orig, names);
+    expect(r.why).toBe("partial");
+    expect(r.text).toBe(b);
+  });
+
+  it("三次都丢了名字 → 保留原版（不许悄悄删记忆）", () => {
+    const bad1 = base.slice(0, Math.floor(base.length * 0.5)).replace(/老黄/g, "船家");
+    const bad2 = base.slice(0, Math.floor(base.length * 0.45)).replace(/照夜刀/g, "长刀");
+    const r = pickCompact([bad1, bad2], base, names);
+    expect(r.why).toBe("kept");
+  });
+
+  it("一次都没有输出", () => {
+    expect(pickCompact(["", "  "], base, names).why).toBe("empty");
+  });
+});
+
+/**
+ * 抬头清理（2026-11-30 真机）：压缩出来第一行是「**纪要（压缩版）**」。
+ * 不删它，这条抬头会跟着章纲注入下一章，模型照着学，很快就满篇标题。
+ */
+describe("cleanDigest：删自述抬头，不删正文", () => {
+  it("首行是加粗短标题 → 删", () => {
+    expect(cleanDigest("**纪要（压缩版）**\n沈观澜买了刀。")).toBe("沈观澜买了刀。");
+    expect(cleanDigest("## 章纲\n沈观澜买了刀。")).toBe("沈观澜买了刀。");
+  });
+
+  it("首行就是内容 → 不动", () => {
+    const t = "沈观澜在临江渡下船，从老黄手里买下一柄裹布长刀。";
+    expect(cleanDigest(t)).toBe(t);
+  });
+
+  it("只有一行时不删（那一行就是全部内容）", () => {
+    expect(cleanDigest("**很短的一句**")).toBe("**很短的一句**");
+  });
+
+  it("正文中间的加粗小标题保留（那是内容结构，不是抬头）", () => {
+    const t = "沈观澜买了刀。\n**留下的线**：崩口里嵌着什么。";
+    expect(cleanDigest(t)).toBe(t);
   });
 });
