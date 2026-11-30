@@ -15,6 +15,7 @@ import {
   parseExperiences,
   appendExperience,
   experienceLines,
+  pickExperiences,
   EXPERIENCE_KEEP,
   EXPERIENCE_MAX,
 } from "./experience";
@@ -139,8 +140,10 @@ describe("注入：明确是谁的经历", () => {
     expect(lines[1]).toContain("老黄");
   });
 
-  it("只给最近的几条", () => {
-    expect(experienceLines("老黄", sheet, 1)).toHaveLength(1);
+  it("只给几条（抬头不算条目）", () => {
+    // 第一行是抬头（说明这是「他的看法」），条目从第二行起
+    expect(experienceLines("老黄", sheet, 1).slice(1)).toHaveLength(1);
+    expect(experienceLines("老黄", sheet, 2).slice(1)).toHaveLength(2);
   });
 
   it("没有经历就返回空数组（不许编）", () => {
@@ -158,7 +161,17 @@ describe("接线：经历要真写、真读", () => {
   });
 
   it("NPC 生章时会读他自己的经历", () => {
-    expect(engine).toContain("experienceLines(name, sheet, 2)");
+    expect(engine).toContain("experienceLines(name, sheet, 2, {");
+  });
+
+  /**
+   * 2026-11-30 晚抓到：`playerExpSection` 声明了、模板占了位、替换函数也读了，
+   * 唯独引擎从来没给它赋过值——可选字段不会让 tsc 报错，于是「玩家自己的经历
+   * 进主提示词」从上线起一直是空串。这条守卫钉的就是那一行赋值。
+   */
+  it("玩家侧的经历真的赋值了（曾经只有占位没有赋值）", () => {
+    expect(engine).toContain("playerExpSection: (() => {");
+    expect(engine).toContain("experienceLines(who, sheet, 3, {");
   });
 
   it("空壳卡要补 name（主角常没有角色卡，缺了前端就不知道这是谁）", () => {
@@ -168,5 +181,83 @@ describe("接线：经历要真写、真读", () => {
   it("角色卡有「经历」页签（端到端看得见）", () => {
     expect(view).toContain('label: "经历"');
     expect(view).toContain("zm-exp-text");
+  });
+});
+
+/**
+ * 挑哪几条（2026-11-30 晚）。
+ *
+ * 起因：经历能攒到 20 条。按时间取最近三条，他此刻站在临江渡、面前是老黄，
+ * 拿到的可能是别处三条旧账——真正要顺着说的那条（十章前记的「老黄躲刀」）被挤掉。
+ */
+describe("挑经历：相关的优先，最近一条兜底", () => {
+  const many = {
+    experiences: [
+      { round: 2, chapter: 1, text: "我在虞城替人跑了一趟腿，累得慌。" },
+      { round: 5, chapter: 2, text: "老黄两次躲开刀的事，我知道他在瞒什么。" },
+      { round: 9, chapter: 3, text: "客栈的账房多算了我三文钱。" },
+      { round: 14, chapter: 4, text: "城门口的巡丁换了新人，脸生。" },
+      { round: 18, chapter: 5, text: "我把刀埋在城西的枯井里。" },
+    ],
+  };
+
+  it("提到名字的那条会被捞出来，哪怕它在中间", () => {
+    const picked = pickExperiences(many, { relevantTo: ["老黄"], limit: 2 });
+    expect(picked.map((e) => e.text)).toContain("老黄两次躲开刀的事，我知道他在瞒什么。");
+  });
+
+  it("最近一条永远在（接续全靠它，不许被相关的挤掉）", () => {
+    const picked = pickExperiences(many, { relevantTo: ["老黄"], limit: 2 });
+    expect(picked[picked.length - 1].text).toBe("我把刀埋在城西的枯井里。");
+  });
+
+  it("没有相关词就取最近的几条", () => {
+    const picked = pickExperiences(many, { limit: 2 });
+    expect(picked.map((e) => e.chapter)).toEqual([4, 5]);
+  });
+
+  it("单字名字不当检索键（太容易撞）", () => {
+    const picked = pickExperiences(many, { relevantTo: ["刀"], limit: 2 });
+    expect(picked.map((e) => e.chapter)).toEqual([4, 5]);
+  });
+
+  it("条数不够时全给，不重复", () => {
+    const few = { experiences: many.experiences.slice(0, 2) };
+    expect(pickExperiences(few, { limit: 5 })).toHaveLength(2);
+  });
+
+  it("没有经历就是空", () => {
+    expect(pickExperiences({}, { limit: 3 })).toEqual([]);
+  });
+});
+
+/**
+ * 经历是主观记录，不是事实（2026-11-30 晚）。
+ *
+ * 真机里沈观澜记的是：「老黄说三年了，镇武司却说是昨夜里丢的。时间对不上，
+ * 要么老黄撒谎，要么那皂衣汉子在诈我。」
+ * 这是**他没想到底**的判断。原样注进去而不加限定，下一轮模型就会写成
+ * 「老黄撒了谎」——一个没人证实过的猜测，被升格成了世界的定论。
+ */
+describe("经历只是他的看法，抬头上必须写清", () => {
+  const sheet = {
+    experiences: [{ round: 7, chapter: 1, text: "要么老黄撒谎，要么那皂衣汉子在诈我。" }],
+  };
+
+  it("NPC 侧：写明是他的看法、可能想偏、事实不以此为准", () => {
+    const head = experienceLines("沈观澜", sheet, 2, { voice: "npc" })[0];
+    expect(head).toContain("他的看法");
+    expect(head).toContain("可能记错");
+    expect(head).toContain("事实不以此为准");
+  });
+
+  it("玩家侧：写明是判断不是事实，可以照它行事", () => {
+    const head = experienceLines("沈观澜", sheet, 2, { voice: "player" })[0];
+    expect(head).toContain("不是已经证实的事实");
+    expect(head).toContain("可以照它行事");
+  });
+
+  it("默认就是 NPC 口气（不给 voice 也不许当事实灌）", () => {
+    expect(experienceLines("沈观澜", sheet)[0]).toContain("他的看法");
   });
 });

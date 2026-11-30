@@ -680,3 +680,50 @@ describe("新实体：类型写反了要认出来", () => {
     expect(r.newEntities[0].type).toBe("角色");
   });
 });
+
+/**
+ * 玩家经历只许注入一次（2026-11-30 晚）。
+ *
+ * 现场：模板里有两个 `{playerExpSection}`，渲染出来那段话出现两次。
+ * 这不仅是浪费 token——**同一句主观判断重复两遍就是强调**，
+ * 而它恰恰是「他以为的、可能是错的」，越强调越容易被写成定论。
+ */
+describe("玩家经历：只注入一次", () => {
+  const ctx: any = {
+    bookName: "测试书",
+    chapterTitle: "第一章",
+    currentRound: 3,
+    totalWords: 100,
+    maxWords: 3000,
+    plotProgress: "中段",
+    narrativeMode: "first",
+    playAsName: "沈观澜",
+    memorySection: "<<章纲区块>>",
+    playerExpSection: "<<玩家经历区块>>",
+    previousTurns: [],
+    entities: [],
+    items: [],
+    characters: [],
+    worldLore: [],
+    cardNames: [],
+    worldFacts: [],
+    causalitySeeds: [],
+    declaredFacts: [],
+    goals: [],
+  };
+
+  it("渲染后只出现一次（模板里有两个占位符就是 bug）", () => {
+    const out = buildGameSystemPrompt(ctx);
+    expect(out.split("<<玩家经历区块>>").length - 1).toBe(1);
+  });
+
+  it("章纲区块也只出现一次", () => {
+    const out = buildGameSystemPrompt(ctx);
+    expect(out.split("<<章纲区块>>").length - 1).toBe(1);
+  });
+
+  it("没有经历时整段消失，不留空标题", () => {
+    const out = buildGameSystemPrompt({ ...ctx, playerExpSection: "" });
+    expect(out).not.toContain("你自己记下的");
+  });
+});

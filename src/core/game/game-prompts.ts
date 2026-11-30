@@ -399,7 +399,6 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
 - 新信息（实体/物品）自然融入叙事，不生硬介绍
 
 {memorySection}
-{playerExpSection}
 {causalitySection}
 {narrativeSection}
 {declaredFactsSection}
@@ -695,7 +694,6 @@ ${ctx.worldFacts}
     .replace("{itemsSection}", itemsSection)
     .replace("{worldFactsSection}", worldFactsSection)
     .replace("{memorySection}", buildMemorySummary(ctx))
-    .replace("{playerExpSection}", ctx.playerExpSection || "")
     .replace("{historySection}", historySection)
     .replace("{causalitySection}", causalLegacySection(ctx))
     // 叙事账本（故事线 / 伏笔 / 世界卡 / 阶段）：空账本时为空串，不污染 prompt

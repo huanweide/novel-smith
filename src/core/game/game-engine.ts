@@ -877,6 +877,37 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
         };
       })(),
       /**
+       * 你自己记下的经历（2026-11-30）。
+       *
+       * ⚠️ 这一字段曾经**声明了、模板占了位、替换函数也读了，唯独没人赋值**——
+       * 可选字段不会让类型检查报错，所以「玩家自己的经历进主提示词」从上线起一直没生效。
+       * 这是静默失效的第五种形态：**可选字段 + 无人赋值 = 永远空串，编译器不吭声**。
+       * 接线守卫测试钉的就是这一行（`experience.test.ts`）。
+       *
+       * 检索键给「脚下这地方 + 在场的人 + 身上的东西」：经历攒到二十条后，
+       * 按时间取最近三条会全是别处的旧账。取最近 3 条，相关的优先。
+       */
+      playerExpSection: (() => {
+        const who = String(saga.playAsName || "").trim();
+        if (!who) return "";
+        const sheet = (saga.characterSheets as any)?.[who];
+        const lines = experienceLines(who, sheet, 3, {
+          relevantTo: [
+            sagaPlace,
+            ...Array.from(entityMap.keys()),
+            ...latestItems.map((i) => String(i?.name || "")),
+          ],
+          voice: "player",
+        });
+        return lines.length
+          ? [
+              "## 你自己记下的（你亲手写的，别写成别人的口吻）",
+              lines.join("\n"),
+              "若与「已经发生的事」或「此刻」对不上，以那两节为准——记忆会偏，世界不会。",
+            ].join("\n")
+          : "";
+      })(),
+      /**
        * 往期章纲（长期记忆，最高权重）——没有就是空串，模板里那一节整段消失。
        *
        * 2026-11-30 晚重构（用户判断：「记不记忆差别大不大，要分三类看」）：
@@ -4094,8 +4125,16 @@ export async function writeNpcChapter(input: {
      *
      * 和上面那段的分工：witnessed 是「他看见的画面」，这一段是「他自己记下来的话」。
      * 前者是原料，后者带他的立场与口气——写他的独白时，后者才是他要顺着说的。
+     *
+     * 检索键给「他此刻在那儿 + 玩家名字」：经历攒到二十条时，按时间取最近两条
+     * 很可能全跟眼前无关；他要顺着说的那条可能是十章前记的。
      */
-    for (const line of experienceLines(name, sheet, 2)) know.push(line);
+    for (const line of experienceLines(name, sheet, 2, {
+      relevantTo: [String(sheet.status?.location || ""), playerName],
+      voice: "npc",
+    })) {
+      know.push(line);
+    }
     const chapters: NpcChapter[] = Array.isArray(sheet.chapters) ? sheet.chapters : [];
     const last = chapters[chapters.length - 1];
 
