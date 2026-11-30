@@ -29,9 +29,34 @@ export interface PlaceState {
    * 有了它，嵌套地图的下钻才是玩家认可的那条路，而不是算法猜的。
    */
   parents?: Record<string, string>;
+  /**
+   * 这一处现在是什么样子（2026-11-30 · 语义同等权重）。
+   *
+   * 存在的理由：正文写「他放火烧了临江渡，渡口只剩焦木」，如果世界数据里
+   * 临江渡还完好，玩家走过去照样有集市——AI 会照着数据写，不照着自己上一轮写。
+   * 这是「世界不记得」的最后一层。
+   *
+   * **值是一句话，不是枚举**：`{ brief: "已成焦土，只剩焦木" }`。
+   * 枚举又要回到「代码预设动词」那条老路（用户 2026-11-30 明确否掉）；
+   * 一句话可以直接进提示词，不需要翻译表。
+   */
+  states?: Record<string, PlaceMood>;
   /** 最后一次移动的轮次，给「隔几轮回去还认得」做证据 */
   lastRound?: number;
 }
+
+/** 一处地方此刻的样子。由语义层写入，注入下一轮提示词。 */
+export interface PlaceMood {
+  /** 一句话：现在什么样（"城门换了守军，街上没人敢抬头"） */
+  brief: string;
+  /** 哪一轮变成这样的 */
+  round: number;
+  /** 谁做的（玩家 / NPC 名；查不出就空着，不编） */
+  by?: string;
+}
+
+/** 地点状态最多记这么多处，超出按轮次留最近的 */
+export const MAX_PLACE_STATES = 60;
 
 export const EMPTY_PLACES: PlaceState = { current: "", known: [], visits: {}, parents: {} };
 
@@ -88,12 +113,40 @@ export function normalizePlaces(raw: unknown): PlaceState {
       if (child && parent && child !== parent) parents[child] = parent;
     }
   }
+  /**
+   * 地点状态（2026-11-30）：老存档没有这一栏，读到就补空；
+   * 脏值（brief 空、round 非数）逐条丢，不让一条坏数据把整张地图拖死。
+   */
+  const states: Record<string, PlaceMood> = {};
+  if (o.states && typeof o.states === "object" && !Array.isArray(o.states)) {
+    for (const [k, v] of Object.entries(o.states as Record<string, unknown>)) {
+      const name = cleanPlaceName(k);
+      const m = (v && typeof v === "object" ? v : null) as Record<string, unknown> | null;
+      const brief = typeof m?.brief === "string" ? m.brief.trim().slice(0, 120) : "";
+      const round = Number(m?.round);
+      if (!name || !brief) continue;
+      const by = typeof m?.by === "string" ? m.by.trim().slice(0, 40) : "";
+      states[name] = {
+        brief,
+        round: Number.isFinite(round) && round > 0 ? Math.trunc(round) : 0,
+        ...(by ? { by } : {}),
+      };
+    }
+  }
+  // 超上限时留最近的（按 round 倒序，round 相同按名字稳定排序，避免每次 normalize 顺序抖动）
+  const stateEntries = Object.entries(states)
+    .sort((a, b) => b[1].round - a[1].round || a[0].localeCompare(b[0]))
+    .slice(0, MAX_PLACE_STATES);
+  const cappedStates: Record<string, PlaceMood> = {};
+  for (const [name, mood] of stateEntries) cappedStates[name] = mood;
+
   return {
     current,
     // 当前所在地必须在「可去」清单里，否则地图会把玩家画到格子里却不给格子
     known: current && !known.includes(current) ? [current, ...known].slice(0, MAX_KNOWN_PLACES) : known,
     visits,
     parents,
+    ...(Object.keys(cappedStates).length ? { states: cappedStates } : {}),
     ...(Number.isFinite(lastRound) && lastRound > 0 ? { lastRound: Math.trunc(lastRound) } : {}),
   };
 }

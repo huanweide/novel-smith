@@ -566,6 +566,9 @@ export function buildGameSystemPrompt(ctx: GameSessionContext): string {  const 
   // 这才是「500 年前跳到今年」写不出来的根子。位置与物品仍须一致，时间交还给正文。
   const worldNowSection = ctx.worldNow
     ? `\n\n## 此刻（真实状态，不得与之矛盾）\n- 所在：${ctx.worldNow.place || "不详"}${
+        // 这地方变过就说清楚（2026-11-30）：没变过一个字不加，否则模型会去解释「一切如常」
+        ctx.worldNow.placeMood ? `\n- ${ctx.worldNow.placeMood}` : ""
+      }${
         ctx.worldNow.known.length > 0 ? `\n- 已知可去：${ctx.worldNow.known.slice(0, 12).join("、")}` : ""
       }${
         ctx.worldNow.usedItems.length > 0

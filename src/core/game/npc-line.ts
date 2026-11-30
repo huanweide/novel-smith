@@ -312,6 +312,14 @@ export interface WorldSettings {
    * 只决定引擎开新线的门槛，不决定正文怎么写。
    */
   lineStyle: SagaLineStyle;
+  /**
+   * 语义抽取（2026-11-30）：每轮读完正文，抽出「世界因此变了什么」。
+   *
+   * 开着才有「他灭了 A 城 → A 城在世界数据里真的成了废墟」。
+   * 代价是每轮多一次小模型调用（约正文的三成 token），所以给一个能关的开关；
+   * 但**默认开**——和 allLive 同一条逻辑：省 token 是玩家主动关的路径，不是默认阉割。
+   */
+  semanticExtract: boolean;
 }
 
 export type ChapterTitleStyle = "classic" | "plain" | "suspense" | "off";
@@ -328,6 +336,7 @@ export const DEFAULT_WORLD_SETTINGS: WorldSettings = {
   chapterTitleStyle: "classic",
   // 默认核心主线：先把故事讲清楚；多线交汇是玩家主动选的口味，不是默认塞给他的。
   lineStyle: "core",
+  semanticExtract: true,
 };
 
 export function normalizeWorldSettings(raw: unknown): WorldSettings {
@@ -346,6 +355,10 @@ export function normalizeWorldSettings(raw: unknown): WorldSettings {
     lineStyle: (LINE_STYLES as string[]).includes(lineStyle)
       ? (lineStyle as SagaLineStyle)
       : DEFAULT_WORLD_SETTINGS.lineStyle,
+    semanticExtract:
+      typeof o.semanticExtract === "boolean"
+        ? o.semanticExtract
+        : DEFAULT_WORLD_SETTINGS.semanticExtract,
   };
 }
 

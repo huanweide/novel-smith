@@ -222,6 +222,13 @@ export interface GameSessionContext {
     place: string;
     known: string[];
     usedItems: string[];
+    /**
+     * 当前这地方现在什么样（2026-11-30 语义层写的一句话）。
+     *
+     * 空 = 没变过，一个字都不加。有值就必须写进提示词——
+     * 否则「渡口只剩焦木」进了库却没人读，世界照样是集市（静默失效）。
+     */
+    placeMood?: string;
   };
   /**
    * 世界**已经发生过**的事（不是预言），已按玩家知情度过滤：亲历 / 此处所见 / 听说。

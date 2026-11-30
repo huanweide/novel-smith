@@ -91,6 +91,8 @@ import { materialsForSaga } from "@/lib/materials";
 import { ensureEntityCards } from "./entity-cards";
 import { rescueEntitiesFromNarrative, rescuePlaceFromNarrative } from "./entity-rescue";
 import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } from "./narrative/sync";
+// 语义层（2026-11-30）：正文 → 变更单 → 四个容器。第一步只接地点状态。
+import { applySemanticChanges, buildSemanticPrompt, parseSemanticChanges, placeMoodLine } from "./narrative/semantic";
 import type { DiscoveryKind } from "./discovery-view";
 
 /**
@@ -1064,11 +1066,14 @@ async function* runLockedTurn(
   const extNow = (session.extensions && typeof session.extensions === "object" && !Array.isArray(session.extensions))
     ? (session.extensions as Record<string, any>)
     : {};
+  const placesForNow = normalizePlaces(extNow.places);
   ctx.worldNow = {
     clock: describeClock(normalizeClock(extNow.clock)),
-    place: normalizePlaces(extNow.places).current,
-    known: normalizePlaces(extNow.places).known,
+    place: placesForNow.current,
+    known: placesForNow.known,
     usedItems: input.worldOp?.item ? [input.worldOp.item] : [],
+    // 这地方现在什么样（语义层写的）——空串就不加，见 game-prompts 的注入
+    placeMood: placeMoodLine(placesForNow),
   };
 
   /**
@@ -2009,6 +2014,80 @@ async function* runLockedTurn(
       }
       sheetsMap[who] = sheet;
       sheetsDirty = true;
+    }
+
+    /**
+     * 语义抽取（2026-11-30）：正文写完了，世界跟着变。
+     *
+     * 用户原话：「他灭了 A 城……那么就会发生」。不做这一步的话，那句话只留在
+     * NPC 自己的传记里，玩家走到临江渡照样有集市——模型照着**世界数据**写，
+     * 不照着自己上一轮写出来的正文写。
+     *
+     * 三道闸在 `parseSemanticChanges` 里：原文对不上、名字不认识、不可逆的事
+     * 写成「眼看要」——整条丢弃。所以抽错不会污染世界，只会少变一次。
+     *
+     * 失败静默：世界少变一次可以忍，把玩家这一轮拖垮不能忍。
+     */
+    if (worldSettings.semanticExtract) {
+      const t0 = Date.now();
+      try {
+        const scope = {
+          people: Object.keys(sheetsMap).filter((n) => n && n !== playerName),
+          /**
+           * 地名清单必须带上**世界书地理键**（`geoWords`）。
+           *
+           * 只给 `known` 会漏掉最要命的一种：混世魔王灭了玩家没去过的 A 城——
+           * A 城不在 `places.known` 里（玩家没去过），于是这一条抽不出来，
+           * 世界没变，而且**一声不响**。这正是「世界不记得」的静默失效版。
+           */
+          places: Array.from(
+            new Set([...(nextPlaces.known || []), nextPlaces.current, ...geoWords].filter(Boolean))
+          ),
+          items: Array.from(
+            new Set((ctx.items || []).map((i) => String(i?.name || "")).filter(Boolean))
+          ),
+          // 势力清单留给下一步（要读世界卡 faction 板块），先空着：不然模型会往这里乱写
+          factions: [] as string[],
+        };
+        const answer = await (client as any)
+          .chat({
+            model: llmConfig.writerModel,
+            messages: [
+              { role: "system", content: buildSemanticPrompt(scope) },
+              { role: "user", content: `正文：\n${parsed.narrative}` },
+            ],
+            temperature: 0,
+            maxTokens: 500,
+            role: "writer",
+          })
+          .catch(() => null);
+        const raw = typeof answer?.content === "string" ? answer.content : "";
+        if (raw.trim()) {
+          const { changes, rejected } = parseSemanticChanges(raw, scope, parsed.narrative);
+          if (rejected.length) {
+            console.warn(
+              `[game/semantic] 丢弃 ${rejected.length} 条（${rejected.map((r) => r.reason).join(",")}）`
+            );
+          }
+          if (changes.length) {
+            const out = applySemanticChanges({
+              places: nextPlaces,
+              changes,
+              round: newRound,
+              by: playerName,
+            });
+            nextPlaces = out.places;
+            if (out.applied.length) {
+              console.log(
+                `[game/semantic] 世界变了（${Date.now() - t0}ms）：` +
+                  out.applied.map((c) => `${c.who}·${c.to}`).join("；")
+              );
+            }
+          }
+        }
+      } catch {
+        /* 抽取失败不影响本轮 */
+      }
     }
 
     /**
