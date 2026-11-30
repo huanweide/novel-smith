@@ -14,6 +14,7 @@ import { buildCausalityContext } from "./causality-ledger";
 import { buildDeclaredFactsContext } from "./declare-fact";
 import { buildGoalsContext } from "./goals";
 import { resolveAttempt, type AttemptResult } from "./attempt";
+import { isEntityTypeWord } from "./state-proposal";
 
 // ─── 操作归一化（阿游 P0：唯一归一化点）────────────────────────────
 // AI 产出中文操作（CI|获得|…/CI|消耗|/CI|装备|/CI|丢弃|），而引擎(game-engine.ts)、
@@ -891,9 +892,22 @@ export function parseGameOutput(rawOutput: string): {
     for (const line of neLines) {
       const parts = line.replace("NE|", "").split("|").map((s) => s.trim());
       if (parts.length >= 2) {
+        /**
+         * 类型写在前面时换回来（2026-11-30 真跑抓到）。
+         *
+         * 模型有时写 `NE|角色|周掌柜|县城里的账房|…`，解析按"名字在前"取，
+         * 于是立出一张叫「角色」的卡，人物表里也多了个「角色」——
+         * 玩家看到的是："角色 这一章见了 周掌柜，已立卡"。
+         * 判据：第一个词是类别词、第二个不是 → 顺序反了。
+         */
+        let name = parts[0];
+        let type = parts[1] || "其他";
+        if (isEntityTypeWord(name) && !isEntityTypeWord(type)) {
+          [name, type] = [type, name];
+        }
         newEntities.push({
-          name: parts[0],
-          type: parts[1] || "其他",
+          name,
+          type,
           description: parts[2] || "",
         });
       }

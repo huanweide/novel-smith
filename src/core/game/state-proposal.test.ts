@@ -106,3 +106,41 @@ describe("R7 · 自定义行动自由度", () => {
     expect(a.text).not.toContain("\u001b");
   });
 });
+
+/**
+ * 中文类别归一（2026-11-30 真跑抓到）。
+ *
+ * 现场日志：`已拒绝异常状态提案: 未知实体类型「地点」/「角色」`——
+ * 模型吐的三个新实体一个都没进来，界面照常出字。静默失效的第四种形态：
+ * 判据语言（英文白名单）与数据（中文类别）不一致。
+ */
+describe("实体类别：中文先归一，认不出才拒", () => {
+  it("模型写「地点」「角色」也能进", () => {
+    const r = validateStateProposal({
+      newEntities: [
+        { name: "虞城", type: "地点" },
+        { name: "韩铁衣", type: "角色" },
+        { name: "镇武司", type: "势力" },
+        { name: "照夜刀", type: "物品" },
+      ],
+    });
+    expect(r.rejected).toHaveLength(0);
+    expect(r.accepted.newEntities.map((e) => e.type)).toEqual([
+      "location",
+      "character",
+      "faction",
+      "item",
+    ]);
+  });
+
+  it("英文本来就认", () => {
+    const r = validateStateProposal({ newEntities: [{ name: "Shadow", type: "Character" }] });
+    expect(r.accepted.newEntities[0].type).toBe("character");
+  });
+
+  it("认不出的中文照样拒（放行才是真污染）", () => {
+    const r = validateStateProposal({ newEntities: [{ name: "某物", type: "龙套" }] });
+    expect(r.accepted.newEntities).toHaveLength(0);
+    expect(r.rejected[0].reason).toContain("龙套");
+  });
+});

@@ -301,6 +301,23 @@ export function parseSemanticChanges(
  */
 const DEATH_WORDS = /死|亡|殁|断气|没了气息|咽[了]?气|气绝|毙命|丧命|没气/;
 
+/**
+ * 地名里不该出现的词（2026-11-30 真跑第二轮又打回一次）。
+ *
+ * 第一版只判"≤12 字且无句读"，结果真机给了「明天离开渡口」——
+ * 六个字、没标点，看着像个地名，其实是**一句话的行踪**。
+ * 写成 `status.location` 之后，地图与提示词都以为"明天离开渡口"是个地方。
+ *
+ * 地名是名词，不带时间、不带动身。带这些词就不是地名，交给章纲。
+ */
+const NOT_A_PLACE = /(离开|前往|去了|去了|走了|回到|动身|出发|打算|准备|明天|明日|后天|今天|今日|明天|昨夜|刚刚|还在|不在|往下|往上)/;
+
+export function looksLikePlaceName(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!s || s.length > 12) return false;
+  if (/[，。、；：！？,;:!?\n]/.test(s)) return false;
+  return !NOT_A_PLACE.test(s);
+}
 /** 人物卡上被语义层允许动的几样。其余（性格、来历）不归它管 */
 const PERSON_DEATH = /生死|死|亡|毙/;
 const PERSON_ALIAS = /名号|名字|改名|姓名|称呼/;
@@ -379,11 +396,13 @@ export function applyPersonChanges(input: {
     if (PERSON_PLACE.test(c.field)) {
       const where = String(c.to || "").trim().slice(0, 40);
       /**
-       * 2026-11-30 真机：模型把「去向」填成「被老黄拖走，往北去了」，
-       * 原样写进 `status.location` 之后，地图与提示词都会把它当成一个地名。
-       * 地名有形状：短、无句读。不像地名的进章纲——那里本来就更会说话。
+       * 2026-11-30 真机两轮各打回一次：
+       *   第一轮「被老黄拖走，往北去了」——带句读，靠长度与标点挡掉了；
+       *   第二轮「明天离开渡口」——六个字没标点，看着真像地名，于是写进了
+       *   `status.location`，地图与提示词从此当它是个地方。
+       * 现在判据收在 `looksLikePlaceName`：地名是名词，不带时间、不带动身。
        */
-      if (!where || where.length > 12 || /[，。、；：！？,;:!?\n]/.test(where)) {
+      if (!looksLikePlaceName(where)) {
         overflow.push(c);
         continue;
       }
@@ -663,11 +682,37 @@ const ITEM_SLOT_RULES: Array<{ slot: keyof ItemAppearance; re: RegExp }> = [
  */
 const ITEM_DAMAGE = /断|裂|碎|缺|破|烂|毁|锈|钝|折|开锋|崭新|如新|裹|封|磨平/;
 
+/**
+ * 这句话像不像"它长什么样"（2026-11-30 真跑抓到）。
+ *
+ * 现场：正文写「这刀在虞城仍扎眼」，语义层把它填进了 `state`——
+ * 词条上写着"在虞城仍扎眼"，而生图提示词会照着这句画。
+ * 外观格只收**东西本身的样子**，不收它在哪里被谁多看了一眼。
+ *
+ * 判据两条：不许是"在X仍/被人/无处不在"这类处境句；长度不超过 30 字
+ * （够写"被抽出，露出刀身，刃口有崩口和血锈"）。
+ */
+const NOT_APPEARANCE = /(在.{1,8}(仍|还|也)|被人|有人|无人|到处|扎眼|显眼|议论|都知|传开)/;
+
+export function looksLikeAppearance(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!s || s.length > 30) return false;
+  return !NOT_APPEARANCE.test(s);
+}
+
 export function itemSlotOf(field: string, to: string): keyof ItemAppearance | null {
   const f = String(field || "");
-  for (const r of ITEM_SLOT_RULES) if (r.re.test(f)) return r.slot;
-  if (ITEM_DAMAGE.test(String(to || ""))) return "state";
-  return null;
+  let slot: keyof ItemAppearance | null = null;
+  for (const r of ITEM_SLOT_RULES) {
+    if (r.re.test(f)) {
+      slot = r.slot;
+      break;
+    }
+  }
+  if (!slot && ITEM_DAMAGE.test(String(to || ""))) slot = "state";
+  if (!slot) return null;
+  // 落进格子的必须是"长相"，不是叙事句——否则生图会照着句子画
+  return looksLikeAppearance(to) ? slot : null;
 }
 
 /** 这张卡是不是叫这个名字（卡名 / 别名 / 触发词 / 长名包含） */

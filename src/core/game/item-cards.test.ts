@@ -23,6 +23,7 @@ import {
   normalizeAppearance,
   parseItemCardAnswer,
   upsertItemCard,
+  handoverLooksDone,
 } from "./item-cards";
 import { normalizeWorldCard } from "./narrative/ledger";
 import { matchCardByName } from "./card-target";
@@ -376,5 +377,38 @@ describe("接线：引擎、路由、界面", () => {
   it("世界卡的物品卡能填外观", () => {
     expect(wb).toContain('draft.category === "item"');
     expect(wb).toContain("appearance: draft.appearance");
+  });
+});
+
+/**
+ * 成交判据（2026-11-30 真跑抓到）。
+ *
+ * 现场：玩家「用二十文买下老黄那柄长刀」，正文写了接钱、取包袱递过来，
+ * 但这一轮不掷骰 → outcome=undecided → `IC|gain` 被整条挡掉：
+ * 正文有刀、背包没有、物品词条也建不起来。
+ */
+describe("正文里有没有成交", () => {
+  it("买了就是买到了", () => {
+    const n = "你从腰间摸出二十文铜钱，摊在手心，买下了那柄长刀。";
+    expect(handoverLooksDone(n, "长刀")).toBe(true);
+  });
+
+  it("递过来也算", () => {
+    const n = "老黄从船舱暗格取出一个灰布长条包袱，递到你手里。";
+    expect(handoverLooksDone(n, "灰布长条包袱")).toBe(true);
+  });
+
+  it("被喝止不算（这就是这道闸存在的理由）", () => {
+    const n = "你的手刚伸过去，巡丁的刀鞘就压了下来，喝止了你。";
+    expect(handoverLooksDone(n, "铜牌")).toBe(false);
+  });
+
+  it("只在问价不算", () => {
+    const n = "你问了价，二十文，老黄没松口。";
+    expect(handoverLooksDone(n, "长刀")).toBe(false);
+  });
+
+  it("空正文不炸", () => {
+    expect(handoverLooksDone("", "刀")).toBe(false);
   });
 });

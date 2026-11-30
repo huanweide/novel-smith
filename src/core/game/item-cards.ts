@@ -230,8 +230,34 @@ export function itemEvidenceOf(narrative: string, name: string): string {
   return (hit.length ? hit.slice(-4) : sentences.slice(-3)).join("\n");
 }
 
-/** 物品卡 id：确定性（同名同归属反复获得不会变成两张） */
-export function itemCardId(name: string, owner?: string): string {
+/**
+ * 正文里有没有"成交"这一笔（2026-11-30 真跑抓到）。
+ *
+ * 现场：玩家说「用二十文买下老黄那柄裹着旧布的长刀」，正文写了老黄伸手接钱、
+ * 从船舱暗格取出包袱递过来——**事情已经成了**。但这一轮没有对抗，
+ * 判定层给的是 `undecided`，于是 `itemSettlementAllowed` 把 `IC|gain` 整条挡掉：
+ * 正文里有这把刀，背包里没有，物品词条也就建不起来（清单空 → 语义层抽不出物品变化）。
+ *
+ * 闸门本身是对的：「手刚伸过去就被喝止」不能变成「已经到手」。
+ * 但它只该挡**被拦下**的情况。判据按用户口径走——**正文即事实**：
+ * 正文里出现成交词，事情就算成。
+ *
+ * 这是防呆闸，不是行为枚举：认的是"钱货两清"这类完成态，不是"买/偷/抢"这些动作。
+ */
+const HANDOVER_DONE =
+  /(买下|买来|买回|成交|付了钱|付过钱|钱货两清|收了钱|收下|接过|接住|塞进|揣进|揣入|装进|收入袖|收入怀中|递给|递到|交给|给了他|给了她|抢到|夺下|夺过来|拿到手|到了手里|别在腰|背在背上|提在手里)/;
+
+export function handoverLooksDone(narrative: string, name: string): boolean {
+  const text = String(narrative || "");
+  if (!text) return false;
+  const sentences = text.split(/(?<=[。！？!?\n])/).map((s) => s.trim()).filter(Boolean);
+  const n = String(name || "").trim();
+  // 先只看点名的那几句——模型常用简称，点不到才退回全文
+  const named = n ? sentences.filter((s) => s.includes(n)) : [];
+  return (named.length ? named : sentences).some((s) => HANDOVER_DONE.test(s));
+}
+
+/** 物品卡 id：确定性（同名同归属反复获得不会变成两张） */export function itemCardId(name: string, owner?: string): string {
   const s = `item:${String(owner || "主角")}:${String(name || "").trim()}`;
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {

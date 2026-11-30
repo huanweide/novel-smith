@@ -658,3 +658,25 @@ describe("cleanOwnerTag —— 归属段带解释要清掉", () => {
     expect(out.itemChanges[0].owner).toBe("主角");
   });
 });
+
+/**
+ * `NE|` 类型写在前面时换回来（2026-11-30 真跑抓到）。
+ *
+ * 现场：模型写 `NE|角色|周掌柜|…`，解析按"名字在前"取，
+ * 于是立出一张叫「角色」的卡，人物表里也多了个「角色」。
+ */
+describe("新实体：类型写反了要认出来", () => {
+  const wrap = (line: string) => `正文一段。\n\n===新实体===\n${line}\n`;
+
+  it("NE|角色|周掌柜 → 名字是周掌柜", () => {
+    const r = parseGameOutput(wrap("NE|角色|周掌柜|县城里的账房"));
+    expect(r.newEntities[0].name).toBe("周掌柜");
+    expect(r.newEntities[0].type).toBe("角色");
+  });
+
+  it("正常顺序不动", () => {
+    const r = parseGameOutput(wrap("NE|苏问渠|角色|三更茶楼的掌柜"));
+    expect(r.newEntities[0].name).toBe("苏问渠");
+    expect(r.newEntities[0].type).toBe("角色");
+  });
+});

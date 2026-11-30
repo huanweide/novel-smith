@@ -443,3 +443,56 @@ describe("提示词上下文 · 让 AI 也看得见这套系统", () => {
     expect(narrativeSummary(r.ledger)).toContain("1 条故事线");
   });
 });
+
+/**
+ * 同名世界卡只留一条（2026-11-30 真跑抓到）。
+ *
+ * 现场：「旧布裹着的长刀」出现两次（物品词条一条 + 实体自动登记一条），
+ * 「老黄」也一样。原来的幂等只按 id（`source:title`）判，挡不住跨来源同名。
+ */
+describe("世界卡：同名不重复登记", () => {
+  it("实体登记撞上已有物品词条 → 不建", () => {
+    const base = [
+      {
+        id: "wc_item_x",
+        title: "旧布裹着的长刀",
+        category: "item" as const,
+        keys: ["旧布裹着的长刀"],
+        content: "一把裹着布的刀",
+        depth: 3,
+        enabled: true,
+        reviewStatus: "approved" as const,
+        createdRound: 1,
+        source: "item" as const,
+      },
+    ];
+    const r = registerEntities(base, [{ name: "旧布裹着的长刀", type: "item", description: "刀" } as any], 2);
+    expect(r.cards).toHaveLength(1);
+    expect(r.added).toHaveLength(0);
+  });
+
+  it("人物卡撞上作者写的人物卡 → 不建", () => {
+    const base = [
+      {
+        id: "wc_char_lh",
+        title: "老黄",
+        category: "character_relationship" as const,
+        keys: ["老黄"],
+        content: "船家",
+        depth: 3,
+        enabled: true,
+        reviewStatus: "approved" as const,
+        createdRound: 0,
+        source: "import" as const,
+      },
+    ];
+    const r = registerEntities(base, [{ name: "老黄", type: "character", description: "船家" } as any], 2);
+    expect(r.cards).toHaveLength(1);
+  });
+
+  it("真的新名字照建", () => {
+    const r = registerEntities([], [{ name: "周掌柜", type: "character", description: "账房" } as any], 2);
+    expect(r.cards).toHaveLength(1);
+    expect(r.added[0].title).toBe("周掌柜");
+  });
+});

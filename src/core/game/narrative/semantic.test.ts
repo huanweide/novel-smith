@@ -5,6 +5,7 @@ import {
   applyFactionChanges,
   applyPersonChanges,
   applyItemCardChanges,
+  looksLikeAppearance,
   itemSlotOf,
   cardNamesFrom,
   applySemanticChanges,
@@ -783,6 +784,17 @@ describe("人物所在：地名有形状，一句话不是地名", () => {
     expect((r.sheets.沈观澜 as any).status.location).toBe("临江渡");
   });
 
+  it("「明天离开渡口」也不行——六个字没标点，但那是行踪不是地名", () => {
+    const r = applyPersonChanges({
+      sheets: { 老黄: {} },
+      // 2026-11-30 真跑第二轮原样抓到的值
+      changes: [{ kind: "person", who: "老黄", field: "去向", to: "明天离开渡口", evidence: "老黄说明天离开渡口。" }],
+      round: 12,
+    });
+    expect((r.sheets.老黄 as any).status).toBeUndefined();
+    expect(r.overflow).toHaveLength(1);
+  });
+
   it("真地名照写", () => {
     const r = applyPersonChanges({
       sheets: { 沈观澜: {} },
@@ -790,5 +802,41 @@ describe("人物所在：地名有形状，一句话不是地名", () => {
       round: 12,
     });
     expect((r.sheets.沈观澜 as any).status.location).toBe("虞城");
+  });
+});
+
+/**
+ * 外观格只收"长相"（2026-11-30 真跑抓到）。
+ *
+ * 现场：正文写「这刀在虞城仍扎眼」，语义层把这句话填进了 `state`，
+ * 词条上写着"在虞城仍扎眼"，生图提示词会照着这句画。
+ */
+describe("外观格：句子不是长相", () => {
+  it("处境句不进格", () => {
+    expect(looksLikeAppearance("在虞城仍扎眼")).toBe(false);
+    expect(looksLikeAppearance("被人盯上了")).toBe(false);
+    expect(looksLikeAppearance("到处都有人议论")).toBe(false);
+  });
+
+  it("长相照进", () => {
+    expect(looksLikeAppearance("断成两截")).toBe(true);
+    expect(looksLikeAppearance("被抽出，露出刀身，刃口有崩口和血锈")).toBe(true);
+    expect(looksLikeAppearance("裹着旧布")).toBe(true);
+  });
+
+  it("太长的不进（那是正文，不是外观）", () => {
+    expect(looksLikeAppearance("一".repeat(31))).toBe(false);
+  });
+
+  it("走到 apply 层：不进格就进正文，不丢", () => {
+    const r = applyItemCardChanges({
+      cards: [itemCard()],
+      changes: [itemChange({ field: "状态", to: "在虞城仍扎眼" })],
+      round: 12,
+    });
+    const c = r.cards[0] as any;
+    expect(c.appearance.state).toBe("裹着布");
+    expect(c.content.startsWith("【状态】在虞城仍扎眼")).toBe(true);
+    expect(r.applied).toHaveLength(1);
   });
 });

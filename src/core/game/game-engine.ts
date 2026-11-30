@@ -70,6 +70,7 @@ import { autoAvatarEnabled, generateAvatarFor, generateItemImage } from "./avata
  */
 import {
   buildItemCardPrompt,
+  handoverLooksDone,
   isItemCandidate,
   itemEvidenceOf,
   parseItemCardAnswer,
@@ -1280,8 +1281,15 @@ async function* runLockedTurn(
         const personaBrief = personaBlock
           ? personaBlock.slice(0, 400) // 契约块里已含扮演角色要点
           : (ctx.characters.find((c) => c.role === "protagonist")?.briefDescription ?? "");
+        /**
+         * 这里必须用 `ctx.playAsName`，不能用下面第 1686 行才声明的 `playerName`
+         * （2026-11-30 真跑抓到）：桌面掷骰模式里这条 filter 一执行就
+         * `ReferenceError: Cannot access 'playerName' before initialization`——
+         * 每场战斗都 0.0s 挂掉，HTTP 层只回一句「服务器内部错误」。
+         * 变量声明位置决定这一行是否活着，与「声明位置决定功能是否存在」同一个坑。
+         */
         const itemsBrief = ctx.items
-          .filter((i) => isPlayerOwnedItem(i, playerName))
+          .filter((i) => isPlayerOwnedItem(i, ctx.playAsName || "你"))
           .map((i) => `${i.name}×${i.quantity}${i.equipped ? "（已装备）" : ""}`)
           .join("、");
         const recentNarrative = ctx.previousTurns.slice(-2).map((t) => t.narrative).join("\n") || ctx.existingContent?.slice(-400) || "";
@@ -1438,10 +1446,19 @@ async function* runLockedTurn(
   // 尝试律：本轮没落定（或这一步被拦下），就不许有东西「已经到手」。
   // 旧的写法只要模型打了 CI|获得 就入账，哪怕正文写「手刚伸过去就被喝止」——
   // 玩家选了「偷」就等于偷到，正是要修的黑箱。消耗/丢弃/损坏不受影响（不是获取）。
-  let storedItemChanges = acceptedItemChanges.filter(
-    (c) => keptSet.has(c) &&
-      (itemSettlementAllowed(attempt.outcome) || (c.operation !== "gain" && c.operation !== "transfer"))
-  );
+  //
+  // 2026-11-30 真跑补：纯交易（买下、收下、接过）不掷骰，`outcome` 恒为 undecided，
+  // 于是一整条 `IC|gain` 被挡——正文里有这把刀、背包里没有、物品词条也建不起来。
+  // 现在放行条件多了第二条：**正文自己写了成交**（`handoverLooksDone`）。
+  // 被拦下（blocked）仍然一律不放——那是真的没到手。
+  const lootSettled = itemSettlementAllowed(attempt.outcome);
+  let storedItemChanges = acceptedItemChanges.filter((c) => {
+    if (!keptSet.has(c)) return false;
+    if (c.operation !== "gain" && c.operation !== "transfer") return true;
+    if (lootSettled) return true;
+    if (attempt.outcome === "blocked") return false;
+    return handoverLooksDone(parsed.narrative, c.name);
+  });
 
   const newRound = session.currentRound + 1;
 

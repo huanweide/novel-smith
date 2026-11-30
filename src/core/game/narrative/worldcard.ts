@@ -81,6 +81,20 @@ export function registerCard(
   }
   const id = cardId(input.source, title);
   if ((cards || []).some((c) => c.id === id)) return { cards: cards || [], added: null };
+  /**
+   * 同名只留一条（2026-11-30 真跑抓到）。
+   *
+   * 原来的幂等只按 id（`source:title`）判，于是同一件东西会有两条：
+   * 物品词条那条走 `upsertItemCard`（`wc_item_…`，已过审），
+   * 实体自动登记这条走 `wc_entity_…`（待审）——界面上「旧布裹着的长刀」出现两次，
+   * 「老黄」也一样（作者卡 + 引擎立卡）。
+   *
+   * 用户口径是「世界卡不是一堆吗，不能乱」。所以判据从"id 不重复"收紧到
+   * **"同名不重复"**：谁先来的归谁，后来的不建——要改就改那一张。
+   */
+  if ((cards || []).some((c) => String(c.title || "").trim() === title)) {
+    return { cards: cards || [], added: null };
+  }
   const card: SagaWorldCard = {
     id,
     title,

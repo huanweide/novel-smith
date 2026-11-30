@@ -113,7 +113,18 @@ export function extractDestination(text: string, known: string[]): string {
 export function verifyIntent(
   intent: IntentLike,
   scene: SceneSnapshot = {},
-  opts: { mode?: NarrativeMode } = {}
+  opts: {
+    mode?: NarrativeMode;
+    /**
+     * 这一局认得的全部地名（2026-11-30 真跑抓到）。
+     *
+     * `scene.reachable` 只算「此刻附近」，站在临江渡说「连夜去虞城」
+     * 会被判成「一天之内到不了虞城」而 409——三十里路、明明知道那个地方。
+     * 用户判据：「远近只决定该写多长，**远近从不拒绝**」。
+     * 所以：目的地只要是已知地名，就放行——路远由正文去写，不在这里拦。
+     */
+    knownPlaces?: string[];
+  } = {}
 ): Verdict {
   // 上帝模式不设限：玩家写什么就是什么，连"手里没东西"都能凭空发生
   const strict = modeStrictness(opts.mode);
@@ -161,8 +172,14 @@ export function verifyIntent(
   const targetIsPerson =
     !!target &&
     !(scene.reachable || []).some((r) => r.name === target || r.name.includes(target) || target.includes(r.name));
-  const dest = extractDestination(text, (scene.reachable || []).map((r) => r.name));
-  if (strict >= 2 && !targetIsPerson && dest && scene.reachable && scene.reachable.length > 0) {
+  const known = opts.knownPlaces || [];
+  const dest = extractDestination(text, [...(scene.reachable || []).map((r) => r.name), ...known]);
+  /**
+   * 已知地名一律不拦：闸门只拦"这条路根本不存在"，不拦"路远"。
+   * 拦错（把玩家想去的城锁住）比放过多更伤自由感——这是文件头的判据。
+   */
+  const destIsKnown = !!dest && known.some((k) => k === dest || k.includes(dest) || dest.includes(k));
+  if (strict >= 2 && !targetIsPerson && !destIsKnown && dest && scene.reachable && scene.reachable.length > 0) {
     const hit = scene.reachable.find((r) => r.name === dest || r.name.includes(dest) || dest.includes(r.name));
     if (!hit) {
       return {

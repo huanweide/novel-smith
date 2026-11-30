@@ -71,7 +71,8 @@ export async function POST(req: Request) {
     const verdict = verifyIntent(
       { actionType: (actionType || "custom") as string, actionText: intentText, target, targetItem },
       sceneSnap,
-      { mode: loaded.mode }
+      // 已知地名一起传：只按"此刻附近"判可达会把「去虞城」锁死（2026-11-30 真跑）
+      { mode: loaded.mode, knownPlaces: loaded.knownPlaces }
     );
     if (!verdict.ok) {
       return NextResponse.json({ ...verdict, ok: false }, { status: 409 });

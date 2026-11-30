@@ -200,3 +200,40 @@ describe("轻判定 —— 结构照搬 JEV", () => {
     expect(parseChoiceReply("A5", [])).toBeNull();
   });
 });
+
+/**
+ * 已知地名不拦（2026-11-30 真跑连续两轮撞上）。
+ *
+ * 现场：站在临江渡说「连夜去虞城」，reachable 只有「临江渡/渡口」，
+ * 于是 409「从这里一天之内到不了虞城」——三十里路、地图上有的城。
+ * 用户判据：「远近只决定该写多长，远近从不拒绝」。
+ */
+describe("去某地：已知地名只看形状，不看远近", () => {
+  it("已知地名放行（即使不在此刻可达表里）", () => {
+    const v = verifyIntent(
+      { actionType: "explore", actionText: "我往北撤，连夜去虞城。" },
+      { reachable: [{ name: "临江渡" }, { name: "渡口" }] },
+      { mode: "first", knownPlaces: ["临江渡", "虞城"] }
+    );
+    expect(v.ok).toBe(true);
+  });
+
+  it("根本不认识的地方照拦（这条闸还有用）", () => {
+    const v = verifyIntent(
+      { actionType: "explore", actionText: "去黑风口" },
+      { reachable: [{ name: "临江渡" }] },
+      { mode: "first", knownPlaces: ["临江渡", "虞城"] }
+    );
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.code).toBe("unreachable");
+  });
+
+  it("不传 knownPlaces 时行为不变（老调用方不受影响）", () => {
+    const v = verifyIntent(
+      { actionType: "explore", actionText: "去虞城" },
+      { reachable: [{ name: "临江渡" }] },
+      { mode: "first" }
+    );
+    expect(v.ok).toBe(false);
+  });
+});

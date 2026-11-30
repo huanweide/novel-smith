@@ -27,6 +27,60 @@ const OP_ALIASES: Record<string, string> = {
   drop: "discard",
 };
 const ALLOWED_ENTITY_TYPES = new Set(["character", "location", "item", "faction", "creature", "object"]);
+/**
+ * 中文类别归一（2026-11-30 真跑抓到）。
+ *
+ * 现场：模型吐 `===新实体===` 时写了中文类型，校验器按英文白名单判 →
+ * 「未知实体类型「地点」/「角色」，已拒绝」，**新实体一个都进不来**，
+ * 而日志只有一行 warn，界面照常出字——静默失效的第四种形态：
+ * 判据语言与数据不一致（前三次分别是 semanticOverflow 声明位置、
+ * `type === "中文"` 过滤、extMerged 之后 push）。
+ *
+ * 判据：先归一再判白名单。认不出的中文仍然拒——放行才是真的污染世界。
+ */
+const ENTITY_TYPE_ALIASES: Record<string, string> = {
+  角色: "character",
+  人物: "character",
+  主角: "character",
+  配角: "character",
+  npc: "character",
+  地点: "location",
+  地方: "location",
+  场所: "location",
+  地理: "location",
+  区域: "location",
+  势力: "faction",
+  组织: "faction",
+  门派: "faction",
+  帮派: "faction",
+  宗门: "faction",
+  物品: "item",
+  道具: "item",
+  法宝: "item",
+  武器: "item",
+  生物: "creature",
+  妖兽: "creature",
+  怪物: "creature",
+  灵兽: "creature",
+  物件: "object",
+  其他: "object",
+};
+function normalizeEntityType(raw: string): string {
+  const t = String(raw ?? "").trim().toLowerCase();
+  return ENTITY_TYPE_ALIASES[t] || t;
+}
+
+/**
+ * 这个词是不是一个实体类别（中文或英文）。
+ *
+ * 给 `NE|` 解析纠错用：真机跑出过一张叫「角色」的卡——
+ * 模型把 `NE|角色|周掌柜|…` 写成类型在前，解析按"名字在前"取，
+ * 于是「角色」成了人名，「周掌柜」成了类型。判据放在这里，两处共用一份表。
+ */
+export function isEntityTypeWord(word: string): boolean {
+  const t = String(word ?? "").trim().toLowerCase();
+  return ALLOWED_ENTITY_TYPES.has(t) || !!ENTITY_TYPE_ALIASES[t];
+}
 const MAX_NAME = 40;
 const MAX_DESC = 500;
 const MAX_QUANTITY = 99;
@@ -110,7 +164,8 @@ export function validateStateProposal(input: StateProposalInput): ValidatedPropo
 
   (input.newEntities || []).forEach((e, i) => {
     const name = clean(String(e?.name ?? ""));
-    const type = String(e?.type ?? "object").trim();
+    // 中文类别先归一（见 ENTITY_TYPE_ALIASES），否则模型写「地点/角色」全被拒
+    const type = normalizeEntityType(String(e?.type ?? "object"));
     const desc = clean(String(e?.description ?? ""));
     if (!name) {
       rejected.push({ kind: "entity", index: i, reason: "实体名为空，已拒绝" });

@@ -20,6 +20,15 @@ import type { NarrativeMode } from "@/core/game/jev";
 import { BOOKISH_PLACE_NAME as BOOKISH_NAME } from "@/core/game/place-ledger";
 
 export interface LoadedScene {
+  /**
+   * 这一局认得的全部地名（世界书地理 + 走过的 + 玩家说过的）。
+   *
+   * 单独给出来是为了「去某地」那道闸：`scene.reachable` 只算「此刻附近」，
+   * 于是站在临江渡说「连夜去虞城」会被判成「一天之内到不了虞城」而 409 ——
+   * 三十里路、明明知道那个地方，却被拦住（2026-11-30 真跑连续两轮撞上）。
+   * 用户判据：「远近只决定该写多长，远近从不拒绝」。
+   */
+  knownPlaces: string[];
   scene: SceneBundle;
   map: SagaMap;
   mode: NarrativeMode;
@@ -34,6 +43,7 @@ export function placeNames(raw: unknown): string[] {
 }
 
 const EMPTY: LoadedScene = {
+  knownPlaces: [],
   scene: { present: [], knownElsewhere: [], items: [], places: [], threads: [], basis: "none" },
   map: {
     cols: 1,
@@ -267,6 +277,7 @@ export async function loadScene(sessionId: string, opts: { focus?: string } = {}
     });
 
     return {
+      knownPlaces,
       scene,
       map,
       mode: ((saga?.narrativeMode || "first") as NarrativeMode) || "first",
