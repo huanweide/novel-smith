@@ -1078,6 +1078,23 @@
   position: absolute; right: 5px; bottom: 3px;
   font-family: var(--zm-mono); font-size: 9.5px; font-style: normal; color: var(--zm-zhu);
 }
+/*
+  物品外观图（2026-11-30 用户：「物品栏同样显示」）。
+  格子里是缩略图：铺满、裁切、不拉伸——一件长刀和一枚印占的格子一样大，
+  不裁切的话格子会被撑成各种高度，格网就散了。
+  纸张底色留着：图还没画出来时，格子不能变成一个白洞。
+*/
+.bp-cell-img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  border-radius: 1px;
+}
+.bp-detail-img {
+  width: 100%; max-height: 190px; object-fit: cover; display: block;
+  margin: 2px 0 8px; border: 1px solid var(--zm-rule);
+}
+.bp-detail-err {
+  margin: 6px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--zm-zhu);
+}
 .bp-bad, .bp-eq {
   position: absolute; right: 4px; top: 3px;
   font-family: var(--zm-kai); font-size: 8.5px; font-style: normal;
@@ -4712,6 +4729,34 @@ main.zm-col > * { flex-shrink: 0; }
 .nv-wbw-create-acts button:disabled { opacity: 0.5; cursor: wait; }
 
 .nv-wbw-field { display: block; margin-bottom: 6px; }
+/*
+  物品外观五格（2026-11-30）：两列铺开，五格正好两行半。
+  单列会把右栏拉得很长，玩家填到第三格就看不到「保存」了。
+*/
+.nv-wbw-look { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.nv-wbw-look input { min-width: 0; }
+/*
+  物品卡里的外观图（2026-11-30）。高度固定：不给固定高度的话，
+  换一张竖构图的图会把整张编辑表格顶下去，玩家填到一半找不到「保存」。
+*/
+.nv-wbw-itemfig { margin-bottom: 8px; }
+.nv-wbw-item-img {
+  width: 100%; height: 168px; object-fit: cover; display: block;
+  border: 1px solid rgba(126, 104, 72, 0.32);
+}
+.nv-wbw-item-noimg {
+  height: 62px; display: flex; align-items: center; justify-content: center;
+  border: 1px dashed rgba(126, 104, 72, 0.35);
+  font-family: var(--zm-kai); font-size: 10.5px; color: #A4967D;
+}
+.nv-wbw-itemfig-act { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.nv-wbw-itemfig-act button {
+  padding: 2px 10px; border: 1px solid rgba(126, 104, 72, 0.4); border-radius: 0;
+  background: transparent; font-family: var(--zm-kai); font-size: 10.5px; color: var(--zm-ink);
+  cursor: pointer;
+}
+.nv-wbw-itemfig-act button:hover { background: rgba(126, 104, 72, 0.08); }
+.nv-wbw-itemfig-act button:disabled { opacity: 0.5; cursor: default; }
 .nv-wbw-field > span {
   display: block; margin-bottom: 2px;
   font-family: var(--zm-kai); font-size: 9.5px; letter-spacing: 0.12em; color: #A4967D;

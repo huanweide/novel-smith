@@ -21,6 +21,7 @@
 
 import { ALL_WORLD_CATEGORIES, type WorldCategory } from "@/lib/world-category-classifier";
 import { suggestCategory } from "./narrative/worldcard";
+import { WORLD_SETUP_LABELS } from "./world-setup";
 import type { SagaWorldCard } from "./narrative/types";
 
 /** 作者已写好的素材（形状刻意贴 LorebookEntry / LoreTable，方便直接传库里的行） */
@@ -120,6 +121,54 @@ function normCategory(raw: unknown): WorldCategory {
   return CATEGORY_ALIAS[s] || "custom";
 }
 
+/**
+ * 设定分组名 → 世界卡类别（2026-11-30）。
+ *
+ * 用户：「世界卡 包括物品都需要有对应，**不能乱**」。
+ * 真机 107 条素材，`category` 全是空的、标题全是「分组名 · 具体名字」，
+ * 于是 `cardsFromMaterials` 一律按 custom 收——107 张卡全堆在「自定义」，
+ * 势力、地理、力量体系、旧事混成一坨。这就是"乱"。
+ *
+ * 为什么这里可以写映射：这些分组名不是任意数据，是**游戏本设定流程自己定的九项**
+ * （`WORLD_SETUP_LABELS` 是正本）。用它的值当键，标签改了自动跟，不会两处漂。
+ */
+const SETUP_HEAD_CATEGORY: Record<string, WorldCategory> = {
+  [WORLD_SETUP_LABELS.factions]: "faction",
+  [WORLD_SETUP_LABELS.map]: "geography",
+  [WORLD_SETUP_LABELS.power_system]: "magic_system",
+  [WORLD_SETUP_LABELS.worldview]: "law",
+  [WORLD_SETUP_LABELS.plot_thread]: "history",
+};
+
+/**
+ * 一条世界书素材该归哪一类。
+ *
+ * 三级：作者写了分类就用它 → 标题前缀是九项分组名就按分组 → 分类器按标题猜。
+ * 三级都不中才 custom。**绝不因为"没写分类"就直接塞 custom**——
+ * 那是把判断责任推给玩家：他要在一百多张卡的堆里自己找。
+ */
+function categoryFromLore(l: { title?: unknown; category?: unknown }): WorldCategory {
+  const raw = typeof l.category === "string" ? l.category.trim() : "";
+  if (raw) {
+    const explicit = normCategory(raw);
+    if (explicit !== "custom") return explicit;
+  }
+  const title = typeof l.title === "string" ? l.title.trim() : "";
+  if (!title) return "custom";
+
+  const head = title.split(/[·・|｜]/)[0]?.trim() || "";
+  const byHead = SETUP_HEAD_CATEGORY[head];
+  if (byHead) return byHead;
+
+  const guessed = normCategory(suggestCategory(title));
+  if (guessed !== "custom") return guessed;
+
+  /** 去掉分组前缀再猜一次：「力量与代价 · 纸鸢会」——干扰在前缀，不在名字 */
+  const tail = title.split(/[·・|｜]/).slice(1).join("·").trim();
+  if (tail && tail !== title) return normCategory(suggestCategory(tail));
+  return "custom";
+}
+
 /** 关键词：去空、去 <2 字的短词、去重、封顶 6 个 */
 function normKeys(raw: unknown, fallbackTitle: string): string[] {
   const list = Array.isArray(raw) ? raw : [];
@@ -161,6 +210,31 @@ function depthOf(category: WorldCategory, originalDepth: unknown): number {
   }
   if (explicit !== null) return Math.max(3, Math.min(4, explicit));
   return 3;
+}
+
+/**
+ * 修已经落库的错分类卡（2026-11-30）。
+ *
+ * 补搬先上线、分类后修，中间那批卡是真的进库了——真机 107 张全 custom。
+ * 不修的话，玩家打开世界工作台看到的仍然是「自定义 107」，等于这次修复没发生。
+ *
+ * 只动 `source: "import"` 且 `category === "custom"` 的卡：
+ *   · 玩家自己建的卡（source 不是 import）一个字不碰；
+ *   · 已经有明确分类的卡也不碰——那是作者或分类器给过的答案。
+ */
+export function repairImportedCategories(cards: SagaWorldCard[]): {
+  cards: SagaWorldCard[];
+  changed: number;
+} {
+  let changed = 0;
+  const out = (Array.isArray(cards) ? cards : []).map((c) => {
+    if (!c || c.source !== "import" || c.category !== "custom") return c;
+    const cat = categoryFromLore({ title: c.title, category: c.category });
+    if (cat === "custom") return c;
+    changed++;
+    return { ...c, category: cat, depth: depthOf(cat, c.depth) };
+  });
+  return { cards: out, changed };
 }
 
 /** 表格行 → 一句可读的设定正文（列名：值 · 列名：值） */
@@ -215,7 +289,8 @@ function columnsOf(raw: unknown): MaterialTableColumn[] {
 function cardFromLore(l: MaterialLore, round: number): SagaWorldCard | null {
   const title = str(l.title, 120);
   if (title.length < 2) return null;
-  const category = normCategory(l.category);
+  // 分类不能只看 category 字段：探讨生成的素材常常只有 title+content
+  const category = categoryFromLore(l);
   return {
     id: materialId(title),
     title,

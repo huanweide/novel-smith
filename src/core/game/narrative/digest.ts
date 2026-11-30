@@ -19,6 +19,14 @@ export interface ChapterDigestInput {
   index: number;
   title: string;
   content: string;
+  /**
+   * 表里装不下的那几条（来自 `extensions.overflow`）。
+   *
+   * 语义层抽取时就已经认出来了，只是没地方落。不把它们交给这里，
+   * 用户那句「填表没有的，总结章纲」就是空话——抽取交出了，没人接。
+   * 只给「谁 · 哪方面 · 之后」，证据留在正文里让模型自己读。
+   */
+  overflow?: Array<{ who: string; field: string; to: string }>;
 }
 
 /** 一章正文短到这个数就没必要总结：开局第一章常常只有几百字 */
@@ -28,6 +36,20 @@ export const DIGEST_MIN_CONTENT = 300;
 export const DIGEST_MAX_CHARS = 900;
 
 export function buildDigestPrompt(input: ChapterDigestInput): string {
+  const overflow = (input.overflow || []).filter((x) => x?.who && x?.to);
+  /**
+   * 把表外变更原样列出来，但不许它取代正文：
+   * 这些是抽取器读到、四个容器都放不下的东西，模型在写纪要时最容易漏——
+   * 漏了就等于那句正文从没发生过。
+   */
+  const overflowSection = overflow.length
+    ? `
+
+## 这几条装不进表，必须写进纪要（抽取时已确认，别漏）
+${overflow.slice(0, 16).map((x) => `- ${x.who}${x.field ? `·${x.field}` : ""}：${x.to}`).join("\n")}
+
+这几条只说明"发生了什么"，怎么落到这一章里由你按正文写，不许写成清单。`
+    : "";
   return `你是这部小说的记录员。把这一章完整读一遍，写一份「这一章发生了什么」。
 
 这不是文采摘要，是**事实台账**：
@@ -46,7 +68,7 @@ export function buildDigestPrompt(input: ChapterDigestInput): string {
 ## 要总结的这一章
 第 ${input.index} 章 · ${input.title}
 
-${input.content}`;
+${input.content}${overflowSection}`;
 }
 
 /**

@@ -13,6 +13,7 @@ import { causalityOnly } from "@/core/game/session-extensions";
 import { normalizeWorldSettings } from "@/core/game/npc-line";
 import { readNarrative } from "@/core/game/narrative/ledger";
 import { narrativeSummary } from "@/core/game/narrative/context";
+import { ensureImportedCards } from "@/lib/saga-card-pool";
 
 type Params = { params: Promise<{ sagaId: string }> };
 
@@ -35,6 +36,38 @@ export async function GET(_req: Request, { params }: Params) {
     },
   });
   if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
+
+  /**
+   * 世界卡补搬（2026-11-30）。
+   *
+   * 用户：「世界卡 包括物品都需要有对应，不能乱，**世界卡不是一堆吗**」。
+   * 真机数据：13 个游戏本里 12 个账本 0 卡，其中一个的素材快照有 107 条世界书。
+   * 素材在、卡不在 → 下面对 `cardIndex` 只读账本，于是点任何名字都命中不了，
+   * 每次点都变成"新建一张空卡"，越点越乱。
+   *
+   * 这里补一次（幂等、只增不减、写前重读）。已经有 import 卡的本一次查询都不多花。
+   */
+  {
+    const ledgerNow = readNarrative((saga as any).causality);
+    /**
+     * 判据要包含"分类修复"（2026-11-30）：补搬先上线、分类后修，
+     * 中间那批卡已经进库且全是 custom。只看 `added/filled` 会漏掉这一步，
+     * 于是接口继续返回「自定义 107」——修了等于没修。
+     */
+    const needsWork =
+      !ledgerNow.worldCards.some((c) => c.source === "import") ||
+      ledgerNow.worldCards.some((c) => c.source === "import" && c.category === "custom");
+    if (needsWork) {
+      const ensured = await ensureImportedCards(sagaId);
+      if (ensured.added || ensured.filled || ensured.recategorized) {
+        const fresh = await prisma.gameSaga.findUnique({
+          where: { id: sagaId },
+          select: { causality: true },
+        });
+        if (fresh) (saga as any).causality = fresh.causality;
+      }
+    }
+  }
 
   let snapshot: any = {};
   try { snapshot = saga.sourceSnapshot ? JSON.parse(saga.sourceSnapshot) : {}; } catch { /* 忽略 */ }
@@ -166,18 +199,62 @@ export async function GET(_req: Request, { params }: Params) {
           return [];
         }
       })(),
-      // 叙事账本（故事线/伏笔/世界卡/世界线）：主接口只带摘要，详情走 /narrative 按需拉，
-      // 避免每轮 load() 把整本账本塞进主响应。
-      narrative: {
-        summary: narrativeSummary(readNarrative((saga as any).causality)),
-        hasLedger: !!readNarrative((saga as any).causality).storylines.length,
-      },
+      /**
+       * 叙事账本（故事线/伏笔/世界卡/世界线）：主接口只带摘要，详情走 /narrative 按需拉，
+       * 避免每轮 load() 把整本账本塞进主响应。
+       *
+       * 顺带多给一条 `cardIndex`（2026-11-30 用户：「点开是物品就开物品卡，是势力就开势力卡」）：
+       * 正文里点一个名字，前端要知道它是人是地是物是势，才能开对那张卡。
+       * 之前没有这份索引，一律当人——于是「镇武司」开出来是人物面板。
+       *
+       * **必须带 `keys`（触发词）**：世界卡不是一张表，是一堆卡，
+       * 而正文里出现的名字常常不在标题里、只写在触发词里——
+       * 「照夜刀」属于「逆刃刀魂（金手指）」，「临江渡」属于「九域三十六州地理」。
+       * 只给标题，这两个都找不到，于是每次点都新建一张重复卡（用户：「不能乱」）。
+       * 仍然不带 `content`：主响应每轮都拉，正文会翻十倍；触发词短，八个封顶。
+       */
+      ...(() => {
+        const ledger = readNarrative((saga as any).causality);
+        return {
+          narrative: {
+            summary: narrativeSummary(ledger),
+            hasLedger: !!ledger.storylines.length,
+          },
+          cardIndex: ledger.worldCards
+            .map((c) => ({
+              title: String(c.title || "").trim(),
+              category: String(c.category || ""),
+              keys: (Array.isArray(c.keys) ? c.keys : [])
+                .map((k: unknown) => String(k || "").trim().slice(0, 24))
+                .filter(Boolean)
+                .slice(0, 8),
+              /**
+               * 物品改名后要靠别名找回同一张卡（「神龙剑」的旧名是「裹布的剑」），
+               * 物品栏也要靠它把背包里的名字对到词条上。只给最近几个，短的。
+               */
+              ...(Array.isArray(c.aliases) && c.aliases.length
+                ? { aliases: c.aliases.map((a: unknown) => String(a || "").trim().slice(0, 24)).filter(Boolean) }
+                : {}),
+              /** 有图才给版本号：物品栏/详情据此决定显示图还是占位 */
+              ...(Number(c.avatarVersion || 0) > 0 ? { avatarVersion: Number(c.avatarVersion) } : {}),
+              /** 物品卡的真 id：图片接口按它取文件，不靠标题（改名不失效） */
+              ...(c.category === "item" ? { cardId: String(c.id || "") } : {}),
+            }))
+            .filter((c) => c.title && c.category),
+        };
+      })(),
       playAsCandidates,
       chapters: saga.chapters.map((c) => ({
         id: c.id,
         index: c.index,
         title: c.title,
         outline: c.outline,
+        /**
+         * 章纲（2026-11-30）：章节收束后由后台总结写入，是「这一章实际发生了什么」。
+         * 计划（outline）与实况（digest）是两件事，不能混用同一个字段。
+         * 回看页据此显示，没写好的章不给空壳。
+         */
+        digest: c.digest,
         status: c.status,
         wordCount: (c.content || "").length,
         sessionId: c.sessions[0]?.id ?? null,

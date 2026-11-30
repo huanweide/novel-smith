@@ -63,7 +63,18 @@ import { unseenHiddenPicks } from "./item-visibility";
 import {
   buildBatchPrompt, emptyFields, indexBatch, mergeFilled, peopleFromNarrative, pickFilled,
 } from "./sheet-autofill";
-import { autoAvatarEnabled, generateAvatarFor } from "./avatar-service";
+import { autoAvatarEnabled, generateAvatarFor, generateItemImage } from "./avatar-service";
+/**
+ * 物品词条（2026-11-30）：关键物品由 LLM 自行预设外观，同一件东西改名就地覆盖。
+ * 判据全在 `item-cards.ts`：代码只挡指代/泛称/消耗品，其余交给模型。
+ */
+import {
+  buildItemCardPrompt,
+  isItemCandidate,
+  itemEvidenceOf,
+  parseItemCardAnswer,
+  upsertItemCard,
+} from "./item-cards";
 // 探查分层：看一眼不是全知道；观察为默认，修为/背景都按确定性事实判
 import {
   isInspectChannel, inspectPower, inspectVerdict, buildInspectDirective,
@@ -92,7 +103,7 @@ import { ensureEntityCards } from "./entity-cards";
 import { rescueEntitiesFromNarrative, rescuePlaceFromNarrative } from "./entity-rescue";
 import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } from "./narrative/sync";
 // 语义层（2026-11-30）：正文 → 变更单 → 四个容器。第一步只接地点状态。
-import { applySemanticChanges, buildSemanticPrompt, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
+import { applyFactionChanges, applySemanticChanges, buildSemanticPrompt, cardNamesFrom, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
 // 章纲 / 长期记忆（2026-11-30）：表格子装不下的，靠这一层记住
 import { buildDigestPrompt, cleanDigest, digestMemorySection, shouldWriteDigest } from "./narrative/digest";
 import type { DiscoveryKind } from "./discovery-view";
@@ -779,6 +790,12 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
      */
     const pool = await sagaCardPool(saga, snap);
     const loreSagaAll = pickSagaLore(pool.cards, [], recentText).cards;
+    /**
+     * 全量四类名字（2026-11-30）：语义抽取的认名清单。
+     * 用 `pool.cards`（完整池）而不是 `loreSagaAll`（本轮注入子集）——
+     * 差一个名字，就是「NPC 灭了那座城」这条永远抽不出来。
+     */
+    const cardNames = cardNamesFrom(pool.cards);
 
     // 合并实体（去重）
     const entityMap = new Map<string, GameEntity>();
@@ -807,6 +824,8 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
         saga.characterSheets,
       ),
       worldLore: loreSagaAll.map((l: { title: string; content: string; keys?: unknown; category?: string }) => ({ title: l.title, content: l.content, keys: l.keys, category: l.category })),
+      /** 全量四类名字，给语义抽取认名用（不是本轮注入的那几条） */
+      cardNames,
       previousTurns: states.map((s: { round: number; playerAction: string; narrative: string }) => ({
         round: s.round,
         playerAction: s.playerAction,
@@ -1810,6 +1829,30 @@ async function* runLockedTurn(
    * 里就真有了——不是记一句"他拿到了一把刀"。
    */
   let sheetsDirty = false;
+  /**
+   * 表里装不下的变更——留给本章章纲（用户：「填表没有的，总结章纲」）。
+   *
+   * **必须在 `if (session.sagaId)` 外面声明**：抽取在块内 push，落库（`extForWrite`）
+   * 与章纲写入在块外读。第一版把它写在块内，结果 push 进了一个块外看不见的数组，
+   * 「填表没有的进章纲」从未生效——编译器一报「找不到这个名字」才露出来。
+   */
+  const semanticOverflow: SemanticChange[] = [];
+  /**
+   * 这一轮的账本只读一次（2026-11-30）：抽取要势力名录，结算要写回。
+   * 中间没有任何对 `causality` 的写入，所以一份快照就够——
+   * 分开读会把同一份大 JSON 解析两遍，正是本项目反复踩过的浪费。
+   */
+  const turnLedgerRaw = session.sagaId
+    ? (
+        await prisma.gameSaga.findUnique({
+          where: { id: session.sagaId },
+          select: { causality: true },
+        })
+      )?.causality
+    : undefined;
+  const turnLedger = readNarrative(turnLedgerRaw);
+  /** 势力变更单：抽取先攒着，等主流程读到账本再一起落（同一轮只解析一次） */
+  const semanticFactionChanges: SemanticChange[] = [];
   if (session.sagaId) {
     const sagaRow = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
@@ -2044,17 +2087,17 @@ async function* runLockedTurn(
      *
      * 失败静默：世界少变一次可以忍，把玩家这一轮拖垮不能忍。
      */
-    /**
-     * 表里装不下的变更——留给本章章纲（用户：「填表没有的，总结章纲」）。
-     * 在这一块外面声明：抽取在 2012 那行之前，章纲要到本章收束时才写。
-     */
-    const semanticOverflow: SemanticChange[] = [];
-
     if (worldSettings.semanticExtract) {
       const t0 = Date.now();
       try {
         const scope = {
-          people: Object.keys(sheetsMap).filter((n) => n && n !== playerName),
+          people: Array.from(
+            new Set([
+              ...Object.keys(sheetsMap).filter((n) => n && n !== playerName),
+              // 世界卡里的角色（作者写好的那批人）也要能认——他们时常还没被拍成卡
+              ...(ctx.cardNames?.people || []).filter((n) => n !== playerName),
+            ])
+          ),
           /**
            * 地名清单必须带上**世界书地理键**（`geoWords`）。
            *
@@ -2063,13 +2106,40 @@ async function* runLockedTurn(
            * 世界没变，而且**一声不响**。这正是「世界不记得」的静默失效版。
            */
           places: Array.from(
-            new Set([...(nextPlaces.known || []), nextPlaces.current, ...geoWords].filter(Boolean))
+            new Set(
+              [
+                ...(nextPlaces.known || []),
+                nextPlaces.current,
+                ...geoWords,
+                // 世界卡里的地名全带上（2026-11-30 用户：「语义层获取的是世界卡信息」）。
+                // 只给 known + 本轮注入的 geoWords 会漏掉最难的一种：
+                // NPC 灭了玩家没去过、这一轮又没被注入的城。
+                ...(ctx.cardNames?.places || []),
+              ].filter(Boolean)
+            )
           ),
           items: Array.from(
-            new Set((ctx.items || []).map((i) => String(i?.name || "")).filter(Boolean))
+            new Set([
+              ...(ctx.items || []).map((i) => String(i?.name || "")).filter(Boolean),
+              ...(ctx.cardNames?.items || []),
+            ])
           ),
-          // 势力清单留给下一步（要读世界卡 faction 板块），先空着：不然模型会往这里乱写
-          factions: [] as string[],
+          /**
+           * 势力名录：账本里 faction 卡的卡名 + 世界卡里的势力（2026-11-30）。
+           *
+           * 之前这里留空是怕模型乱写，代价是「他灭了天机阁」永远抽不出来。
+           * 现在两头都堵上了：这里的清单给已知的，`parseSemanticChanges` 只额外放行
+           * **正文里字面出现过**的新名字——既不瞎编，也不瞎漏。
+           */
+          factions: Array.from(
+            new Set([
+              ...turnLedger.worldCards
+                .filter((c) => c.category === "faction")
+                .map((c) => String(c.title || "").trim())
+                .filter(Boolean),
+              ...(ctx.cardNames?.factions || []),
+            ])
+          ),
         };
         const answer = await (client as any)
           .chat({
@@ -2110,9 +2180,13 @@ async function* runLockedTurn(
             /**
              * 表装不下的，交给章纲（用户 2026-11-30：「填表没有的，总结章纲」）。
              * 这里**不许静默丢**——丢了就等于那句话从没发生过。
+             *
+             * 势在这里分流：它要写账本，而账本的写回在同步步（`syncRound`）那一拍，
+             * 所以先攒着，到那儿一起应用，本章只读一次账本。
              */
-            if (out.overflow.length) {
-              semanticOverflow.push(...out.overflow);
+            for (const c of out.overflow) {
+              if (c.kind === "faction") semanticFactionChanges.push(c);
+              else semanticOverflow.push(c);
             }
             if (out.applied.length) {
               console.log(
@@ -2265,6 +2339,26 @@ async function* runLockedTurn(
     actions: mergedActions,
     drives: social.drives,
     socialLog: social.log,
+    /**
+     * 表外变更落库（2026-11-30）：这是「填表没有的，总结章纲」的中间站。
+     * 抽取当场交出的 `overflow` 若只留在函数里，收束时那个函数早退出了——
+     * 之前它就是这么丢的：push 进了一个没人读的数组。
+     * 上限 30 条，按章累积；跨章不继承（章纲已经记住它了）。
+     */
+    ...(semanticOverflow.length
+      ? {
+          overflow: [
+            ...(rawExt.overflow || []),
+            ...semanticOverflow.map((c) => ({
+              round: newRound,
+              kind: c.kind,
+              who: c.who,
+              field: c.field,
+              to: c.to,
+            })),
+          ].slice(-30),
+        }
+      : {}),
   });
   const updatedItems = applyItemChanges(ctx.items, storedItemChanges, newRound);
 
@@ -2431,15 +2525,144 @@ async function* runLockedTurn(
   // 也会让非因果变化轮的跨章种子丢失。现在每轮都推进一次账本，五套系统共用这次演算。
   let narrativeDiscoveries: NarrativeDiscovery[] = [];
   if (session.sagaId) {
+    /**
+     * 账本不在这里再查一次（2026-11-30）：causality 上面抽取那一步已取过（`turnLedgerRaw`）。
+     * worldSettings 还是要读——这一块在 `if (session.sagaId)` 之外，拿不到那层的作用域。
+     */
     const prevSaga = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
       // worldSettings 只为了拿「线的走法」（2026-11-29）：工作台选的那一档决定
       // 本轮允不允许自己开新线、多容易开；它不影响正文。
-      select: { causality: true, worldSettings: true },
+      select: { worldSettings: true },
     });
-    const prevRaw = prevSaga?.causality;
+    const prevRaw = turnLedgerRaw;
+    /**
+     * 势力落到账本（2026-11-30）：新势力建**待审**卡，已有卡只改那一栏。
+     *
+     * 为什么放在这里而不是抽取当场：账本这一拍才写回，抽取时手里的还是一份只读快照。
+     * 落完再把结果交给 `syncRound`，否则这次变更会被随后的整份写回盖掉——
+     * 那正是「后台写卡覆盖主流程进度」同一个坑。
+     */
+    let ledgerForSync = turnLedger;
+    if (semanticFactionChanges.length) {
+      const fac = applyFactionChanges({
+        cards: ledgerForSync.worldCards,
+        changes: semanticFactionChanges,
+        round: newRound,
+      });
+      if (fac.applied.length) {
+        ledgerForSync = { ...ledgerForSync, worldCards: fac.cards };
+        console.log(
+          `[game/semantic] 势力变了：` + fac.applied.map((c) => `${c.who}·${c.field}→${c.to}`).join("；")
+        );
+      }
+      // 仍然落不下的（字段名不像字段名、值为空）进章纲，不丢
+      if (fac.overflow.length) semanticOverflow.push(...fac.overflow);
+    }
+    /**
+     * 物品词条（2026-11-30）。
+     *
+     * 用户口径：「关键物品需要 LLM 自行预设……LLM 有自己默认会去补充外形信息……
+     * 根据上下文等信息，自我填充清楚，不需要根据语义，也是可设置默认生图」。
+     *
+     * 三步，顺序不能换：
+     *   ① 代码硬闸（`isItemCandidate`）：指代「他的剑」、泛称「一把刀」、消耗品「一包药」
+     *      直接挡掉，零成本。这些永远不该有词条——用户：「最好不需要在这个单剑建立词条-怕乱」。
+     *   ② LLM 一次判定：值不值得建 / 长什么样 / 要不要画图。三件事一起问，
+     *      因为它们在同一个上下文里才自洽；拆三次既费钱又会互相打架。
+     *   ③ `upsertItemCard`：同一件东西只会有一条。改名（裹布的剑 → 神龙剑）时
+     *      旧名进 aliases、外观与正文就地覆盖、版本 +1 让旧图作废。
+     *
+     * 每轮最多两件：一轮捡十样东西时不值得为记账花十次调用。
+     * 放在 `syncRound` 之前：账本这一拍才写回，写早了会被整份写回盖掉。
+     */
+    {
+      const candidates = storedItemChanges
+        .filter((c) => c.operation === "gain" || c.operation === "transfer")
+        .filter((c) => isItemCandidate(c.name).ok)
+        .slice(0, 2);
+      /**
+       * 开关：`worldSettings` 作用域在 `if (session.sagaId)` 块内，这里读不到，
+       * 所以**只在真有候选物品时**才查一次——没捡东西的回合零开销。
+       * 查不到（自由模式 / 老库）按默认开：默认值不该被一次读不到就悄悄降级成关。
+       */
+      const itemGateOn =
+        candidates.length > 0
+          ? session.sagaId
+            ? normalizeWorldSettings(
+                (
+                  await prisma.gameSaga.findUnique({
+                    where: { id: session.sagaId },
+                    select: { worldSettings: true },
+                  })
+                )?.worldSettings
+              ).itemCards
+            : normalizeWorldSettings(undefined).itemCards
+          : false;
+      for (const change of itemGateOn ? candidates : []) {
+        try {
+          const answer = await (client as any)
+            .chat({
+              model: llmConfig.writerModel,
+              messages: [
+                {
+                  role: "user",
+                  content: buildItemCardPrompt({
+                    name: change.name,
+                    owner: change.owner,
+                      // 原句进去，不摘要：「众人惊叹」这种信号一摘要就没了
+                      evidence: itemEvidenceOf(parsed.narrative, change.name),
+                      synopsis: ctx.bookName,
+                      /**
+                       * 已有物品词条名（2026-11-30 真机）：不给这份清单，
+                       * 模型永远填不出 REPLACES，「露出真容」就会被当成新的一件。
+                       */
+                      existing: ledgerForSync.worldCards
+                        .filter((c) => c.category === "item")
+                        .map((c) => String(c.title || "").trim())
+                        .filter(Boolean),
+                  }),
+                },
+              ],
+              temperature: 0.3,
+              maxTokens: 260,
+              role: "writer",
+            })
+            .catch(() => null);
+          const raw = typeof answer?.content === "string" ? answer.content : "";
+          if (!raw.trim()) continue;
+          const judged = parseItemCardAnswer(raw);
+          if (!judged.worth) continue;
+
+          const up = upsertItemCard(ledgerForSync.worldCards, {
+            name: change.name,
+            owner: change.owner,
+            content: judged.content,
+            appearance: judged.appearance,
+            vital: judged.vital,
+            // 「这件东西原来叫什么」——改名的唯一通路，只有 LLM 看得出来
+            replaces: judged.replaces,
+            round: newRound,
+          });
+          ledgerForSync = { ...ledgerForSync, worldCards: up.cards };
+          console.log(`[game/item] ${up.action}：${change.name}（关键=${judged.vital}）`);
+
+          /**
+           * 关键物品画一张（后台，不阻塞这一轮）。
+           * 开关走 `AppSettings.autoAvatar`——用户要的是"可设置默认生图"，
+           * 和角色卡共用一个总闸，别让玩家在两处分别关。
+           */
+          if (judged.vital && session.sagaId && (await autoAvatarEnabled())) {
+            void generateItemImage({ sagaId: session.sagaId, cardId: up.card.id }).catch(() => {});
+          }
+        } catch {
+          /* 建词条失败不影响这一轮 */
+        }
+      }
+    }
+
     // 胶水逻辑抽成纯函数（toRoundSignals），可单测，不需跑 LLM 回合验证
-    const sync = syncRound(readNarrative(prevRaw), toRoundSignals({
+    const sync = syncRound(ledgerForSync, toRoundSignals({
       round: newRound,
       narrative: parsed.narrative,
       playerAction: input.actionText || "",
@@ -3936,6 +4159,22 @@ export async function writeChapterDigest(
     const gate = shouldWriteDigest({ content: chapter.content, existing: chapter.digest });
     if (!gate.yes) return { written: false, reason: gate.reason };
 
+    /**
+     * 表外变更（2026-11-30）：抽取当场落进 `extensions.overflow`，
+     * 收束后在这里读出来，作为"必须写进纪要"的清单交给模型。
+     * 这一跳断了，用户那句「填表没有的，总结章纲」就永远不成立。
+     */
+    const sess = await prisma.gameSession.findFirst({
+      where: { sagaChapterId: chapterId },
+      orderBy: { createdAt: "desc" },
+      select: { extensions: true },
+    });
+    const overflow = (parseExtensions(sess?.extensions).overflow || []).map((o) => ({
+      who: o.who,
+      field: o.field,
+      to: o.to,
+    }));
+
     const config = await getEffectiveConfig();
     const client = createLLMClient(config);
     const answer = await (client as any)
@@ -3948,6 +4187,7 @@ export async function writeChapterDigest(
               index: chapter.index,
               title: chapter.title,
               content: chapter.content,
+              overflow,
             }),
           },
           { role: "user", content: "写这一章的章纲。" },

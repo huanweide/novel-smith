@@ -42,6 +42,8 @@ import { cardsFromMaterials, mergeMaterials } from "@/core/game/materials";
 import { MATERIAL_TABLE_CATEGORIES, materialsForSaga } from "@/lib/materials";
 import { collectThreads } from "@/core/game/session-threads";
 import { parseExtensions } from "@/core/game/session-extensions";
+import { ensureImportedCards } from "@/lib/saga-card-pool";
+import { normalizeAppearance } from "@/core/game/item-cards";
 import type { NarrativeLedger, SagaCommitmentStatus, SagaLineType, SagaWorldCard } from "@/core/game/narrative/types";
 
 type Params = { params: Promise<{ sagaId: string }> };
@@ -63,7 +65,25 @@ export async function GET(_req: Request, { params }: Params) {
     },
   });
   if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
-  const ledger = readNarrative(saga.causality);
+  let ledger = readNarrative(saga.causality);
+  /**
+   * 世界卡补搬（2026-11-30）：与 GET /saga 同一个函数，同一条判据。
+   *
+   * 世界工作台读的是这个接口。如果这里不补，玩家点名字进来看到的是
+   * 「暂无世界条目」——而点名字那一步明明已经命中了一张卡，两边对不上。
+   *
+   * 判据含"分类修复"：补搬先上线、分类后修，中间那批卡进库时全是 custom。
+   * 只看 added/filled 会漏掉这一步，玩家会继续看到「自定义 107」。
+   */
+  const needsCardWork =
+    !ledger.worldCards.some((c) => c.source === "import") ||
+    ledger.worldCards.some((c) => c.source === "import" && c.category === "custom");
+  if (needsCardWork) {
+    const ensured = await ensureImportedCards(sagaId);
+    if (ensured.added || ensured.filled || ensured.recategorized) {
+      ledger = { ...ledger, worldCards: ensured.cards };
+    }
+  }
   const totalChapters = Math.max(1, saga.chapters.length || 1);
   const chapterIndex = Math.max(0, ...saga.chapters.map((c) => c.index || 0));
 
@@ -234,6 +254,32 @@ export async function PATCH(req: Request, { params }: Params) {
         if (Array.isArray(raw.keys)) allowed.keys = raw.keys.map((k: unknown) => String(k || ""));
         if (typeof raw.enabled === "boolean") allowed.enabled = raw.enabled;
         if (raw.reviewStatus === "pending" || raw.reviewStatus === "approved") allowed.reviewStatus = raw.reviewStatus;
+        /**
+         * 外观填表（2026-11-30 用户：「外观可以革新，用填表来更新状态」）。
+         * 只认五个键、每个 40 字——外观是给画师的一句话，不是第二段正文。
+         */
+        if (raw.appearance && typeof raw.appearance === "object") {
+          allowed.appearance = normalizeAppearance(raw.appearance);
+        }
+        /**
+         * 在面板上改名也是一次「升级」（2026-11-30）。
+         *
+         * 用户要的跟踪：「检索的时候不能换个名字或者就是他却不认识」。
+         * 引擎自动建卡那条路已经这么做了（`upsertItemCard`），手改这条路不能例外——
+         * 否则玩家在界面上把「裹布的剑」改成「神龙剑」，旧名当场消失，
+         * 正文里再提到「裹布的剑」就翻不到这一条了。
+         */
+        const before = next.worldCards.find((c) => c.id === id);
+        if (before && before.category === "item" && allowed.title && allowed.title.trim() !== before.title) {
+          const oldTitle = before.title;
+          allowed.aliases = Array.from(
+            new Set([...(before.aliases || []), oldTitle].map((a) => String(a || "").trim()).filter(Boolean))
+          )
+            .filter((a) => a !== allowed.title!.trim())
+            .slice(-6);
+          allowed.keys = Array.from(new Set([...(allowed.keys || before.keys || []), allowed.title.trim(), ...allowed.aliases]));
+          allowed.avatarVersion = Number(before.avatarVersion || 0) + 1;
+        }
         next = { ...next, worldCards: patchCard(next.worldCards, id, allowed) };
         break;
       }

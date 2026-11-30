@@ -35,7 +35,9 @@ describe("线的走法：存得住、读得到、进得了引擎", () => {
 
   it("引擎每轮把走法交给自长线（否则工作台选的那一档等于没选）", () => {
     const engine = read("src/core/game/game-engine.ts");
-    expect(engine).toContain("select: { causality: true, worldSettings: true }");
+    // causality 改由抽取那一步统一读（2026-11-30，同一轮只解析一次账本），
+    // 这里只剩 worldSettings；测的仍是「走法真的被读出来并交下去」。
+    expect(engine).toContain("select: { worldSettings: true }");
     expect(engine).toContain("lineStyle: normalizeWorldSettings(prevSaga?.worldSettings).lineStyle");
     expect(engine).toContain("knownNames: (ctx.characters || [])");
     const sync = read("src/core/game/narrative/sync.ts");

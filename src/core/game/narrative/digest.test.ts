@@ -155,3 +155,48 @@ describe("接线：写完要用上", () => {
     expect(prompts).toContain('replace("{memorySection}", ctx.memorySection || "")');
   });
 });
+
+/**
+ * 表外变更进章纲（2026-11-30）。
+ *
+ * 用户原话：「填表没有的，总结章纲」。这一环断过：抽取算出 overflow，
+ * 只 push 进了一个没人读的数组——功能像存在，实际全空。
+ */
+describe("表外变更：必须被写进纪要", () => {
+  it("有 overflow 时提示词里列出这几条", () => {
+    const p = buildDigestPrompt({
+      index: 3,
+      title: "灰里三天",
+      content: "很长的一章正文。",
+      overflow: [
+        { who: "沈观澜", field: "心境", to: "开始怀疑师父" },
+        { who: "临江渡", field: "风向", to: "没人再信官府" },
+      ],
+    });
+    expect(p).toContain("装不进表");
+    expect(p).toContain("沈观澜·心境：开始怀疑师父");
+    expect(p).toContain("临江渡·风向：没人再信官府");
+  });
+
+  it("没有 overflow 时一个字都不加（别让模型解释空气）", () => {
+    const p = buildDigestPrompt({ index: 1, title: "起", content: "开头。" });
+    expect(p).not.toContain("装不进表");
+  });
+
+  it("只缺 to 的脏条目被滤掉，不占额度", () => {
+    const p = buildDigestPrompt({
+      index: 2,
+      title: "空",
+      content: "正文。",
+      overflow: [{ who: "某人", field: "心境", to: "" }],
+    });
+    expect(p).not.toContain("装不进表");
+  });
+
+  it("最多列 16 条：再多就不是台账了", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ who: `人${i}`, field: "心境", to: "变了" }));
+    const p = buildDigestPrompt({ index: 4, title: "多", content: "正文。", overflow: many });
+    expect(p).toContain("人15");
+    expect(p).not.toContain("人16");
+  });
+});

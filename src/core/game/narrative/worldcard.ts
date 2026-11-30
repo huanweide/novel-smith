@@ -124,7 +124,23 @@ export function registerEntities(
 export function patchCard(
   cards: SagaWorldCard[],
   id: string,
-  patch: Partial<Pick<SagaWorldCard, "title" | "category" | "content" | "depth" | "enabled" | "reviewStatus" | "keys">>,
+  patch: Partial<
+    Pick<
+      SagaWorldCard,
+      | "title"
+      | "category"
+      | "content"
+      | "depth"
+      | "enabled"
+      | "reviewStatus"
+      | "keys"
+      // 物品词条（2026-11-30）：外观填表、改名留下的旧名、生图版本
+      | "appearance"
+      | "aliases"
+      | "avatarVersion"
+      | "vital"
+    >
+  >,
 ): SagaWorldCard[] {
   return (cards || []).map((c) => {
     if (c.id !== id) return c;
@@ -140,6 +156,22 @@ export function patchCard(
     }
     if (typeof patch.enabled === "boolean") next.enabled = patch.enabled;
     if (patch.reviewStatus === "pending" || patch.reviewStatus === "approved") next.reviewStatus = patch.reviewStatus;
+    // 物品外观：空对象等于"清空"，所以按"有键"判断，不按 truthy
+    if (patch.appearance && typeof patch.appearance === "object") {
+      const ap: NonNullable<SagaWorldCard["appearance"]> = {};
+      for (const k of ["form", "material", "look", "marks", "state"] as const) {
+        const v = String((patch.appearance as Record<string, unknown>)[k] ?? "").trim().slice(0, 40);
+        if (v) ap[k] = v;
+      }
+      next.appearance = ap;
+    }
+    if (Array.isArray(patch.aliases)) {
+      next.aliases = [...new Set(patch.aliases.map((a) => String(a || "").trim()).filter(Boolean))].slice(-6);
+    }
+    if (typeof patch.avatarVersion === "number") {
+      next.avatarVersion = Math.max(0, Math.trunc(patch.avatarVersion));
+    }
+    if (typeof patch.vital === "boolean") next.vital = patch.vital;
     return next;
   });
 }

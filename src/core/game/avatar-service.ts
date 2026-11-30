@@ -16,6 +16,8 @@ import { prisma } from "@/lib/prisma";
 import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { avatarFileHash, composePortraitPrompt, PORTRAIT_SIZE } from "./avatar";
+import { composeItemPrompt } from "./item-cards";
+import { readNarrative, writeEnvelope, envelopeSeeds } from "./narrative/ledger";
 import { generateImage, IMAGE_DEFAULTS, sniffMime } from "@/core/llm/image-client";
 import { completeText } from "@/core/llm/client";
 
@@ -145,6 +147,112 @@ export async function generateAvatarFor(input: {
   await prisma.gameSaga.update({
     where: { id: input.sagaId },
     data: { characterSheets: all },
+  });
+
+  return { ok: true, avatarVersion: nextVersion, prompt };
+}
+
+/**
+ * 给一件物品画一张外观图（2026-11-30）。
+ *
+ * 用户口径：「物品也都有外貌介绍用于生图，物品栏同样显示」
+ * 「也是可设置默认生图」——跟随 `AppSettings.autoAvatar` 这个总开关，不另开一个。
+ *
+ * 与人物立绘的三处差别：
+ *   · 提示词没有人物（玩家要看的是剑本身，不是"某人拿着剑"）；
+ *   · 文件名带 `item-` 前缀：角色与物品可能同名（「照夜刀」既是人名也是刀），不撞车；
+ *   · 版本落在**那张世界卡**上（`avatarVersion`），不是 characterSheets。
+ *
+ * 写回用「重读 → 只改这一张 → 写回」：生图要好几秒，这中间主流程可能已经推进了一轮，
+ * 拿旧账本整份写回会把它抹掉（本项目踩过：后台写卡覆盖主流程进度）。
+ */
+export async function generateItemImage(input: {
+  sagaId: string;
+  cardId: string;
+  /** 玩家手写的提示词：给了就原样用，不再拼 */
+  promptOverride?: string;
+  roll?: number;
+}): Promise<AvatarResult> {
+  const sagaId = String(input.sagaId || "");
+  const cardId = String(input.cardId || "");
+  if (!sagaId || !cardId) return { ok: false, error: "缺少游戏本或物品" };
+
+  const saga = await prisma.gameSaga.findUnique({
+    where: { id: sagaId },
+    select: { causality: true, projectId: true },
+  });
+  if (!saga) return { ok: false, error: "游戏本不存在" };
+
+  const ledger = readNarrative(saga.causality);
+  const card = (ledger.worldCards || []).find((c) => c.id === cardId);
+  if (!card) return { ok: false, error: "物品词条不存在" };
+
+  const settings = await prisma.appSettings.findUnique({ where: { id: "default" } });
+  const apiKey = settings?.imageApiKey || settings?.llmApiKey || "";
+  if (!apiKey) return { ok: false, error: "还没配置生图 API Key——设置里填一个（或直接用文本 Key）" };
+
+  let synopsis = "";
+  if (saga.projectId) {
+    const proj = await prisma.project
+      .findUnique({ where: { id: saga.projectId }, select: { synopsis: true } })
+      .catch(() => null);
+    synopsis = proj?.synopsis || "";
+  }
+
+  const custom = String(input.promptOverride || card.avatarPrompt || "").trim();
+  let prompt = custom ? custom.slice(0, 300) : composeItemPrompt(card, synopsis);
+  if (typeof input.roll === "number" && Number.isFinite(input.roll)) {
+    const variants = ["换一个角度俯拍", "光线更冷", "加一层薄雾", "特写只拍刃口", "背景加暗金纹", "摆放于石台"];
+    prompt = `${prompt}。${variants[Math.abs(Math.floor(input.roll)) % variants.length]}`;
+  }
+
+  const result = await generateImage(
+    { baseUrl: settings?.imageBaseUrl || IMAGE_DEFAULTS.baseUrl, apiKey, model: settings?.imageModel || "" },
+    prompt,
+    PORTRAIT_SIZE
+  );
+  if (!result.ok || !result.bytes) return { ok: false, error: result.error || "生成失败", prompt };
+  const bytes: Buffer = result.bytes;
+  const mime = result.mime || sniffMime(undefined, bytes);
+
+  const dir = avatarsDir(sagaId);
+  await mkdir(dir, { recursive: true });
+  /**
+   * 文件名按 **cardId** 哈希，不按标题。
+   *
+   * 按标题的话，物品改名（裹布的剑 → 神龙剑）就是换了一个文件，
+   * 而读取接口为了算出文件名还得每次查一遍账本。
+   * 按 cardId：读取只认 id，零查询；改名后旧图仍在（同一件东西），
+   * 等新图生成时覆盖同一个文件——版本号负责让前端不吃缓存。
+   */
+  const fileBase = `item-${avatarFileHash(cardId)}`;
+  await writeFile(path.join(dir, `${fileBase}.${mime}`), bytes);
+  for (const ext of ["png", "jpeg", "webp"]) {
+    if (ext !== mime) {
+      try { await unlink(path.join(dir, `${fileBase}.${ext}`)); } catch { /* 没有就算了 */ }
+    }
+  }
+
+  // 重读后再写：只动这一张卡的版本号，别碰别人这一轮刚写的东西
+  const fresh = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { causality: true } });
+  const freshLedger = readNarrative(fresh?.causality);
+  const nextVersion = Number(card.avatarVersion || 0) + 1;
+  const cards = (freshLedger.worldCards || []).map((c) =>
+    c.id === cardId
+      ? {
+          ...c,
+          avatarVersion: Number(c.avatarVersion || 0) + 1,
+          ...(custom ? { avatarPrompt: custom.slice(0, 300) } : {}),
+        }
+      : c
+  );
+  await prisma.gameSaga.update({
+    where: { id: sagaId },
+    data: {
+      causality: JSON.stringify(
+        writeEnvelope(fresh?.causality, envelopeSeeds(fresh?.causality), { ...freshLedger, worldCards: cards })
+      ),
+    },
   });
 
   return { ok: true, avatarVersion: nextVersion, prompt };

@@ -165,6 +165,27 @@ export interface GameExtensions {
    * 与人物卡分开：一次提及就建卡，名录三天就刷满（准入仍由玩家点头）。
    */
   heard?: HeardEntry[];
+  /**
+   * 表装不下的语义变更（2026-11-30）。
+   *
+   * 用户口径：「每次 LLM 生成完总结提取，能填表的填表，**填表没有的总结章纲**」。
+   * 语义层算出「某人心里那点转变」「城里的人开始不信官府」这类事，
+   * 人/地/物/势四个容器都装不进——`applySemanticChanges` 把它交出来（overflow），
+   * 若没人接就永远消失：那句话从没发生过。
+   *
+   * 所以这一栏是那段缺口：抽取当场落库，收束写章纲时读出来并进纪要。
+   * 上限 30 条，一章的量级够用；跨章不继承（章纲已经把它记住了）。
+   */
+  overflow?: OverflowChange[];
+}
+
+/** 装不进表的一条变更。只留读回提示词要用的四样，不带证据（章纲按摘要说话） */
+export interface OverflowChange {
+  round: number;
+  kind: string;
+  who: string;
+  field: string;
+  to: string;
 }
 
 /** 上限：提示词预算，不是数据库限制 */
@@ -176,6 +197,8 @@ export const EXT_CAPS = {
   threads: 40,
   /** 议程上限：只在「想说/想做」的那批人，不做全员排队 */
   agendas: 24,
+  /** 表外变更上限：一章攒下来的量级，再多说明抽取在乱写 */
+  overflow: 30,
 } as const;
 
 export const EMPTY_EXTENSIONS: GameExtensions = {
@@ -335,6 +358,33 @@ export function parseExtensions(raw: unknown): GameExtensions {
   if (Object.prototype.hasOwnProperty.call(obj, "voicePrompt")) {
     const v = toStr((obj as any).voicePrompt, 1200);
     if (v) out.voicePrompt = v;
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "overflow")) {
+    out.overflow = normalizeOverflow((obj as any).overflow);
+  }
+  return out;
+}
+
+/**
+ * 表外变更容错：缺字段的丢掉，不去补默认值。
+ * 四条字段全空的条目本来就没有信息，留着只会让章纲读到一句空白。
+ */
+function normalizeOverflow(raw: unknown): OverflowChange[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OverflowChange[] = [];
+  for (const x of raw.slice(-EXT_CAPS.overflow)) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const o = x as Record<string, unknown>;
+    const who = toStr(o.who, 60);
+    const to = toStr(o.to, 200);
+    if (!who || !to) continue;
+    out.push({
+      round: toInt(o.round, 0),
+      kind: toStr(o.kind, 20) || "world",
+      who,
+      field: toStr(o.field, 40),
+      to,
+    });
   }
   return out;
 }
@@ -503,6 +553,7 @@ export function serializeExtensions(ext: GameExtensions): GameExtensions {
   if (ext.chatRead) out.chatRead = normalizeChatRead(ext.chatRead);
   if (ext.drives) out.drives = normalizeDrives(ext.drives);
   if (ext.socialLog) out.socialLog = normalizeSocialLog(ext.socialLog);
+  if (ext.overflow) out.overflow = normalizeOverflow(ext.overflow);
   const vp = toStr(ext.voicePrompt, 1200);
   if (vp) out.voicePrompt = vp;
   return out;

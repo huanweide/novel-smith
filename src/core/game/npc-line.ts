@@ -320,6 +320,14 @@ export interface WorldSettings {
    * 但**默认开**——和 allLive 同一条逻辑：省 token 是玩家主动关的路径，不是默认阉割。
    */
   semanticExtract: boolean;
+  /**
+   * 物品词条（2026-11-30）：拿到一件**有分量的具名物品**时，让 LLM 判一次
+   * 「值不值得建词条 + 长什么样 + 要不要画图」，然后写进世界卡的物品板块。
+   *
+   * 关掉不影响背包：捡到的东西照样入账，只是不生成世界卡词条。
+   * 默认开——用户要的是「关键物品 LLM 自行预设」；不想要的人自己关。
+   */
+  itemCards: boolean;
 }
 
 export type ChapterTitleStyle = "classic" | "plain" | "suspense" | "off";
@@ -337,6 +345,7 @@ export const DEFAULT_WORLD_SETTINGS: WorldSettings = {
   // 默认核心主线：先把故事讲清楚；多线交汇是玩家主动选的口味，不是默认塞给他的。
   lineStyle: "core",
   semanticExtract: true,
+  itemCards: true,
 };
 
 export function normalizeWorldSettings(raw: unknown): WorldSettings {
@@ -359,6 +368,8 @@ export function normalizeWorldSettings(raw: unknown): WorldSettings {
       typeof o.semanticExtract === "boolean"
         ? o.semanticExtract
         : DEFAULT_WORLD_SETTINGS.semanticExtract,
+    itemCards:
+      typeof o.itemCards === "boolean" ? o.itemCards : DEFAULT_WORLD_SETTINGS.itemCards,
   };
 }
 

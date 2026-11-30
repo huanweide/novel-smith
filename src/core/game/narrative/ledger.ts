@@ -191,6 +191,34 @@ export function normalizeWorldCard(raw: unknown): SagaWorldCard | null {
   const title = str(raw.title, 120);
   if (!id || !title) return null;
   const category = oneOf<WorldCategory>(raw.category, ALL_WORLD_CATEGORIES, "custom");
+
+  /**
+   * 物品词的附加字段（2026-11-30）。
+   *
+   * 这个函数是**白名单**式的：没写进来的字段，落库后读回就没了。
+   * 所以新增字段必须在这里登记，否则「写进去了、界面读不到」——
+   * 静默失效的经典形态（本项目在 semanticOverflow 上踩过同一个坑）。
+   */
+  const itemId = str(raw.itemId, 80);
+  const aliases = arr(raw.aliases)
+    .map((k) => str(k, 60))
+    .filter(Boolean)
+    .slice(-6);
+  const apRaw = isObj(raw.appearance) ? (raw.appearance as Record<string, unknown>) : null;
+  const appearance = apRaw
+    ? (() => {
+        const out: NonNullable<SagaWorldCard["appearance"]> = {};
+        for (const k of ["form", "material", "look", "marks", "state"] as const) {
+          const v = str(apRaw[k], 40).trim();
+          if (v) out[k] = v;
+        }
+        return Object.keys(out).length ? out : undefined;
+      })()
+    : undefined;
+  const vital = typeof raw.vital === "boolean" ? raw.vital : undefined;
+  const avatarVersion = Math.max(0, Math.trunc(num(raw.avatarVersion, 0)));
+  const avatarPrompt = str(raw.avatarPrompt, 300).trim();
+
   return {
     id,
     title,
@@ -202,6 +230,12 @@ export function normalizeWorldCard(raw: unknown): SagaWorldCard | null {
     reviewStatus: oneOf(raw.reviewStatus, ["pending", "approved"] as const, "pending"),
     createdRound: Math.trunc(num(raw.createdRound, 0)),
     source: oneOf(raw.source, ["entity", "item", "title", "player", "import"] as const, "entity"),
+    ...(itemId ? { itemId } : {}),
+    ...(aliases.length ? { aliases } : {}),
+    ...(appearance ? { appearance } : {}),
+    ...(vital !== undefined ? { vital } : {}),
+    ...(avatarVersion > 0 ? { avatarVersion } : {}),
+    ...(avatarPrompt ? { avatarPrompt } : {}),
   };
 }
 

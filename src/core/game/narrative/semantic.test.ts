@@ -2,11 +2,14 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
+  applyFactionChanges,
+  cardNamesFrom,
   applySemanticChanges,
   buildSemanticPrompt,
   evidenceMatches,
   parseSemanticChanges,
   placeMoodLine,
+  setCardField,
   type SemanticScope,
 } from "./semantic";
 import { normalizePlaces } from "../place-ledger";
@@ -314,5 +317,280 @@ describe("接线：抽出来要用上", () => {
 
   it("提示词读这一栏（否则状态在库里躺着，正文照旧）", () => {
     expect(prompts).toContain("ctx.worldNow.placeMood");
+  });
+});
+
+/**
+ * 势力容器（2026-11-30 用户：「新势力 新变化就填表」）。
+ *
+ * 势力卡不是结构化字段，是一段「【类型】…【宗旨】…」的正文。所以这里的风险是
+ * **改错栏**或**把整张卡压成一句**——一旦压了，导入素材就永久丢了。
+ */
+describe("势力：改一栏，不动其余", () => {
+  const card = {
+    id: "wc1",
+    title: "天机阁",
+    category: "faction",
+    keys: ["天机阁"],
+    content: "【类型】宗门\n【宗旨】掌天下耳目\n【眼下处境】与朝廷相安",
+    depth: 3,
+    enabled: true,
+    reviewStatus: "approved" as const,
+    createdRound: 1,
+    source: "import" as const,
+  };
+
+  it("命中已有卡时只换那一栏，其余一字不动", () => {
+    const out = applyFactionChanges({
+      cards: [card],
+      changes: [
+        { kind: "faction", who: "天机阁", field: "眼下处境", to: "散了，阁中只剩空屋", evidence: "天机阁散了" },
+      ],
+      round: 9,
+    });
+    expect(out.applied).toHaveLength(1);
+    expect(out.cards[0].content).toContain("【类型】宗门");
+    expect(out.cards[0].content).toContain("【宗旨】掌天下耳目");
+    expect(out.cards[0].content).toContain("【眼下处境】散了，阁中只剩空屋");
+    expect(out.cards[0].content).not.toContain("与朝廷相安");
+  });
+
+  it("卡里没有这一栏就插在最前面（注入只读前 150 字，末尾等于白记）", () => {
+    const out = applyFactionChanges({
+      cards: [card],
+      changes: [
+        { kind: "faction", who: "天机阁", field: "旗号", to: "黑幡", evidence: "阁前换了黑幡" },
+      ],
+      round: 9,
+    });
+    expect(out.cards[0].content.startsWith("【旗号】黑幡")).toBe(true);
+    expect(out.cards[0].content).toContain("【宗旨】掌天下耳目");
+  });
+
+  it("整段挤在一起的老卡（导入素材）也认得出来", () => {
+    const packed = { ...card, content: "【类型】宗门【宗旨】掌天下耳目【眼下处境】与朝廷相安" };
+    const out = applyFactionChanges({
+      cards: [packed],
+      changes: [
+        { kind: "faction", who: "天机阁", field: "眼下处境", to: "散了", evidence: "天机阁散了" },
+      ],
+      round: 9,
+    });
+    expect(out.cards[0].content).toBe("【类型】宗门【宗旨】掌天下耳目【眼下处境】散了");
+  });
+
+  it("没有这张卡就建待审卡——不自动进提示词", () => {
+    const out = applyFactionChanges({
+      cards: [] as (typeof card)[],
+      changes: [
+        { kind: "faction", who: "黑水帮", field: "眼下处境", to: "占了渡口", evidence: "黑水帮占了渡口" },
+      ],
+      round: 9,
+    });
+    expect(out.cards).toHaveLength(1);
+    expect(out.cards[0]).toMatchObject({
+      title: "黑水帮",
+      category: "faction",
+      reviewStatus: "pending",
+      source: "entity",
+      createdRound: 9,
+    });
+    expect(out.cards[0].content).toBe("【眼下处境】占了渡口");
+  });
+
+  it("同一轮两条变更落在同一张新卡上，不各建一张", () => {
+    const out = applyFactionChanges({
+      cards: [] as (typeof card)[],
+      changes: [
+        { kind: "faction", who: "黑水帮", field: "宗旨", to: "吃水饭", evidence: "黑水帮吃水饭" },
+        { kind: "faction", who: "黑水帮", field: "眼下处境", to: "占了渡口", evidence: "黑水帮占了渡口" },
+      ],
+      round: 9,
+    });
+    expect(out.cards).toHaveLength(1);
+    expect(out.cards[0].content).toContain("【宗旨】吃水饭");
+    expect(out.cards[0].content).toContain("【眼下处境】占了渡口");
+  });
+
+  it("值是空的 / 字段名不像字段名 → 进 overflow，不硬塞", () => {
+    const out = applyFactionChanges({
+      cards: [card],
+      changes: [
+        { kind: "faction", who: "天机阁", field: "眼下处境", to: "", evidence: "天机阁散了" },
+        { kind: "faction", who: "天机阁", field: "整个势力彻底散架了谁也不认谁", to: "散了", evidence: "天机阁散了" },
+      ],
+      round: 9,
+    });
+    expect(out.applied).toHaveLength(0);
+    expect(out.overflow).toHaveLength(2);
+    expect(out.cards[0].content).toBe(card.content);
+  });
+
+  it("已经是这个状态就不算变更（别刷 updatedAt 骗自己）", () => {
+    const same = { ...card, content: "【类型】宗门\n【眼下处境】与朝廷相安" };
+    const out = applyFactionChanges({
+      cards: [same],
+      changes: [
+        { kind: "faction", who: "天机阁", field: "眼下处境", to: "与朝廷相安", evidence: "相安无事" },
+      ],
+      round: 9,
+    });
+    expect(out.applied).toHaveLength(0);
+  });
+});
+
+describe("势力：新名字的口子只开给正文里出现过的", () => {
+  it("已知势力照收", () => {
+    const { changes } = parseSemanticChanges(
+      "CHANGE|faction|绣衣司|处境|掌刑狱|被削了权，只剩名号|绣衣司被削了权，只剩名号",
+      scope,
+      "绣衣司被削了权，只剩名号。"
+    );
+    expect(changes).toHaveLength(1);
+  });
+
+  it("新势力只要正文里写过这几个字就收", () => {
+    const text = "黑水帮占了渡口，往来船家都要交钱。";
+    const { changes, rejected } = parseSemanticChanges(
+      "CHANGE|faction|黑水帮|处境|河上散户|占了渡口，往来船家都要交钱|黑水帮占了渡口，往来船家都要交钱",
+      scope,
+      text
+    );
+    expect(rejected).toHaveLength(0);
+    expect(changes[0]).toMatchObject({ kind: "faction", who: "黑水帮" });
+  });
+
+  it("正文里没出现过的势力名一律丢（防幻觉）", () => {
+    const { changes, rejected } = parseSemanticChanges(
+      "CHANGE|faction|血刀门|处境|无|灭了满门|血刀门灭了满门",
+      scope,
+      "火光烧了整夜，天亮时渡口只剩焦木。"
+    );
+    expect(changes).toHaveLength(0);
+    expect(rejected[0].reason).toBe("unknown");
+  });
+
+  it("人名不走这条口子（新人由 NE| 立卡）", () => {
+    const { changes, rejected } = parseSemanticChanges(
+      "CHANGE|person|王五|生死|活着|死了|王五死了",
+      scope,
+      "王五死了。"
+    );
+    expect(changes).toHaveLength(0);
+    expect(rejected[0].reason).toBe("unknown");
+  });
+});
+
+/**
+ * 类别纠正（2026-11-30 真机）。
+ *
+ * 模型把「天机阁」（已知势力）写成 `place`，因为阁楼确实是个地方。
+ * 结果这条被 place 的池子挡成 unknown，势力散架这件事无声丢失。
+ * 判断类别是账本的责任，不是模型的责任——清单里有它，就以清单为准。
+ */
+describe("类别：已知实体以清单为准", () => {
+  const text = "天机阁的匾额是后半夜摘下来的。天亮时阁里只剩空屋。";
+
+  it("已知势力被写成 place → 纠正成 faction", () => {
+    const { changes } = parseSemanticChanges(
+      "CHANGE|place|绣衣司|状态|挂牌的衙门|匾额摘除，阁内清空|天机阁的匾额是后半夜摘下来的",
+      scope,
+      text
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0].kind).toBe("faction");
+    expect(changes[0].who).toBe("绣衣司");
+  });
+
+  it("已知地点被写成 faction → 纠正成 place（别往势力卡里塞地名）", () => {
+    const { changes } = parseSemanticChanges(
+      "CHANGE|faction|临江渡|状态|渡口集市|烧成焦土，只剩焦木|天亮时阁里只剩空屋",
+      scope,
+      text
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0].kind).toBe("place");
+  });
+
+  it("新名字照旧按模型给的类别走", () => {
+    const { changes } = parseSemanticChanges(
+      "CHANGE|faction|黑水帮|处境|河上散户|占了渡口|黑水帮占了渡口",
+      scope,
+      "黑水帮占了渡口。"
+    );
+    expect(changes[0].kind).toBe("faction");
+  });
+});
+
+/**
+ * 认名清单从世界卡来（2026-11-30 用户：「语义层获取的是世界卡信息」）。
+ *
+ * 之前只给 places.known + 本轮注入的 geoWords，等于「只认玩家走过的地方」。
+ * NPC 灭了玩家没去过的城，抽不出来，世界不变，而且一声不响。
+ */
+describe("认名清单：世界卡四类", () => {
+  it("按 category 分四类，别名也认（organization → faction）", () => {
+    const got = cardNamesFrom([
+      { title: "皇朝与镇武司", category: "faction", keys: ["镇武司", "朝廷"] },
+      { title: "临江渡", category: "geography" },
+      { title: "照夜刀", category: "item" },
+      { title: "沈铁衣", category: "character" },
+      { title: "归墟社", category: "organization" },
+    ]);
+    expect(got.factions).toContain("皇朝与镇武司");
+    expect(got.factions).toContain("镇武司"); // 触发词也进清单
+    expect(got.factions).toContain("归墟社");
+    expect(got.places).toContain("临江渡");
+    expect(got.items).toContain("照夜刀");
+    expect(got.people).toContain("沈铁衣");
+  });
+
+  it("不分四类的卡（力量体系 / 历史 / 律法）不进清单——宁可少一个名字，不塞脏值", () => {
+    const got = cardNamesFrom([
+      { title: "炼气筑基", category: "magic_system" },
+      { title: "三百年前", category: "history" },
+      { title: "盐铁律", category: "law" },
+    ]);
+    expect([...got.people, ...got.places, ...got.items, ...got.factions]).toHaveLength(0);
+  });
+
+  it("超长名字与空名字丢掉（不是专名）", () => {
+    const got = cardNamesFrom([
+      { title: "一段特别长而且根本不像专名的描述性标题", category: "faction" },
+      { title: "  ", category: "geography" },
+    ]);
+    expect(got.factions).toHaveLength(0);
+    expect(got.places).toHaveLength(0);
+  });
+
+  it("同一个名字不重复进清单", () => {
+    const got = cardNamesFrom([
+      { title: "临江渡", category: "geography", keys: ["临江渡"] },
+      { title: "临江渡", category: "geography" },
+    ]);
+    expect(got.places.filter((n) => n === "临江渡")).toHaveLength(1);
+  });
+
+  it("空输入不炸", () => {
+    expect(cardNamesFrom(null)).toEqual({ people: [], places: [], items: [], factions: [] });
+  });
+});
+
+/**
+ * 接线守卫：清单算出来了，得真被抽取用上。
+ */
+describe("接线：抽取清单用全量世界卡，不是本轮注入子集", () => {
+  const engine = readFileSync(join(__dirname, "../game-engine.ts"), "utf8");
+
+  it("loadGameContext 用完整池算清单", () => {
+    expect(engine).toContain("const cardNames = cardNamesFrom(pool.cards)");
+    expect(engine).toContain("cardNames,");
+  });
+
+  it("抽取的四类清单都合并了它", () => {
+    expect(engine).toContain("...(ctx.cardNames?.places || [])");
+    expect(engine).toContain("...(ctx.cardNames?.items || [])");
+    expect(engine).toContain("...(ctx.cardNames?.factions || [])");
+    expect(engine).toContain("...(ctx.cardNames?.people || [])");
   });
 });

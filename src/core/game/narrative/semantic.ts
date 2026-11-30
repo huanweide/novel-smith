@@ -28,6 +28,49 @@ export interface SemanticScope {
   factions: string[];
 }
 
+/**
+ * 从世界卡抽四类认名清单（2026-11-30 用户：「语义层获取的是世界卡信息」）。
+ *
+ * 为什么不能用 `ctx.worldLore`：那是**本轮注入**的子集（按票据筛过的）。
+ * 拿它当清单，NPC 灭了玩家没去过、这一轮又没被注入的城，就永远抽不出来——
+ * 世界没变，而且一声不响。
+ *
+ * 类别落点照 `hotspot-index` 那一套：character/organization 这些别名都要认，
+ * 认不出的一律不进清单（宁可少一个名字，也不往清单里塞脏值）。
+ */
+export function cardNamesFrom(
+  cards: Array<{ title?: unknown; category?: unknown; keys?: unknown }> | null | undefined
+): SemanticScope {
+  const out: SemanticScope = { people: [], places: [], items: [], factions: [] };
+  const push = (arr: string[], name: string) => {
+    const n = name.trim();
+    if (!n || n.length > 12) return;
+    if (!arr.includes(n)) arr.push(n);
+  };
+  for (const c of cards || []) {
+    const title = String(c?.title || "").trim();
+    if (!title) continue;
+    const cat = String(c?.category || "").trim();
+    const bucket =
+      cat === "character" || cat === "creature"
+        ? out.people
+        : cat === "geography" || cat === "location" || cat === "place"
+          ? out.places
+          : cat === "item"
+            ? out.items
+            : cat === "faction" || cat === "organization"
+              ? out.factions
+              : null;
+    if (!bucket) continue;
+    push(bucket, title);
+    // 触发词也是这个名字的写法（「镇武司」常挂在「皇朝与镇武司」的 keys 上）
+    if (Array.isArray(c?.keys)) {
+      for (const k of c.keys as unknown[]) push(bucket, String(k || ""));
+    }
+  }
+  return out;
+}
+
 export interface SemanticChange {
   kind: SemanticKind;
   /** 谁 / 哪个地方 / 哪件东西 / 哪个势力变了 */
@@ -68,7 +111,8 @@ CHANGE|类别|谁|哪个方面|之前|之后|正文原句
 - place：这地方本身变了（烧了、塌了、换了守军、被封了、成了废墟）
 - person：这个人的状态变了（死了、改了名号、去了别处、跟谁结仇或结好）
 - item：东西换了手、坏了、没了
-- faction：势力变了（易主、散了、投了谁）
+- faction：势力变了（易主、散了、投了谁）。**新起来的势力也可以写**，
+  但名字必须是正文里已经写出来的那几个字，不许自己起个更好听的。
 
 ## 三条判据（都满足才写）
 1. 正文里**明确写了结果**。写「可能」「仿佛」「眼看要」的一律不算。
@@ -85,6 +129,24 @@ CHANGE|item|铜牌|持有者|林舟|沈观澜|他把铜牌塞进沈观澜手里
 }
 
 const KINDS: SemanticKind[] = ["place", "person", "item", "faction"];
+
+/**
+ * 已知实体的**类别由清单决定**，不由模型决定（2026-11-30 真机踩到）。
+ *
+ * 事故：模型把「天机阁」（已知的势力）写成 `place`——因为阁楼确实是个地方。
+ * 于是这条被 `place` 的池子挡掉，`unknown`，势力散架这件事一声不响地丢了。
+ *
+ * 用户口径是「正文即事实」。它该算哪一类是**我这边的账本问题**，
+ * 不该让模型猜对才生效。所以：清单里有它 → 以清单为准；没有 → 新名字，按模型给的类别。
+ * 顺序 faction 优先：同一个名字既是势力又是地方时（天机阁 / 绣衣司），势力那一面更需要留住。
+ */
+function resolveKind(raw: SemanticKind, who: string, scope: SemanticScope): SemanticKind {
+  if (scope.factions.includes(who)) return "faction";
+  if (scope.places.includes(who)) return "place";
+  if (scope.people.includes(who)) return "person";
+  if (scope.items.includes(who)) return "item";
+  return raw;
+}
 
 /**
  * 去标点比对：模型抄原句时常常改标点，但字不会改。
@@ -169,14 +231,14 @@ export function parseSemanticChanges(
 
     const p = t.split(/[|｜]/).map((s) => s.trim());
     // CHANGE|kind|who|field|from|to|evidence —— evidence 可能含竖线，取剩余全部
-    const kind = (p[1] || "") as SemanticKind;
+    const rawKind = (p[1] || "") as SemanticKind;
     const who = p[2] || "";
     const field = p[3] || "";
     const from = p[4] || "";
     const to = p[5] || "";
     const evidence = p.slice(6).join("|").trim();
 
-    if (!KINDS.includes(kind)) {
+    if (!KINDS.includes(rawKind)) {
       rejected.push({ line: t, reason: "kind" });
       continue;
     }
@@ -184,10 +246,26 @@ export function parseSemanticChanges(
       rejected.push({ line: t, reason: "empty" });
       continue;
     }
+    // 已知实体的类别以清单为准（见 `resolveKind`）：模型把它写成"地方"也救回来
+    const kind = resolveKind(rawKind, who, scope);
     if (!pool[kind].has(who)) {
-      // 名字不在清单里 = 大概率是模型顺手编的（"某城""那位大人"）
-      rejected.push({ line: t, reason: "unknown" });
-      continue;
+      /**
+       * 新势力放行（2026-11-30 用户：「新势力 新变化就填表」）。
+       *
+       * 但口子只开给 faction，且只开给**正文里字面出现过**的名字：
+       * 池子清单是"已知的"，新起的势力必然不在里面；若一律挡掉，
+       * 「最近城里起来一伙人」永远记不住。人名不走这条——那有 `NE|` 立卡。
+       */
+      const freshFaction =
+        kind === "faction" &&
+        who.length >= 2 &&
+        who.length <= 12 &&
+        stripMarks(narrative).includes(stripMarks(who));
+      if (!freshFaction) {
+        // 名字不在清单里，正文里也没有 = 大概率是模型顺手编的（"某城""那位大人"）
+        rejected.push({ line: t, reason: "unknown" });
+        continue;
+      }
     }
     if (!evidence || !evidenceMatches(evidence, narrative)) {
       rejected.push({ line: t, reason: "evidence" });
@@ -317,6 +395,139 @@ export function applyPersonChanges(input: {
 }
 
 /**
+ * 势力容器（2026-11-30）。
+ *
+ * 为什么单独一份：势力卡不是结构化字段，而是一段「【类型】…【宗旨】…」的正文
+ * （导入素材本来就是整段；新填的卡由 `buildCardContent` 拼成同一种格式）。
+ * 所以这里按【标记】切段改值，不动 schema——老卡一张都不用迁。
+ *
+ * 两条纪律：
+ *   · 已有卡只改**那个方面**那一栏，其余原样留着（别拿一句「眼下处境」盖掉整张卡）；
+ *   · 没有这张卡 → 新建**待审**卡（`reviewStatus: "pending"`），跟 `NE|` 新角色同一口径：
+ *     新东西可以进，但要玩家点过头才进提示词。
+ */
+export interface WorldCardLike {
+  id: string;
+  title: string;
+  category: string;
+  keys?: string[];
+  content: string;
+  depth?: number;
+  enabled?: boolean;
+  reviewStatus?: string;
+  createdRound?: number;
+  source?: string;
+}
+
+/** 单张世界卡正文上限。与 `components/game/saga/world-modules` 同值——core 不能反向依赖组件 */
+const MAX_CARD_CONTENT = 1200;
+/** 字段名的上限：超过 8 字基本不是字段名，是模型把一句话塞进了那一栏 */
+const MAX_FIELD_LEN = 8;
+
+/**
+ * 改一张卡里某一栏的值。
+ *
+ * 按【标记】定位而不是按行：导入的老卡可能整段挤在一起（`【类型】宗门【宗旨】…`），
+ * 新填的卡一行一栏。两种都得认，否则改老卡会改出两个同名栏。
+ *
+ * 新栏插在**最前面**（2026-11-30）：世界卡注入提示词只取 content 前 150 字
+ * （`game-prompts.ts` 的 worldSection），追加在末尾等于白记——长卡一定被截掉。
+ * 变化比背景更该被看见：AI 需要知道「这势力散了」，而不是先读三条来历。
+ */
+export function setCardField(content: string, field: string, value: string): string {
+  const src = String(content || "");
+  const tag = `【${field}】`;
+  const at = src.indexOf(tag);
+  if (at < 0) {
+    const body = src.replace(/\s+$/, "");
+    return body ? `${tag}${value}\n${body}` : `${tag}${value}`;
+  }
+  const start = at + tag.length;
+  const rest = src.slice(start);
+  // 值到下一个【字段】或结尾为止
+  const next = rest.search(/【[^】]{1,8}】/);
+  const tail = next >= 0 ? rest.slice(next) : "";
+  return src.slice(0, start) + value + tail;
+}
+
+/** 找这张势力卡：先认标题精确匹配，再认正文里点过名的 */
+function findFactionCard(cards: WorldCardLike[], who: string): WorldCardLike | undefined {
+  const pool = cards.filter((c) => c?.category === "faction");
+  const exact = pool.find((c) => String(c.title || "").trim() === who);
+  if (exact) return exact;
+  const byTag = pool.find((c) => String(c.content || "").includes(`【${who}】`));
+  if (byTag) return byTag;
+  return pool.find((c) => {
+    const t = String(c.title || "").trim();
+    return t.length >= 2 && (t.includes(who) || who.includes(t));
+  });
+}
+
+/**
+ * 泛型是为了保住调用方的卡类型（`SagaWorldCard`）。
+ * 新建的卡 category 恒为 `"faction"`，一定落在合法分类里，所以内部的 `as T` 是安全的；
+ * 不这么写，调用方就得为一次 `push` 把整本账本 cast 一遍。
+ */
+export function applyFactionChanges<T extends WorldCardLike>(input: {
+  cards: T[];
+  changes: SemanticChange[];
+  round: number;
+}): { cards: T[]; applied: SemanticChange[]; overflow: SemanticChange[] } {
+  const out = [...input.cards];
+  const applied: SemanticChange[] = [];
+  const overflow: SemanticChange[] = [];
+  /** 同一轮里新开的卡也要能被后续几条找到，否则「新势力·宗旨」「新势力·处境」会各建一张 */
+  const created: T[] = [];
+
+  for (const c of input.changes) {
+    if (c.kind !== "faction") continue;
+    const field = String(c.field || "").trim();
+    const value = String(c.to || "").trim().slice(0, 200);
+    if (!field || field.length > MAX_FIELD_LEN || !value) {
+      overflow.push(c);
+      continue;
+    }
+
+    const card = findFactionCard([...out, ...created], c.who);
+    if (!card) {
+      const fresh = {
+        id: `wc_faction_${input.round}_${created.length + 1}`,
+        title: c.who,
+        category: "faction",
+        keys: [c.who],
+        content: `【${field}】${value}`.slice(0, MAX_CARD_CONTENT),
+        depth: 3, // 触发式：正文提到才注入，跟自动登记的世界卡同口径
+        enabled: true,
+        reviewStatus: "pending",
+        createdRound: input.round,
+        source: "entity",
+        // 一次显式收窄：faction 是合法分类，缺的只是调用方卡类型上的可选字段
+      } as unknown as T;
+      created.push(fresh);
+      applied.push(c);
+      continue;
+    }
+
+    const next = setCardField(card.content, field, value).slice(0, MAX_CARD_CONTENT);
+    if (next === card.content) {
+      // 一字未变（已经是这个状态）不算变更，别刷 updatedAt 骗自己
+      continue;
+    }
+    const idx = out.findIndex((x) => x.id === card.id);
+    // 只换 content 一个字段，其余原样——展开后类型退化成 WorldCardLike，收回 T
+    const merged = { ...card, content: next } as T;
+    if (idx >= 0) out[idx] = merged;
+    else {
+      const cIdx = created.findIndex((x) => x.id === card.id);
+      if (cIdx >= 0) created[cIdx] = merged;
+    }
+    applied.push(c);
+  }
+
+  return { cards: [...out, ...created], applied, overflow };
+}
+
+/**
  * 把变更单落到容器上。**纯函数**，不改入参。
  *
  * 两件事同时做：能填表的填表（地点状态 / 人物卡），**填不了的进 `overflow`**。
@@ -326,6 +537,10 @@ export function applyPersonChanges(input: {
  * 为什么不用枚举：`field` 不参与判断，只有 `to` 那句话被存下来、进提示词。
  * 「烧成焦土」「城门换了守军」「贴满通缉」都能落在同一个口袋里——
  * 代码不需要认识这些词。
+ *
+ * **势力不在这里**：它要读账本（`worldCards`），而账本在主流程里比这一次抽取晚读。
+ * 硬塞进来就得为它多查一次库，或者接受一个空账本。所以 `faction` 一律进 `overflow`，
+ * 由主流程交给 `applyFactionChanges`——同一轮只读一次账本。
  */
 export function applySemanticChanges(input: {
   places: PlaceState;
@@ -355,7 +570,7 @@ export function applySemanticChanges(input: {
       applied.push(c);
       continue;
     }
-    // 人交给 applyPersonChanges；物与势还没接（先记进 overflow，别静默丢）
+    // 人交给 applyPersonChanges；势交给 applyFactionChanges；物还没接
     if (c.kind !== "person") overflow.push(c);
   }
 

@@ -180,6 +180,32 @@ export interface SagaWorldCard {
   reviewStatus: "pending" | "approved";
   createdRound: number;
   source: "entity" | "item" | "title" | "player" | "import";
+
+  // ── 物品词条（2026-11-30）：只对 category === "item" 有意义 ──────────────
+  /**
+   * 身份线。**名字可以变，它不变**——「裹布的剑」露出真容是「神龙剑」时，
+   * 靠它认出这是同一件东西，词条就地覆盖而不是多出一条。
+   */
+  itemId?: string;
+  /** 旧名与俗称（改名时自动累积）。检索同时认 title / aliases / keys，换名不失忆 */
+  aliases?: string[];
+  /**
+   * 外观五要素（LLM 自我填充，也可以玩家改）。
+   * 可空——先建词条、外观后补是常态：曹操的神锋剑一开始没人见过它长什么样。
+   */
+  appearance?: {
+    form?: string;
+    material?: string;
+    look?: string;
+    marks?: string;
+    state?: string;
+  };
+  /** 关键物品（有异能/任务目标/会升级）：自动画外观图；普通物品等玩家点 */
+  vital?: boolean;
+  /** 生图版本：改名或换外观时 +1，前端据此失效缓存（同角色卡 avatarVersion） */
+  avatarVersion?: number;
+  /** 玩家手写的生图提示词（同角色卡 avatarPrompt） */
+  avatarPrompt?: string;
 }
 
 // ─── 世界线（一本游戏本 = 一条世界线；跨章编年时间轴）───────────

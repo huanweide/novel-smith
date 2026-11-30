@@ -5,6 +5,7 @@ import {
   BACKBONE_CATEGORIES,
   RESIDENT_QUOTA,
   MAX_IMPORT,
+  repairImportedCategories,
 } from "./materials";
 import type { SagaWorldCard } from "./narrative/types";
 
@@ -337,5 +338,103 @@ describe("自动登记的空壳卡不该压着作者写的传记", () => {
     const r = mergeMaterials(existing, incoming);
     expect(r.cards[0].content).toContain("作者写的传记");
     expect(r.filled).toBe(0);
+  });
+});
+
+/**
+ * 没写分类的素材不能一律塞「自定义」（2026-11-30）。
+ *
+ * 用户：「世界卡 包括物品都需要有对应，**不能乱**，世界卡不是一堆吗」。
+ * 真机：107 条素材的 `category` 全是空的，标题全是「分组名 · 具体名字」。
+ * 旧逻辑 `normCategory(undefined)` → custom，于是 107 张卡全堆在「自定义」，
+ * 势力、地理、力量体系、旧事混成一坨——比空账本好，但仍然是一片乱。
+ */
+describe("分类：没写 category 也要归位", () => {
+  const cat = (title: string, category?: string) =>
+    cardsFromMaterials({ lore: [{ title, ...(category ? { category } : {}), content: "正文" }] }).cards[0]
+      .category;
+
+  it("九项分组名各自归位（这是设定流程自己定的分组，不是任意数据）", () => {
+    expect(cat("势力人群 · 三垣江湖")).toBe("faction");
+    expect(cat("地理据点 · 临江渡")).toBe("geography");
+    expect(cat("力量与代价 · 天机斗衡")).toBe("magic_system");
+    expect(cat("世界规则 · 官盐场")).toBe("law");
+    expect(cat("事例故事 · 隐榜三十六")).toBe("history");
+  });
+
+  it("作者写了分类，以作者为准（前缀不许抢）", () => {
+    expect(cat("势力人群 · 某样东西", "item")).toBe("item");
+    expect(cat("地理据点 · 某件事", "history")).toBe("history");
+  });
+
+  it("没有前缀的标题交给分类器——它认类别名词，不认专名（实测边界）", () => {
+    // 认：「帮派」「货币」这类类别词
+    expect(cat("帮派")).toBe("faction");
+    expect(cat("货币")).toBe("currency");
+    // 不认：具体专名（「照夜剑宗」「临江渡」都判不出）——
+    // 这类只能靠作者写分类，或者靠标题前缀。写清楚，免得以后误以为它全能。
+    expect(cat("照夜剑宗")).toBe("custom");
+  });
+
+  it("认不出的才落 custom——不是「没分类就一律自定义」", () => {
+    expect(cat("自由补充 · 一些零碎想法")).toBe("custom");
+  });
+
+  it("空标题根本不建卡（不是塞一张 custom 空壳）", () => {
+    const out = cardsFromMaterials({ lore: [{ title: "   ", content: "正文" }] });
+    expect(out.cards).toHaveLength(0);
+  });
+});
+
+/**
+ * 已经落库的错分类卡要能修（2026-11-30）。
+ *
+ * 补搬先上线、分类后修，中间那批卡是真进了库的：真机 107 张全 custom。
+ * 不修的话，玩家打开工作台看到的仍然是「自定义 107」，等于这次修复没发生。
+ */
+describe("修已落库的错分类卡", () => {
+  const mk = (over: Partial<SagaWorldCard>): SagaWorldCard =>
+    ({
+      id: "x",
+      title: "势力人群 · 三垣江湖",
+      category: "custom",
+      keys: [],
+      content: "",
+      depth: 3,
+      enabled: true,
+      reviewStatus: "approved",
+      createdRound: 0,
+      source: "import",
+      ...over,
+    }) as SagaWorldCard;
+
+  it("import 卡的 custom 会被归位", () => {
+    const out = repairImportedCategories([mk({})]);
+    expect(out.changed).toBe(1);
+    expect(out.cards[0].category).toBe("faction");
+  });
+
+  it("玩家自己建的卡一个字不碰（source 不是 import）", () => {
+    const own = mk({ source: "entity", title: "势力人群 · 我编的" });
+    const out = repairImportedCategories([own]);
+    expect(out.changed).toBe(0);
+    expect(out.cards[0].category).toBe("custom");
+  });
+
+  it("已经有明确分类的卡不碰（那是作者或分类器给过的答案）", () => {
+    const out = repairImportedCategories([mk({ category: "item" })]);
+    expect(out.changed).toBe(0);
+    expect(out.cards[0].category).toBe("item");
+  });
+
+  it("骨相类别会连带修正注入深度（常驻 vs 触发）", () => {
+    // faction 不在骨相白名单里 → 触发（3）；law 在 → 常驻（2）
+    const out = repairImportedCategories([mk({ title: "世界规则 · 官盐场", depth: 3 })]);
+    expect(out.cards[0].category).toBe("law");
+    expect(out.cards[0].depth).toBe(2);
+  });
+
+  it("空输入不炸", () => {
+    expect(repairImportedCategories([]).changed).toBe(0);
   });
 });

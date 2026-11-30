@@ -216,9 +216,20 @@ export interface GameSessionContext {
    * 只有「玩家看得见 + AI 也看得见」才算协同，单做 UI 不算。
    */
   narrativeContext?: string;
+  /**
+   * 世界卡里的四类名字（2026-11-30 用户：「语义层获取的是世界卡信息」）。
+   *
+   * 语义抽取靠它认名字。**必须是全量**，不能拿 `worldLore` 顶替——
+   * 那是本轮按票据筛过的子集，NPC 灭了玩家没去过、这轮又没注入的城就永远抽不出来。
+   */
+  cardNames?: {
+    people: string[];
+    places: string[];
+    items: string[];
+    factions: string[];
+  };
   /** 此刻：时间 / 位置 / 刚被确定性用掉的物品。三件都是逻辑事，不是世界常识 */
-  worldNow?: {
-    clock: string;
+  worldNow?: {    clock: string;
     place: string;
     known: string[];
     usedItems: string[];

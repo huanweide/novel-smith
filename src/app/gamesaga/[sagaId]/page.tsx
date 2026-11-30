@@ -25,6 +25,7 @@ import { VoicePromptPanel } from "@/components/game/saga/VoicePromptPanel";
 import { StoryWorkbench } from "@/components/game/saga/StoryWorkbench";
 import { WorldSummary, WorldWorkbench } from "@/components/game/saga/WorldWorkbench";
 import type { WorldCategory } from "@/lib/world-category-classifier";
+import { resolveClickTarget } from "@/core/game/card-target";
 import { parseDiscovery, staggerDelays, type DiscoveryKind } from "@/core/game/discovery-view";
 import { itemGlyph } from "@/core/game/item-glyph";
 import { checkActionInput, shouldSendOnKey } from "@/core/game/action-input";
@@ -57,6 +58,8 @@ interface SagaChapter {
   index: number;
   title: string;
   outline: string | null;
+  /** 章纲：收束后后台总结的「这一章实际发生了什么」，未写好时为 null */
+  digest?: string | null;
   status: string; // active | archived
   wordCount: number;
   sessionId: string | null;
@@ -73,6 +76,24 @@ interface SagaDetail {
   sourceBookName: string | null;
   synopsis: string;
   loreEntries: Array<{ title: string; content: string; category?: string; keys?: string[] }>;
+  /**
+   * 卡名 → 类别（2026-11-30）：账本世界卡的标题与类别，**只有这两样**。
+   * 正文里点一个名字，靠它判断该开哪张卡——是势力就开势力卡，不是一律开人物面板。
+   */
+  /** 世界卡索引（2026-11-30）：标题 / 类别 / 触发词。触发词让「照夜刀」能找到「逆刃刀魂（金手指）」 */
+  /**
+   * 世界卡索引（2026-11-30）：标题 / 类别 / 触发词 / 物品专用四件。
+   * 物品那四件（aliases / avatarVersion / cardId）是给「物品栏显示外观图」用的：
+   * 背包里的名字要靠 aliases 对到词条，图片接口要靠 cardId 取文件。
+   */
+  cardIndex?: Array<{
+    title: string;
+    category: string;
+    keys?: string[];
+    aliases?: string[];
+    avatarVersion?: number;
+    cardId?: string;
+  }>;
   /** 热点名候选（P1）：项目/快照全部角色卡名——NE| 漏打时正文人名仍可点 */
   hotspotNames: string[];
   /** 别名定向索引：{name, aliases, background, notes}，只认显式证据，绝不靠字猜 */
@@ -385,6 +406,8 @@ function SagaDetailInner() {
   const [worldOpen, setWorldOpen] = useState(false);
   /** 从抽屉的板块速览点进来时带的路由（点「地理」就直接落在那一栏） */
   const [worldFocus, setWorldFocus] = useState<WorldCategory | null>(null);
+  /** 从正文点进来的那个名字（2026-11-30）：有卡就展开，没卡就把新建摊开、标题填好 */
+  const [worldFocusName, setWorldFocusName] = useState<string | null>(null);
   /* 超大屏（≥1700）目录默认落座（2026-11-28）：
      那个宽度下 720 版心两侧会各空出三四百像素，用户的原话是"右侧根本没占满"。
      目录本来就有内容（章 / 情节 / 人物），让它填在左边，比留白强；
@@ -1349,6 +1372,36 @@ function SagaDetailInner() {
   }, [saga, activeChapter, resumeChapter]);
 
   /**
+   * 章纲是**收束后**在后台写的（2026-11-30），页面内存里那份数据可能是几秒前的快照。
+   * 所以进入归档章回看时，若还没有章纲就补拉几次；拿到即停。
+   *
+   * 补拉三次、间隔六秒：后台总结正常三到五秒，慢了也就十几秒。
+   * 补不到就不显示——空着说明这一章正文太短不值得总结，不是坏了。
+   */
+  const digestTriedRef = useRef("");
+  useEffect(() => {
+    const c = activeChapter;
+    if (!c || c.status !== "archived" || c.digest) return;
+    if (digestTriedRef.current === c.id) return;
+    digestTriedRef.current = c.id;
+    void (async () => {
+      for (let i = 0; i < 3; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 6000));
+        try {
+          const res = await fetch(`/api/game/saga/${sagaId}/chapter/${c.id}`);
+          if (!res.ok) continue;
+          const d = (await res.json())?.chapter?.digest;
+          if (!d) continue;
+          setActiveChapter((prev) => (prev && prev.id === c.id ? { ...prev, digest: d } : prev));
+          return;
+        } catch {
+          /* 补拉失败不影响回看 */
+        }
+      }
+    })();
+  }, [activeChapter, sagaId]);
+
+  /**
    * 收束本章之后**不自动开下一章**（2026-11-28 用户：「用户看完收尾自己去第二章」）。
    *
    * 旧行为是「收尾 + 建章 + 立刻开始写」一气做完：玩家还没读完收尾，
@@ -1776,7 +1829,12 @@ function SagaDetailInner() {
       ...addressGroups.flatMap((g) => [g.primary, ...g.aliases]),
       ...(saga?.hotspotNames || []),
     ],
-    lore: saga?.loreEntries || [],
+    /**
+     * 世界卡两路合流（2026-11-30）：建本时的世界书快照 + 账本里长出来的卡。
+     * 后者是运行时的真相（新势力、新地点都在账本里），不并进来等于
+     * 只认开盘那天的世界，后面长出来的一律当路人。
+     */
+    lore: [...(saga?.loreEntries || []), ...(saga?.cardIndex || [])],
     entities,
     items,
   });
@@ -1790,6 +1848,80 @@ function SagaDetailInner() {
    * 正文里主角的名字也是热点，点它原本会开出「对自己辱骂/偷自己东西」那一类面板。
    * 主角只有一个入口——他自己的角色卡。别人走交互面板。
    */
+  /**
+   * 卡名索引（2026-11-30）：账本世界卡的标题、类别、触发词。
+   *
+   * 触发词是必须的：世界卡是一堆卡，正文里的名字常只写在触发词里——
+   * 「照夜刀」在「逆刃刀魂（金手指）」的 keys 里，「临江渡」在「九域三十六州地理」的 keys 里。
+   * 只拿标题匹配，这两个都找不到，于是每次点都新建一张重复卡。
+   * 仍然不带正文——主响应每轮都拉。
+   */
+  const cardIndex = useMemo(
+    () =>
+      (saga?.cardIndex || [])
+        .map((c) => ({
+          title: String(c.title || "").trim(),
+          category: String(c.category || ""),
+          keys: (Array.isArray(c.keys) ? c.keys : []).map((k) => String(k || "").trim()).filter(Boolean),
+        }))
+        .filter((c) => c.title && c.category),
+    [saga?.cardIndex]
+  );
+
+  /**
+   * 背包物名 → 物品卡（2026-11-30）。
+   *
+   * 三个键都登记：标题、别名、触发词。因为背包里的名字不一定等于卡名——
+   * 物品改名后旧名只活在 aliases 里（「裹布的剑」→「神龙剑」），
+   * 只按标题查，改名那次以后背包里那把剑就再也对不上词条，图也就不显示了。
+   */
+  const itemCardByName = useMemo(() => {
+    const m = new Map<string, NonNullable<SagaDetail["cardIndex"]>[number]>();
+    for (const c of saga?.cardIndex || []) {
+      if (c.category !== "item") continue;
+      for (const raw of [c.title, ...(c.aliases || []), ...(c.keys || [])]) {
+        const k = String(raw || "").trim();
+        if (k && !m.has(k)) m.set(k, c);
+      }
+    }
+    return m;
+  }, [saga?.cardIndex]);
+
+  /**
+   * 物品外观图（2026-11-30）。
+   *
+   * 用户：「物品也都有外貌介绍用于生图，物品栏同样显示」。
+   * 图落盘在服务端，这里只负责「有没有图 / 版本几 / 点一下画一张」。
+   *
+   * 失败要说话：生图失败最常见的原因是没配 Key，静默的话玩家只会觉得"坏了"。
+   */
+  const [itemDrawing, setItemDrawing] = useState(false);
+  const [itemDrawErr, setItemDrawErr] = useState<string | null>(null);
+  const detailItemCard = detailItem ? itemCardByName.get(detailItem.name) : undefined;
+  const drawItemImage = useCallback(
+    async (name: string) => {
+      const card = itemCardByName.get(String(name || "").trim());
+      if (!card?.cardId || itemDrawing) return;
+      setItemDrawing(true);
+      setItemDrawErr(null);
+      try {
+        const r = await fetch(`/api/game/saga/${sagaId}/items/image`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cardId: card.cardId, generate: true }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (j?.ok) await load();
+        else setItemDrawErr(String(j?.error || "生成失败"));
+      } catch (e: any) {
+        setItemDrawErr(e?.message || "生成失败");
+      } finally {
+        setItemDrawing(false);
+      }
+    },
+    [itemCardByName, itemDrawing, sagaId, load]
+  );
+
   const openSomeone = useCallback(
     (name: string) => {
       const me = saga?.playAsName || "";
@@ -1798,9 +1930,39 @@ function SagaDetailInner() {
         setSheetOpen(true);
         return;
       }
+      /**
+       * 先判类别再开卡（2026-11-30）。
+       *
+       * 原来这里无条件 `setInteractChar`——不管点的是人是地是物是势，一律开人物面板。
+       * 于是点「镇武司」（一个势力）出来「路人·镇武司」，还带着五层属性、交谈、套话，
+       * 而它根本没有这些。改法不是给人物面板加判断，是**先问这张卡是什么**。
+       *
+       * 第二版（同日傍晚）：**落到那一张卡**，不是只切板块。
+       * `resolveClickTarget` 会返回命中的卡名——点「照夜刀」回来的 title 是
+       * 「逆刃刀魂（金手指）」，点「临江渡」回来的是「九域三十六州地理」。
+       * 有 title 就展开那张卡；没有才把玩家点的名字当新建标题。
+       */
+      const target = resolveClickTarget({
+        name,
+        hotspotKind: hotspotIndex.get(name),
+        isKnownPerson: (saga?.hotspotNames || []).includes(name),
+        /**
+         * 背包里的东西是硬证据（2026-11-30 用户：「包括物品都需要有对应」）。
+         * 刚捡的「铜钱」不在任何卡里、后缀表也认不出（「钱」不是物件后缀），
+         * 没有这一条就会落到人物面板，问一枚铜钱什么脾气。
+         */
+        isKnownItem: items.some((i) => i.name === name),
+        cards: [...(saga?.loreEntries || []), ...cardIndex],
+      });
+      if (target.kind === "card") {
+        setWorldFocus(target.category);
+        setWorldFocusName(target.title || name);
+        setWorldOpen(true);
+        return;
+      }
       setInteractChar(name);
     },
-    [saga?.playAsName]
+    [saga?.playAsName, saga?.hotspotNames, saga?.loreEntries, cardIndex, hotspotIndex, items]
   );
 
   /**
@@ -2332,7 +2494,7 @@ function SagaDetailInner() {
               <WorldSummary
                 sagaId={sagaId}
                 refreshKey={round}
-                onOpen={(cat) => { setWorldFocus(cat ?? null); setWorldOpen(true); }}
+                onOpen={(cat) => { setWorldFocus(cat ?? null); setWorldFocusName(null); setWorldOpen(true); }}
               />
             )}
             {/* R9 自由：目标 / 声明事实 / 因果（声明会走一个 declare 回合，由引擎先入账再演绎） */}
@@ -2715,6 +2877,18 @@ function SagaDetailInner() {
                     去第 {activeChapter.index + 1} 章
                   </button>
                 </div>
+              )}
+              {/* 本章纪要（2026-11-30）：章纲此前只写库、界面看不到，等于玩家读不到自己的历史。
+                  只在已归档且已写好时出现——后台总结要几秒，没写好的章不摆空壳。 */}
+              {status === "idle" && activeChapter.status === "archived" && activeChapter.digest && (
+                <details className="mx-[26px] mb-2 shrink-0 border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-2">
+                  <summary className="cursor-pointer text-[11px] tracking-[0.2em] text-[var(--nv-text-tertiary)] transition-colors hover:text-[var(--nv-text-primary)]">
+                    本 章 纪 要
+                  </summary>
+                  <p className="mt-2 whitespace-pre-wrap text-[13px] leading-7 text-[var(--nv-text-secondary)]">
+                    {activeChapter.digest}
+                  </p>
+                </details>
               )}
               {/* 到收束点：提示放在这里，但不擅自花一次模型调用——
                   收尾要写正文，得你点头。 */}
@@ -3294,6 +3468,12 @@ function SagaDetailInner() {
                           const cat = catOf(i);
                           const action: "使用" | "装备" | null =
                             cat === "equipment" ? "装备" : cat === "consumable" ? "使用" : null;
+                          /** 这个词条有外观图就显示它，没有才回退到「一个字」的占位 */
+                          const itemCard = itemCardByName.get(i.name);
+                          const imgUrl =
+                            itemCard?.avatarVersion && itemCard.cardId
+                              ? `/api/game/saga/${sagaId}/items/image?cardId=${itemCard.cardId}&v=${itemCard.avatarVersion}`
+                              : "";
                           return (
                             <div
                               key={idx}
@@ -3304,9 +3484,13 @@ function SagaDetailInner() {
                               className={`bp-cell bp-${cat}${newItemKeys.has(`${i.name}|${i.owner || "主角"}`) ? " bp-new" : ""}`}
                               title={`${i.name}${i.source ? `\n${i.source}` : ""}${i.owner && i.owner !== "主角" ? `\n归属：${i.owner}` : ""}\n点开看详情`}
                             >
-                              {/* 格子里只放一个字（2026-11-28 用户：「半张长页」就写个「页」）。
-                                  名字本身在格子下方详情和 title 里，格网要的是一眼扫过去的形。 */}
-                              <span className="bp-cell-name">{itemGlyph(i.name)}</span>
+                              {/* 有外观图就显示图（2026-11-30 用户：「物品栏同样显示」）；
+                                  没有才回退到一个字——格网要的是一眼扫过去的形。 */}
+                              {imgUrl ? (
+                                <img className="bp-cell-img" src={imgUrl} alt={i.name} loading="lazy" />
+                              ) : (
+                                <span className="bp-cell-name">{itemGlyph(i.name)}</span>
+                              )}
                               {i.damaged && <em className="bp-bad" title="已损坏——可能影响使用，也可能藏着内情">损</em>}
                               {i.equipped && <em className="bp-eq" title="已装备">着</em>}
                               {i.quantity > 1 && <i className="bp-qty">{i.quantity}</i>}
@@ -3442,6 +3626,14 @@ function SagaDetailInner() {
               <b>{detailItem.name}</b>
               <button className="bp-detail-x" onClick={() => setItemDetail(null)} aria-label="关闭">✕</button>
             </header>
+            {/* 外观图（2026-11-30）：有图才占位，没图画一个空框等于告诉玩家"这里本该有图" */}
+            {detailItemCard?.avatarVersion && detailItemCard.cardId && (
+              <img
+                className="bp-detail-img"
+                src={`/api/game/saga/${sagaId}/items/image?cardId=${detailItemCard.cardId}&v=${detailItemCard.avatarVersion}`}
+                alt={detailItem.name}
+              />
+            )}
             <dl className="bp-detail-rows">
               <div><dt>数量</dt><dd>×{detailItem.quantity}</dd></div>
               <div><dt>归属</dt><dd>{detailItem.owner || "主角"}</dd></div>
@@ -3449,6 +3641,15 @@ function SagaDetailInner() {
               <div><dt>状态</dt><dd>{detailItem.damaged ? "已损坏" : detailItem.equipped ? "已装备" : "完好"}</dd></div>
             </dl>
             <footer className="bp-detail-ops">
+              {/*
+                画外观（2026-11-30）：只有确实有物品词条时才给这个按钮。
+                没有词条就没有「长什么样」可画，点一下只会得到一句报错。
+              */}
+              {detailItemCard?.cardId && (
+                <button onClick={() => void drawItemImage(detailItem.name)} disabled={itemDrawing}>
+                  {itemDrawing ? "绘制中…" : detailItemCard.avatarVersion ? "重画" : "画一张"}
+                </button>
+              )}
               {(detailItem.category === "equipment" || detailItem.category === "consumable"
                 || !detailItem.category || detailItem.category === "other") && (
                 <button
@@ -3464,6 +3665,20 @@ function SagaDetailInner() {
                   {detailItem.category === "equipment" ? (detailItem.equipped ? "卸下" : "装备") : "使用"}
                 </button>
               )}
+              {/*
+                背包物品 ↔ 世界卡对应（2026-11-30 用户：「包括物品都需要有对应」）。
+                以前这两套各走各的：背包里点开只有数量/归属/丢掉，看不到「这是什么东西」。
+                走 openSomeone 而不是直接开物品板块——因为它会先找有没有这张卡
+                （「照夜刀」→「逆刃刀魂（金手指）」），没有才摊开新建。
+              */}
+              <button
+                onClick={() => {
+                  setItemDetail(null);
+                  openSomeone(detailItem.name);
+                }}
+              >
+                看设定
+              </button>
               <button
                 disabled={status !== "playing"}
                 onClick={() => {
@@ -3476,6 +3691,7 @@ function SagaDetailInner() {
                 丢掉
               </button>
             </footer>
+            {itemDrawErr && <p className="bp-detail-err">{itemDrawErr}</p>}
             <p className="bp-detail-note">确定性操作：点了就从背包划掉，正文只写后果。</p>
           </div>
         </div>
@@ -3620,11 +3836,14 @@ function SagaDetailInner() {
         open={worldOpen}
         onClose={() => {
           setWorldOpen(false);
+          // 清掉这次从正文点进来的名字：不清的话，下次手动开世界卡会莫名弹出一个新建表单
+          setWorldFocusName(null);
           // 同故事工作台：改完卡关窗重拉，抽屉的「共 N 条 / 每轮都带」才不会停在旧数字
           void load();
         }}
         refreshKey={round}
         initialModule={worldFocus}
+        initialTitle={worldFocusName}
         onOpenCharacter={(name) => { setWorldOpen(false); openSomeone(name); }}
       />
 

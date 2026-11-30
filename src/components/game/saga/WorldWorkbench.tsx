@@ -28,7 +28,7 @@
  * 数据与动作完全复用叙事账本（/api/game/saga/[id]/narrative），没有第二套真相。
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/icons";
 import {
@@ -38,6 +38,11 @@ import {
 } from "@/lib/world-category-classifier";
 import type { SagaWorldCard } from "@/core/game/narrative/types";
 import { DEPTH_LABEL } from "@/core/game/narrative/types";
+/**
+ * 点名字定位到哪张卡：和工作台外面共用一条判据（标题 → 触发词 → 包含）。
+ * 两处各写一套的话，「照夜刀 → 逆刃刀魂」这种只能在一处生效，另一处继续新建重复卡。
+ */
+import { matchCardByName } from "@/core/game/card-target";
 import { describeImport, useLedger } from "./NarrativePanels";
 import {
   GAME_WORLD_MODULES,
@@ -57,6 +62,11 @@ interface Props {
   /** 从抽屉的板块速览进来时，直接落在这个板块 */
   initialModule?: WorldCategory | null;
   /**
+   * 从正文点进来的那个名字（2026-11-30）。
+   * 有这张卡就展开它，没有就把「新建」摊开、标题填好——不能只切板块留一片空白。
+   */
+  initialTitle?: string | null;
+  /**
    * 点势力卡上的「主要人物」开那个人的人物卡（2026-11-29）。
    * 只按名字匹配，不建外键：改名/同名的风险远小于"两处必须同步"的维护成本。
    */
@@ -68,6 +78,11 @@ interface Draft {
   category: WorldCategory;
   keys: string;
   content: string;
+  /**
+   * 外观五要素（2026-11-30 用户：「外观可以革新，用填表来更新状态」）。
+   * 只有物品卡用；别的类目这一栏不显示。
+   */
+  appearance?: { form?: string; material?: string; look?: string; marks?: string; state?: string };
 }
 
 /**
@@ -138,8 +153,8 @@ export function WorldSummary({
   );
 }
 
-export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModule, onOpenCharacter }: Props) {
-  const { data, loading, error, patch } = useLedger(sagaId, refreshKey);
+export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModule, initialTitle, onOpenCharacter }: Props) {
+  const { data, loading, error, patch, reload } = useLedger(sagaId, refreshKey);
   const [module, setModule] = useState<WorldCategory>("geography");
   const [q, setQ] = useState("");
   // 默认网格（2026-11-29）：列表在 1500px 宽的弹窗里会被拉成一行 100 字的横条，读不了；
@@ -163,8 +178,110 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
 
   const cards = useMemo(() => (data?.ledger?.worldCards || []) as SagaWorldCard[], [data]);
 
-  const act = async (body: Record<string, unknown>, key: string, say?: string) => {
-    setBusy(key);
+  /**
+   * 从正文点进来的那个名字（2026-11-30）。
+   *
+   * 用户口径：「应该打开对应卡」「世界卡不是一堆吗」。
+   * 世界卡是一堆卡，而正文里的名字常常不在标题里、只写在触发词里：
+   * 点「照夜刀」要开的是「逆刃刀魂（金手指）」，点「临江渡」要开的是「九域三十六州地理」。
+   * 所以匹配走 `matchCardByName`（标题 → 触发词 → 包含），和外面点名字同一套判据——
+   * 两处各写一套必然漂。
+   *
+   * 命中后**必须切到那张卡所在的板块**：点「照夜刀」开的是物品卡，
+   * 若还停在地理板块，卡片在列表里根本不出现，玩家只看到一片空。
+   *
+   * `cards` 每次刷新都换引用，所以用 ref 记住"这个名字已经处理过"，
+   * 否则玩家填到一半，一次后台刷新就会把表单重置。
+   */
+  const focusedRef = useRef("");
+  useEffect(() => {
+    if (!open) {
+      focusedRef.current = "";
+      return;
+    }
+    if (!initialTitle) return;
+    const key = `${initialModule || ""}|${initialTitle}`;
+    if (focusedRef.current === key) return;
+    if (loading) return;
+    focusedRef.current = key;
+    const hit = matchCardByName(initialTitle, cards);
+    if (hit) {
+      setModule(hit.category);
+      setOpenId(hit.id);
+      /**
+       * 编辑区一起装上（2026-11-30）。
+       * 只设 `openId` 只会给卡片描个边——右栏还是空的，玩家点进来看到一张卡
+       * 高亮着却改不了它。这里和 `pick()` 做同一件事，只是不能在 effect 里调
+       * `pick`（它在下面定义，此时还在 TDZ 里）。
+       */
+      setDraft({
+        title: hit.title,
+        category: hit.category,
+        keys: (hit.keys || []).join("、"),
+        content: hit.content || "",
+        appearance: { ...(hit.appearance || {}) },
+      });
+      setCreateOpen(false);
+      /**
+       * 滚到那张卡（2026-11-30）。
+       *
+       * 不滚的话：40 张卡里命中第 37 张，玩家打开只看到前 8 张，
+       * 跟"根本没命中"长得一模一样——他会以为又点错了，然后再点一次、再建一张重复卡。
+       *
+       * **不能用"等两帧"**：`setModule` 之后列表要重新渲染，那两帧里旧的列表还在，
+       * 新板块的卡片根本不在 DOM 里，`querySelector` 扑空，滚动静默不执行（真机实测 scrollTop 恒为 0）。
+       * 所以轮询等它出现，最多约 20 帧（≈300ms），找到就停，找不到就放弃——
+       * 滚动是锦上添花，不该把这次点击卡住。
+       */
+      let tries = 0;
+      const scrollToCard = () => {
+        const el = Array.from(document.querySelectorAll<HTMLElement>("[data-card-id]")).find(
+          (n) => n.dataset.cardId === hit.id
+        );
+        if (el) {
+          el.scrollIntoView({ block: "center", behavior: "smooth" });
+          return;
+        }
+        if (tries++ < 20) requestAnimationFrame(scrollToCard);
+      };
+      requestAnimationFrame(scrollToCard);
+    } else {
+      setOpenId(null);
+      setCreateOpen(true);
+      setCreateForm((p) => ({ ...p, title: initialTitle }));
+    }
+  }, [open, initialModule, initialTitle, loading, cards]);
+
+  /**
+   * 给一张物品卡画外观图（2026-11-30）。
+   *
+   * 用户：「物品（包括物品栏和物品卡中显示，也类似角色卡的 ai 生图后端预设）」——
+   * 所以入口不止在背包，卡片里也能画、能重画。
+   * 失败必须说话：最常见的原因是没配生图 Key，静默的话玩家只看到"点了没反应"。
+   */
+  const [imgBusy, setImgBusy] = useState(false);
+  const [imgErr, setImgErr] = useState<string | null>(null);
+  const drawImage = async (card: SagaWorldCard) => {
+    if (imgBusy) return;
+    setImgBusy(true);
+    setImgErr(null);
+    try {
+      const r = await fetch(`/api/game/saga/${sagaId}/items/image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardId: card.id, generate: true }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j?.ok) await reload();
+      else setImgErr(String(j?.error || "生成失败"));
+    } catch (e: any) {
+      setImgErr(e?.message || "生成失败");
+    } finally {
+      setImgBusy(false);
+    }
+  };
+
+  const act = async (body: Record<string, unknown>, key: string, say?: string) => {    setBusy(key);
     setErr(null);
     setNote(null);
     try {
@@ -192,6 +309,7 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
       category: c.category,
       keys: (c.keys || []).join("、"),
       content: c.content || "",
+      appearance: { ...(c.appearance || {}) },
     });
   };
 
@@ -458,6 +576,7 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
                 {sorted.map((c) => (
                   <button
                     key={c.id}
+                    data-card-id={c.id}
                     className={`nv-wbw-card${openId === c.id ? " on" : ""}${c.reviewStatus === "pending" ? " pend" : ""}${c.enabled ? "" : " off"}`}
                     onClick={() => pick(c)}
                   >
@@ -548,6 +667,68 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
                       那是丢数据，不是省 token。注入侧不变：每条仍只取前 80 字。 */}
                   <em className="nv-wbw-count">{draft.content.length}/1200</em>
                 </label>
+
+                {/*
+                  物品外观图（2026-11-30 用户：「物品卡中显示」）。
+                  有图就摆图，没图就摆一个明确的空位——不摆空位的话，
+                  玩家不知道"这里本来可以有一张图"，也就不会去点画一张。
+                */}
+                {current.category === "item" && (
+                  <div className="nv-wbw-itemfig">
+                    {current.avatarVersion ? (
+                      <img
+                        className="nv-wbw-item-img"
+                        src={`/api/game/saga/${sagaId}/items/image?cardId=${current.id}&v=${current.avatarVersion}`}
+                        alt={current.title}
+                      />
+                    ) : (
+                      <div className="nv-wbw-item-noimg">还没有外观图</div>
+                    )}
+                    <div className="nv-wbw-itemfig-act">
+                      <button disabled={imgBusy} onClick={() => void drawImage(current)}>
+                        {imgBusy ? "绘制中…" : current.avatarVersion ? "重画" : "画一张"}
+                      </button>
+                      {imgErr && <em className="nv-err">{imgErr}</em>}
+                    </div>
+                  </div>
+                )}
+
+                {/*
+                  外观（2026-11-30）。
+                  两件事同一栏：LLM 建卡时自己填过一次（「曹操把神剑拿出，众人惊叹」），
+                  玩家看清之后可以改；「神剑露出真容」时被覆盖的也正是这里。
+                  只有物品卡显示——给势力写"材质"没有意义。
+                */}
+                {draft.category === "item" && (
+                  <label className="nv-wbw-field">
+                    <span>外观</span>
+                    <div className="nv-wbw-look">
+                      {(
+                        [
+                          ["form", "形制"],
+                          ["material", "材质"],
+                          ["look", "颜色光感"],
+                          ["marks", "纹样铭刻"],
+                          ["state", "当前状态"],
+                        ] as const
+                      ).map(([k, label]) => (
+                        <input
+                          key={k}
+                          value={draft.appearance?.[k] || ""}
+                          maxLength={40}
+                          placeholder={label}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              appearance: { ...(draft.appearance || {}), [k]: e.target.value },
+                            })
+                          }
+                        />
+                      ))}
+                    </div>
+                    <em className="nv-wbw-count">这五格就是画外观图时用的描述</em>
+                  </label>
+                )}
               </div>
 
               {/* 势力卡上的人：点名字直接开他的人物卡（2026-11-29）。
@@ -586,6 +767,8 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
                           category: draft.category,
                           content: draft.content,
                           keys: draft.keys.split(/[、,，\s]+/).filter(Boolean),
+                          // 外观跟着一起存（2026-11-30）：填了才传，没填不覆盖已有
+                          ...(draft.category === "item" && draft.appearance ? { appearance: draft.appearance } : {}),
                         },
                       },
                       current.id,
