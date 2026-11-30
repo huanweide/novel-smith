@@ -140,17 +140,79 @@ describe("落库：一句话，不做枚举", () => {
     expect(places.states).toBeUndefined();
   });
 
-  it("不是地点的变更单，这一步不处理（人/物/势留后续）", () => {
+  it("人物变更进人物卡：名号只加不删", () => {
     const places = normalizePlaces({ current: "临江渡" });
-    const { places: next, applied } = applySemanticChanges({
+    const sheets = { 沈观澜: { name: "沈观澜", role: "校尉" } };
+    const out = applySemanticChanges({
       places,
+      sheets,
       round: 9,
       changes: [
         { kind: "person", who: "沈观澜", field: "名号", to: "陈九", evidence: "往后我姓陈" },
       ],
     });
-    expect(applied).toHaveLength(0);
-    expect(next).toBe(places);
+    expect(out.applied).toHaveLength(1);
+    expect(out.sheets["沈观澜"].aliases).toEqual(["陈九"]);
+    // 旧名还在（检索要用），地点一点没动
+    expect(out.sheets["沈观澜"].name).toBe("沈观澜");
+    expect(out.places).toBe(places);
+  });
+
+  it("写「倒下」不算死：只有正文明确写了死才死人", () => {
+    const places = normalizePlaces({ current: "临江渡" });
+    const out = applySemanticChanges({
+      places,
+      sheets: { 沈观澜: { name: "沈观澜" } },
+      round: 9,
+      changes: [
+        { kind: "person", who: "沈观澜", field: "生死", to: "死了", evidence: "他倒下，胸口还在起伏" },
+      ],
+    });
+    expect(out.applied).toHaveLength(0);
+    expect(out.sheets["沈观澜"].dead).toBeUndefined();
+    // 表里装不下的，进 overflow 交给章纲（不许静默丢）
+    expect(out.overflow).toHaveLength(1);
+  });
+
+  it("明确写了死才落 dead", () => {
+    const places = normalizePlaces({ current: "临江渡" });
+    const out = applySemanticChanges({
+      places,
+      sheets: { 沈观澜: { name: "沈观澜" } },
+      round: 9,
+      changes: [
+        { kind: "person", who: "沈观澜", field: "生死", to: "死了", evidence: "他咽了气" },
+      ],
+    });
+    expect(out.applied).toHaveLength(1);
+    expect(out.sheets["沈观澜"].dead).toBe(true);
+  });
+
+  it("所在跟着变", () => {
+    const places = normalizePlaces({ current: "临江渡" });
+    const out = applySemanticChanges({
+      places,
+      sheets: { 沈观澜: { name: "沈观澜", status: { location: "临江渡" } } },
+      round: 9,
+      changes: [
+        { kind: "person", who: "沈观澜", field: "所在", to: "虞城", evidence: "他往虞城去了" },
+      ],
+    });
+    expect(out.sheets["沈观澜"].status).toMatchObject({ location: "虞城" });
+  });
+
+  it("物与势还没接：不硬塞，进 overflow", () => {
+    const places = normalizePlaces({ current: "临江渡" });
+    const out = applySemanticChanges({
+      places,
+      sheets: {},
+      round: 9,
+      changes: [
+        { kind: "item", who: "铜牌", field: "持有者", to: "沈观澜", evidence: "他把铜牌塞过去" },
+      ],
+    });
+    expect(out.applied).toHaveLength(0);
+    expect(out.overflow).toHaveLength(1);
   });
 });
 

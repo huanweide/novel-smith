@@ -92,7 +92,9 @@ import { ensureEntityCards } from "./entity-cards";
 import { rescueEntitiesFromNarrative, rescuePlaceFromNarrative } from "./entity-rescue";
 import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } from "./narrative/sync";
 // 语义层（2026-11-30）：正文 → 变更单 → 四个容器。第一步只接地点状态。
-import { applySemanticChanges, buildSemanticPrompt, parseSemanticChanges, placeMoodLine } from "./narrative/semantic";
+import { applySemanticChanges, buildSemanticPrompt, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
+// 章纲 / 长期记忆（2026-11-30）：表格子装不下的，靠这一层记住
+import { buildDigestPrompt, cleanDigest, digestMemorySection, shouldWriteDigest } from "./narrative/digest";
 import type { DiscoveryKind } from "./discovery-view";
 
 /**
@@ -710,7 +712,7 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
   // ── 游戏本（Saga）路径：不绑小说章节，章纲/正文来自 GameSagaChapter，
   //    角色/世界书等长期资产在派生本下实时取项目现值（跨模式共享），从零新建用前传快照。──
   if (session.sagaChapterId && !session.nodeId) {
-    const [chapter, saga, states, chapterCount] = await Promise.all([
+    const [chapter, saga, states, chapterCount, pastDigests] = await Promise.all([
       prisma.gameSagaChapter.findUnique({ where: { id: session.sagaChapterId } }),
       prisma.gameSaga.findUnique({ where: { id: session.sagaId! } }),
       prisma.gameState.findMany({
@@ -718,6 +720,18 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
         orderBy: { round: "asc" },
       }),
       prisma.gameSagaChapter.count({ where: { sagaId: session.sagaId! } }),
+      /**
+       * 往期章纲（2026-11-30 · 长期记忆最高权重）。
+       *
+       * 用户口径：「每章长期记忆就有了」。这里取的是**每一章收束时写的总结**，
+       * 全量注入提示词最前面——它是"已经发生的事实"，不是设定、不是参考。
+       * 只取已归档且写过的：正在写的那一章没有章纲（它还没发生完）。
+       */
+      prisma.gameSagaChapter.findMany({
+        where: { sagaId: session.sagaId!, status: "archived", digest: { not: "" } },
+        select: { index: true, title: true, digest: true },
+        orderBy: { index: "asc" },
+      }),
     ]);
     if (!chapter || !saga) throw new Error("游戏本或章节不存在");
 
@@ -823,6 +837,8 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
           goals: ext.goals,
         };
       })(),
+      // 往期章纲（长期记忆，最高权重）——没有就是空串，模板里那一节整段消失
+      memorySection: digestMemorySection(pastDigests),
     };
   }
 
@@ -2028,6 +2044,12 @@ async function* runLockedTurn(
      *
      * 失败静默：世界少变一次可以忍，把玩家这一轮拖垮不能忍。
      */
+    /**
+     * 表里装不下的变更——留给本章章纲（用户：「填表没有的，总结章纲」）。
+     * 在这一块外面声明：抽取在 2012 那行之前，章纲要到本章收束时才写。
+     */
+    const semanticOverflow: SemanticChange[] = [];
+
     if (worldSettings.semanticExtract) {
       const t0 = Date.now();
       try {
@@ -2072,15 +2094,30 @@ async function* runLockedTurn(
           if (changes.length) {
             const out = applySemanticChanges({
               places: nextPlaces,
+              sheets: sheetsMap,
               changes,
               round: newRound,
               by: playerName,
             });
             nextPlaces = out.places;
+            // 人物卡只回写被改的那几张（applyPersonChanges 是浅拷贝，未改的仍是原引用）
+            for (const [who, card] of Object.entries(out.sheets)) {
+              if (sheetsMap[who] && sheetsMap[who] !== card) {
+                sheetsMap[who] = card;
+                sheetsDirty = true;
+              }
+            }
+            /**
+             * 表装不下的，交给章纲（用户 2026-11-30：「填表没有的，总结章纲」）。
+             * 这里**不许静默丢**——丢了就等于那句话从没发生过。
+             */
+            if (out.overflow.length) {
+              semanticOverflow.push(...out.overflow);
+            }
             if (out.applied.length) {
               console.log(
                 `[game/semantic] 世界变了（${Date.now() - t0}ms）：` +
-                  out.applied.map((c) => `${c.who}·${c.to}`).join("；")
+                  out.applied.map((c) => `${c.who}·${c.field}→${c.to}`).join("；")
               );
             }
           }
@@ -3405,6 +3442,14 @@ export async function endGameAndExport(sessionId: string): Promise<{
     });
 
     /**
+     * 章纲（2026-11-30）：归档之后在后台总结这一章发生了什么。
+     *
+     * 不阻塞玩家：玩家点「结束本章」是为了看收尾，不是为了等第二次模型调用。
+     * 总结失败也不影响归档——下一章顶多记忆薄一点，不会报错。
+     */
+    void writeChapterDigest(session.sagaChapterId!).catch(() => {});
+
+    /**
      * 收尾也要落成一轮（2026-11-28 用户：「能回看上一章」）。
      *
      * 病根：收尾段只拼进了 `chapter.content`，没进 GameState。
@@ -3859,6 +3904,77 @@ export async function writeNpcChapter(input: {
     return chapter;
   } catch {
     return null;
+  }
+}
+
+// ── 章纲 / 长期记忆（2026-11-30）──────────────────────────────────────────
+//
+// 用户原话：「填表没有的，总结章纲，每章长期记忆就有了」。
+//
+// 为什么要在章收束后单独总结一次：语义层只能填有格子的东西（地点/人物/物品）。
+// 「城里人开始不信官府」「两个人在门口对视了一眼，谁都没先开口」这类，
+// 没有字段可填——不记进章纲，下一章 AI 就真的不知道。
+
+/**
+ * 给一章写章纲。**后台跑**，不阻塞玩家点「结束本章」。
+ *
+ * 纪律（用户 2026-11-30）：
+ *   · 只增不删：`shouldWriteDigest` 挡住"已有章纲被换成更短的"；
+ *   · 写回前再查一次——这一趟跑了几十秒，期间可能已经有人写过（和 NPC 写卡同一个坑）；
+ *   · 失败静默：总结不出来不影响归档，下一章顶多记忆薄一点。
+ */
+export async function writeChapterDigest(
+  chapterId: string
+): Promise<{ written: boolean; reason?: string }> {
+  try {
+    const chapter = await prisma.gameSagaChapter.findUnique({
+      where: { id: chapterId },
+      select: { id: true, index: true, title: true, content: true, digest: true },
+    });
+    if (!chapter) return { written: false, reason: "missing" };
+
+    const gate = shouldWriteDigest({ content: chapter.content, existing: chapter.digest });
+    if (!gate.yes) return { written: false, reason: gate.reason };
+
+    const config = await getEffectiveConfig();
+    const client = createLLMClient(config);
+    const answer = await (client as any)
+      .chat({
+        model: config.writerModel,
+        messages: [
+          {
+            role: "system",
+            content: buildDigestPrompt({
+              index: chapter.index,
+              title: chapter.title,
+              content: chapter.content,
+            }),
+          },
+          { role: "user", content: "写这一章的章纲。" },
+        ],
+        temperature: 0.3,
+        maxTokens: 800,
+        role: "writer",
+      })
+      .catch(() => null);
+
+    const digest = cleanDigest(typeof answer?.content === "string" ? answer.content : "");
+    if (!digest) return { written: false, reason: "empty" };
+
+    // 写回前重读：这几十秒里可能已经有人写过（和 NPC 写卡同一个坑）
+    const fresh = await prisma.gameSagaChapter.findUnique({
+      where: { id: chapterId },
+      select: { digest: true },
+    });
+    if (String(fresh?.digest || "").trim().length >= 120) {
+      return { written: false, reason: "kept" };
+    }
+
+    await prisma.gameSagaChapter.update({ where: { id: chapterId }, data: { digest } });
+    console.log(`[game/digest] 第 ${chapter.index} 章章纲已写（${digest.length} 字）`);
+    return { written: true };
+  } catch {
+    return { written: false, reason: "error" };
   }
 }
 

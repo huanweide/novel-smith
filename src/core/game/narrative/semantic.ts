@@ -215,7 +215,113 @@ export function parseSemanticChanges(
 }
 
 /**
- * 把变更单落到地点账上。**纯函数**，不改入参。
+ * 生死是唯一不可逆的一类，判据单独收紧。
+ *
+ * 「倒下」不算死（他可能只是被打晕）：这一条是 2026-11-30 特意分开的原因——
+ * `IRREVERSIBLE` 那种宽判据放在"地点塌了"上没问题，放在"人死了"上会写死人。
+ */
+const DEATH_WORDS = /死|亡|殁|断气|没了气息|咽[了]?气|气绝|毙命|丧命|没气/;
+
+/** 人物卡上被语义层允许动的几样。其余（性格、来历）不归它管 */
+const PERSON_DEATH = /生死|死|亡|毙/;
+const PERSON_ALIAS = /名号|名字|改名|姓名|称呼/;
+const PERSON_PLACE = /所在|去|到|在|落脚/;
+
+export interface CharacterSheetLike {
+  status?: { location?: string; [k: string]: unknown };
+  aliases?: string[];
+  dead?: boolean;
+  [k: string]: unknown;
+}
+
+/**
+ * 把变更单落到人身上。**纯函数**，只浅拷贝被改的那一张卡。
+ *
+ * 纪律（用户 2026-11-30）：
+ *   · 死必须正文明确写了（`DEATH_WORDS`），只写「倒下」「重伤」不动生死；
+ *   · 名号只加不删——隐姓埋名是**多一个名字**，不是把旧名字抹掉
+ *     （旧名还要用于"谁知道他真名"的检索，删了就断线了）；
+ *   · 改不了的字段不硬塞，进 `overflow` 交给章纲——这就是「填表没有的，总结章纲」。
+ */
+export function applyPersonChanges(input: {
+  sheets: Record<string, any>;
+  changes: SemanticChange[];
+  round: number;
+}): {
+  sheets: Record<string, any>;
+  applied: SemanticChange[];
+  overflow: SemanticChange[];
+} {
+  const sheets = { ...input.sheets };
+  const applied: SemanticChange[] = [];
+  const overflow: SemanticChange[] = [];
+  /** 被改过的那几张卡只拷一次，别为了一个字段把整本卡翻一遍 */
+  const touched = new Set<string>();
+
+  const sheetOf = (name: string): CharacterSheetLike => {
+    if (!touched.has(name)) {
+      sheets[name] = { ...(sheets[name] || {}) };
+      touched.add(name);
+    }
+    return sheets[name] as CharacterSheetLike;
+  };
+
+  for (const c of input.changes) {
+    if (c.kind !== "person") continue;
+
+    // ① 生死：必须正文明确写了死，且不许是「倒下」这类未完成态
+    if (PERSON_DEATH.test(c.field) || DEATH_WORDS.test(c.to)) {
+      if (!DEATH_WORDS.test(c.evidence)) {
+        overflow.push(c);
+        continue;
+      }
+      const s = sheetOf(c.who);
+      s.dead = true;
+      s.status = { ...(s.status || {}), note: c.to.slice(0, 60) };
+      applied.push(c);
+      continue;
+    }
+
+    // ② 名号：只加不删
+    if (PERSON_ALIAS.test(c.field)) {
+      const alias = String(c.to || "").trim().slice(0, 20);
+      if (!alias) {
+        overflow.push(c);
+        continue;
+      }
+      const s = sheetOf(c.who);
+      const list = Array.isArray(s.aliases) ? s.aliases : [];
+      if (!list.includes(alias)) s.aliases = [...list, alias].slice(-4);
+      applied.push(c);
+      continue;
+    }
+
+    // ③ 所在
+    if (PERSON_PLACE.test(c.field)) {
+      const where = String(c.to || "").trim().slice(0, 40);
+      if (!where) {
+        overflow.push(c);
+        continue;
+      }
+      const s = sheetOf(c.who);
+      s.status = { ...(s.status || {}), location: where };
+      applied.push(c);
+      continue;
+    }
+
+    // ④ 其余一律不硬塞：关系、立场、心境的细微转变，进章纲
+    overflow.push(c);
+  }
+
+  return { sheets, applied, overflow };
+}
+
+/**
+ * 把变更单落到容器上。**纯函数**，不改入参。
+ *
+ * 两件事同时做：能填表的填表（地点状态 / 人物卡），**填不了的进 `overflow`**。
+ * 用户 2026-11-30 的口径：「填表没有的，总结章纲」——
+ * 所以这个函数必须把"装不下"的东西原样交出去，而不是静默丢掉。
  *
  * 为什么不用枚举：`field` 不参与判断，只有 `to` 那句话被存下来、进提示词。
  * 「烧成焦土」「城门换了守军」「贴满通缉」都能落在同一个口袋里——
@@ -223,36 +329,62 @@ export function parseSemanticChanges(
  */
 export function applySemanticChanges(input: {
   places: PlaceState;
+  sheets?: Record<string, any>;
   changes: SemanticChange[];
   round: number;
   by?: string;
-}): { places: PlaceState; applied: SemanticChange[] } {
+}): {
+  places: PlaceState;
+  sheets: Record<string, any>;
+  applied: SemanticChange[];
+  overflow: SemanticChange[];
+} {
   const applied: SemanticChange[] = [];
   const states: Record<string, PlaceMood> = { ...(input.places.states || {}) };
+  const overflow: SemanticChange[] = [];
 
   for (const c of input.changes) {
-    if (c.kind !== "place") continue;
-    const brief = String(c.to || "").trim().slice(0, 120);
-    if (!brief) continue;
-    states[c.who] = {
-      brief,
-      round: input.round,
-      ...(input.by ? { by: input.by } : {}),
-    };
-    applied.push(c);
+    if (c.kind === "place") {
+      const brief = String(c.to || "").trim().slice(0, 120);
+      if (!brief) continue;
+      states[c.who] = {
+        brief,
+        round: input.round,
+        ...(input.by ? { by: input.by } : {}),
+      };
+      applied.push(c);
+      continue;
+    }
+    // 人交给 applyPersonChanges；物与势还没接（先记进 overflow，别静默丢）
+    if (c.kind !== "person") overflow.push(c);
   }
 
-  if (!applied.length) return { places: input.places, applied };
+  const personOut = applyPersonChanges({
+    sheets: input.sheets || {},
+    changes: input.changes.filter((c) => c.kind === "person"),
+    round: input.round,
+  });
+  applied.push(...personOut.applied);
+  overflow.push(...personOut.overflow);
 
-  // 超上限留最近的：和 normalizePlaces 同一条规则，避免两边算出不同结果
-  const capped: Record<string, PlaceMood> = {};
-  for (const [name, mood] of Object.entries(states)
-    .sort((a, b) => b[1].round - a[1].round || a[0].localeCompare(b[0]))
-    .slice(0, MAX_PLACE_STATES)) {
-    capped[name] = mood;
+  let nextPlaces = input.places;
+  if (Object.keys(states).length !== Object.keys(input.places.states || {}).length) {
+    // 超上限留最近的：和 normalizePlaces 同一条规则，避免两边算出不同结果
+    const capped: Record<string, PlaceMood> = {};
+    for (const [name, mood] of Object.entries(states)
+      .sort((a, b) => b[1].round - a[1].round || a[0].localeCompare(b[0]))
+      .slice(0, MAX_PLACE_STATES)) {
+      capped[name] = mood;
+    }
+    nextPlaces = { ...input.places, states: capped };
   }
 
-  return { places: { ...input.places, states: capped }, applied };
+  return {
+    places: nextPlaces,
+    sheets: personOut.sheets,
+    applied,
+    overflow,
+  };
 }
 
 /**

@@ -613,6 +613,18 @@ model GameSagaChapter {
   index     Int // 章号（saga 内从 1 递增）
   title     String   @default("未命名章节")
   outline   String? // 本章章纲（可选，AI 生成或玩家写）
+  /**
+   * 本章实际发生了什么（2026-11-30 · 长期记忆）。
+   *
+   * 与 `outline` 分工：`outline` 是**计划**（这一章要写什么），这里存**回看**
+   * （这一章写完，实际发生了什么）。用户口径：「填表没有的，总结章纲，每章长期记忆就有了」。
+   *
+   * 纪律（用户 2026-11-30）：
+   *   · **只增不删**——已有内容不许被新总结覆盖成更短的（`writeChapterDigest` 有闸）；
+   *   · **接续原则**——写下一章时全量注入，最后一条就是「上一章收在」；
+   *   · **最高权重**——放在提示词最前面，措辞是"已经发生的事实"，不是参考。
+   */
+  digest    String   @default("")
   status    String   @default("active") // active 进行中 | archived 已收束
   content   String   @default("") // 收束后的本章正文（归档时写入）
   createdAt DateTime @default(now())
