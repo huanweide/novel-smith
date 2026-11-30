@@ -52,6 +52,7 @@ import {
   moduleIcon,
   moduleLabel,
 } from "./world-modules";
+import { Figure, NameGlyph } from "@/components/game/NameGlyph";
 
 interface Props {
   sagaId: string;
@@ -676,13 +677,17 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
                 {current.category === "item" && (
                   <div className="nv-wbw-itemfig">
                     {current.avatarVersion ? (
-                      <img
-                        className="nv-wbw-item-img"
+                      <Figure
                         src={`/api/game/saga/${sagaId}/items/image?cardId=${current.id}&v=${current.avatarVersion}`}
+                        name={current.title}
+                        kind="item"
+                        imgClassName="nv-wbw-item-img"
                         alt={current.title}
                       />
                     ) : (
-                      <div className="nv-wbw-item-noimg">还没有外观图</div>
+                      /* 没画过就给色块（2026-11-30 用户：「图片自动用首字，随机颜色代替」），
+                         一整行「还没有外观图」在卡堆里显得像坏了 */
+                      <NameGlyph name={current.title} kind="item" size={40} />
                     )}
                     <div className="nv-wbw-itemfig-act">
                       <button disabled={imgBusy} onClick={() => void drawImage(current)}>

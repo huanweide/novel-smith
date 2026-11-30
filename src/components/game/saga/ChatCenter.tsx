@@ -23,6 +23,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shouldSendOnKey } from "@/core/game/action-input";
+import { NameGlyph } from "@/components/game/NameGlyph";
 
 interface Msg {
   id: string;
@@ -86,15 +87,19 @@ interface PromiseRow {
   line: string;
 }
 
-/** 头像：有立绘用立绘，没有就用姓氏首字（不编造长相） */
+/**
+ * 头像：有立绘用立绘，没有就用姓氏色块（不编造长相）。
+ *
+ * 2026-11-30：无图态从"一个灰字"升级成**色块 + 姓**（同名同色）。
+ * 聊天窗一屏几十个头像，全靠首字容易糊成一片；颜色把人和人分开。
+ */
 function Avatar({ name, sagaId, size = 34 }: { name: string; sagaId: string; size?: number }) {
   const [failed, setFailed] = useState(false);
   const url = `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}`;
-  const initial = (name || "？").slice(0, 1);
   return (
     <span className="zc-ava" style={{ width: size, height: size }} title={name}>
       {failed || !name ? (
-        <span className="zc-ava-f">{initial}</span>
+        <NameGlyph name={name || "？"} kind="person" shape="circle" size={Math.max(11, Math.round(size * 0.4))} />
       ) : (
         <img src={url} alt={name} onError={() => setFailed(true)} />
       )}

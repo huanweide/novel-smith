@@ -35,6 +35,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { toastError, toastSubtle } from "@/components/ui/toast";
 import { CharacterSheetView } from "./CharacterSheetView";
+import { Figure, NameGlyph } from "@/components/game/NameGlyph";
 
 export interface CharacterSheet {
   name: string;
@@ -575,26 +576,26 @@ export function CharacterSheetPanel({
               className="group relative block w-full overflow-hidden rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] disabled:opacity-60"
             >
               {sheet?.avatarVersion && name ? (
-                <img
+                /* 有图显示图；图挂了（被清、生成失败）也回退成色块，不留一个破图图标 */
+                <Figure
                   src={`/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}&v=${sheet.avatarVersion}`}
+                  name={name}
                   alt={`${name} 的头像`}
-                  className="aspect-[3/4] w-full object-cover"
+                  shape="frame"
+                  imgClassName="aspect-[3/4] w-full object-cover"
                 />
               ) : (
                 /* 没画脸也留一个**竖的画框**（3:4）——鬼谷的角色卡左侧永远是一张立绘，
-                   压成横条就不像人物面板了；框里先给姓氏，点一下才画。 */
-                <span
-                  className="relative flex aspect-[3/4] w-full flex-col items-center justify-center gap-2"
-                  style={{ background: "rgba(155,58,44,0.045)" }}
-                >
-                  <span className="font-[var(--zm-kai,serif)] text-[30px] leading-none text-[var(--zm-zhu,#9B3A2C)]/45">
-                    {name ? name.slice(0, 1) : "?"}
-                  </span>
-                  <span className="font-[var(--zm-kai,serif)] text-[9px] tracking-[0.18em] text-[var(--nv-text-muted)]">
+                   压成横条就不像人物面板了。
+                   2026-11-30 用户：「图片自动用首字，随机颜色代替……别太单调」：
+                   框里给这个人的色块 + 姓（同名同色），点一下才画。 */
+                <span className="relative block aspect-[3/4] w-full overflow-hidden">
+                  <NameGlyph name={name || "?"} kind="person" shape="frame" size={40} />
+                  <span className="absolute inset-x-0 bottom-1.5 text-center font-[var(--zm-kai,serif)] text-[9px] tracking-[0.18em] text-black/45">
                     点一下画一张
                   </span>
-                  <i className="absolute left-1 top-1 h-2 w-2 border-l border-t border-[var(--zm-zhu,#9B3A2C)]/50" />
-                  <i className="absolute bottom-1 right-1 h-2 w-2 border-b border-r border-[var(--zm-zhu,#9B3A2C)]/50" />
+                  <i className="absolute left-1 top-1 h-2 w-2 border-l border-t border-black/25" />
+                  <i className="absolute bottom-1 right-1 h-2 w-2 border-b border-r border-black/25" />
                 </span>
               )}
               <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center text-[9px] text-white opacity-0 transition-opacity group-hover:opacity-100">

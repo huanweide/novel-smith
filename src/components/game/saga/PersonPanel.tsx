@@ -49,6 +49,7 @@ import type { ExtendedAction } from "@/core/game/verbs";
 import type { CharacterSheet } from "./CharacterSheetPanel";
 import { SocialActions } from "./SocialPanel";
 import { AttributeLayersPanel } from "./AttributeLayersPanel";
+import { Figure } from "@/components/game/NameGlyph";
 
 /**
  * 探查的四种「看一眼」（2026-11-15 用户口径）：
@@ -761,11 +762,16 @@ export function PersonPanel({
         <header className="zp-head">
           <div className="zp-portrait-col">
             <div className={`zp-portrait${self ? " self" : ""}${avatarUrl ? " has-img" : ""}`}>
-              {avatarUrl ? (
-                <img src={avatarUrl} alt={name} onError={(e) => { (e.target as HTMLElement).style.display = "none"; }} />
-              ) : (
-                <span>{self ? "我" : (name || "").slice(0, 1)}</span>
-              )}
+              {/* 有图显示图；图挂了也回退成色块（旧写法 `display:none` 会留一个空框，
+                  正是用户说的「单调的地方不能是空白头像」） */}
+              <Figure
+                src={avatarUrl || null}
+                name={self ? "我" : name || "？"}
+                kind="person"
+                shape="frame"
+                size={72}
+                alt={name}
+              />
             </div>
             <div className="zp-portrait-ops">
               <button

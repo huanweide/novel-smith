@@ -27,7 +27,7 @@ import { WorldSummary, WorldWorkbench } from "@/components/game/saga/WorldWorkbe
 import type { WorldCategory } from "@/lib/world-category-classifier";
 import { resolveClickTarget } from "@/core/game/card-target";
 import { parseDiscovery, staggerDelays, type DiscoveryKind } from "@/core/game/discovery-view";
-import { itemGlyph } from "@/core/game/item-glyph";
+import { NameGlyph, Figure } from "@/components/game/NameGlyph";
 import { checkActionInput, shouldSendOnKey } from "@/core/game/action-input";
 import { SagaMapPanel } from "@/components/game/saga/SagaMapPanel";
 import { ChapterRecapCard, type ChapterRecapData } from "@/components/game/saga/ChapterRecapCard";
@@ -3486,10 +3486,12 @@ function SagaDetailInner() {
                             >
                               {/* 有外观图就显示图（2026-11-30 用户：「物品栏同样显示」）；
                                   没有才回退到一个字——格网要的是一眼扫过去的形。 */}
+                              {/* 有外观图就显示图；图挂了/没画过 → 色块 + 一个字
+                                  （2026-11-30 用户：「不能是空白头像」）。 */}
                               {imgUrl ? (
-                                <img className="bp-cell-img" src={imgUrl} alt={i.name} loading="lazy" />
+                                <Figure src={imgUrl} name={i.name} kind="item" imgClassName="bp-cell-img" alt={i.name} />
                               ) : (
-                                <span className="bp-cell-name">{itemGlyph(i.name)}</span>
+                                <NameGlyph name={i.name} kind="item" size={21} />
                               )}
                               {i.damaged && <em className="bp-bad" title="已损坏——可能影响使用，也可能藏着内情">损</em>}
                               {i.equipped && <em className="bp-eq" title="已装备">着</em>}
@@ -3627,13 +3629,20 @@ function SagaDetailInner() {
               <button className="bp-detail-x" onClick={() => setItemDetail(null)} aria-label="关闭">✕</button>
             </header>
             {/* 外观图（2026-11-30）：有图才占位，没图画一个空框等于告诉玩家"这里本该有图" */}
-            {detailItemCard?.avatarVersion && detailItemCard.cardId && (
-              <img
-                className="bp-detail-img"
-                src={`/api/game/saga/${sagaId}/items/image?cardId=${detailItemCard.cardId}&v=${detailItemCard.avatarVersion}`}
-                alt={detailItem.name}
-              />
-            )}
+            {detailItemCard?.cardId &&
+              (detailItemCard.avatarVersion ? (
+                <img
+                  className="bp-detail-img"
+                  src={`/api/game/saga/${sagaId}/items/image?cardId=${detailItemCard.cardId}&v=${detailItemCard.avatarVersion}`}
+                  alt={detailItem.name}
+                />
+              ) : (
+                /* 有词条但还没画：给色块而不是空框——空框像坏掉的图，
+                   色块至少说明"这件东西有个位置，点下面能画一张"。 */
+                <span className="bp-detail-glyph">
+                  <NameGlyph name={detailItem.name} kind="item" size={34} />
+                </span>
+              ))}
             <dl className="bp-detail-rows">
               <div><dt>数量</dt><dd>×{detailItem.quantity}</dd></div>
               <div><dt>归属</dt><dd>{detailItem.owner || "主角"}</dd></div>

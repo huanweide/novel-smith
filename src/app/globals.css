@@ -1067,6 +1067,27 @@
 .bp-cell.bp-new { box-shadow: 0 0 0 1px var(--zm-zhu) inset; }
 /* 格子里那一个字（2026-11-28 用户：「半张长页」就写个「页」）。
    一个字就该是把字当图看：居中、够大、不换行；名字在 title 和下方详情里。 */
+
+/* ── 名字色块（2026-11-30）──────────────────────────────────────────
+   没图的位置不许留空白：一块底色 + 一个字。颜色由名字算（同名同色），
+   色板在 core/game/name-glyph.ts 里手挑——不使用随机 RGB。
+   有图时这个类根本不会出现（由 Figure 决定先试图、失败才回退）。 */
+.ng {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%;
+  overflow: hidden;
+  font-family: var(--zm-kai, var(--zm-song, serif));
+  line-height: 1; font-size: 21px;
+  user-select: none;
+}
+.ng--square { border-radius: 2px; }
+.ng--circle { border-radius: 50%; }
+.ng--frame { border-radius: 0; }
+.ng-ch { display: block; transform: translateY(-0.04em); }
+/* 立绘位的大字要压住一点：3:4 画框里 40px 正好，太小像缩略图 */
+.ng--frame .ng-ch { font-size: 1em; }
+
 .bp-cell-name {
   font-family: var(--zm-song); font-size: 21px; line-height: 1;
   color: var(--zm-ink); text-align: center;
@@ -1087,6 +1108,11 @@
 .bp-cell-img {
   width: 100%; height: 100%; object-fit: cover; display: block;
   border-radius: 1px;
+}
+/* 物品详情里"有词条但还没画"的占位（2026-11-30）：色块，不是空框 */
+.bp-detail-glyph {
+  display: block; height: 132px; margin: 2px 0 8px;
+  border: 1px solid var(--zm-rule); overflow: hidden;
 }
 .bp-detail-img {
   width: 100%; max-height: 190px; object-fit: cover; display: block;
