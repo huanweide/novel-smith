@@ -455,18 +455,19 @@ export function buildMemorySummary(ctx: GameSessionContext): string {
     parts.push(`- 已出现实体：${listed}`);
   }
 
-  // 2. 当前背包（持久物品，承载伏笔/线索）
-  if (ctx.items.length > 0) {
-    const listed = ctx.items
-      .map(
-        (i) =>
-          `${i.name} ×${i.quantity}（${i.category}）${i.owner && i.owner !== "主角" ? `【归属：${i.owner}】` : ""}`
-      )
-      .join("、");
-    parts.push(`- 关键物品：${listed}`);
-  }
+  /**
+   * 背包**不在这里再列一遍**（2026-11-30 晚）。
+   *
+   * 上面已经有 `## 随身物品总账（谁的身上有什么）`，按人分组、带归属——
+   * 同一批东西在这里再列一次，等于给模型两个版本：一处写「照夜刀 ×1（武器）」，
+   * 一处写「【沈观澜的随身物品】照夜刀」。用户问的记忆负担，
+   * 大头从来不是字多，是同一件事有两条口径。
+   *
+   * 原来这里是"关键物品：照夜刀 ×1（武器）【归属：沈观澜】"，
+   * 物品总账覆盖得更全（按人分、含别人身上的），所以这份是纯冗余。
+   */
 
-  // 3. 掉出最近 6 轮的早期玩家关键决策（避免开头选择被遗忘）
+  // 2. 掉出最近 6 轮的早期玩家关键决策（避免开头选择被遗忘）
   const HISTORY_KEEP = 6; // 与 historySection 的 .slice(-6) 保持一致
   const early = ctx.previousTurns.slice(
     0,

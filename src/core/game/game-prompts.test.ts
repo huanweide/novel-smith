@@ -291,9 +291,16 @@ describe("buildMemorySummary —— 跨轮次记忆摘要（IMP-022）", () => {
     expect(summary).toContain("断魂崖(地点)");
   });
 
-  it("列出当前背包关键物品并保留归属者", () => {
-    expect(summary).toContain("玄铁剑 ×1（equipment）");
-    expect(summary).toContain("疗伤丹 ×3（consumable）【归属：李尘】");
+  /**
+   * 背包不在摘要里重复列（2026-11-30 晚）。
+   *
+   * 提示词里已有「随身物品总账（谁的身上有什么）」，按人分组带归属；
+   * 摘要再列一遍就是同一件事两个版本——用户说的"记忆负担"，
+   * 大头不是字多，是两条口径。
+   */
+  it("不重复列背包（由随身物品总账负责）", () => {
+    expect(summary).not.toContain("关键物品");
+    expect(summary).not.toContain("玄铁剑");
   });
 
   it("回填掉出最近 6 轮的早期玩家关键决策（第1、2轮）", () => {
