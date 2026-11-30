@@ -17,6 +17,7 @@
  */
 
 import { MAX_PLACE_STATES, type PlaceMood, type PlaceState } from "../place-ledger";
+import { normalizeAppearance, type ItemAppearance } from "../item-cards";
 
 export type SemanticKind = "place" | "person" | "item" | "faction";
 
@@ -110,7 +111,7 @@ CHANGE|类别|谁|哪个方面|之前|之后|正文原句
 类别只能是 place / person / item / faction：
 - place：这地方本身变了（烧了、塌了、换了守军、被封了、成了废墟）
 - person：这个人的状态变了（死了、改了名号、去了别处、跟谁结仇或结好）
-- item：东西换了手、坏了、没了
+- item：东西换了手、坏了、断了、锈了、开了锋、露出真容、被认出来、改名了
 - faction：势力变了（易主、散了、投了谁）。**新起来的势力也可以写**，
   但名字必须是正文里已经写出来的那几个字，不许自己起个更好听的。
 
@@ -374,10 +375,15 @@ export function applyPersonChanges(input: {
       continue;
     }
 
-    // ③ 所在
+    // ③ 所在：只收地名，不收一句话
     if (PERSON_PLACE.test(c.field)) {
       const where = String(c.to || "").trim().slice(0, 40);
-      if (!where) {
+      /**
+       * 2026-11-30 真机：模型把「去向」填成「被老黄拖走，往北去了」，
+       * 原样写进 `status.location` 之后，地图与提示词都会把它当成一个地名。
+       * 地名有形状：短、无句读。不像地名的进章纲——那里本来就更会说话。
+       */
+      if (!where || where.length > 12 || /[，。、；：！？,;:!?\n]/.test(where)) {
         overflow.push(c);
         continue;
       }
@@ -570,7 +576,8 @@ export function applySemanticChanges(input: {
       applied.push(c);
       continue;
     }
-    // 人交给 applyPersonChanges；势交给 applyFactionChanges；物还没接
+    // 人交给 applyPersonChanges；势与物都要读账本（主流程那一拍），所以交出去：
+    // 势 → applyFactionChanges，物 → applyItemCardChanges，两边都不许静默吞。
     if (c.kind !== "person") overflow.push(c);
   }
 
@@ -614,4 +621,137 @@ export function placeMoodLine(places: PlaceState, name?: string): string {
   const mood = places.states?.[where];
   if (!mood?.brief) return "";
   return `${where}如今${mood.brief}（第 ${mood.round} 轮起）。写这里的景象必须与这个状态一致。`;
+}
+
+// ── 物品容器（2026-11-30 补）─────────────────────────────────────────
+
+/** 物品卡上语义层要读要写的几样。字段都可选——老卡没有外观，第一次改的时候才建 */
+export interface ItemCardLike {
+  id: string;
+  title: string;
+  category: string;
+  keys?: string[];
+  content?: string;
+  aliases?: string[];
+  appearance?: ItemAppearance;
+  avatarVersion?: number;
+  vital?: boolean;
+}
+
+/**
+ * 自然语言的 `field` 落在外观哪一格。
+ *
+ * 这**不是**行为枚举（那张表本身就是错的）：外观五格是物品词条的数据结构固定的形状，
+ * 这里只是把「破损」「样子」「颜色」这些说法对到格子上，跟「退隐归乡」需要列进
+ * 动词表是两回事。对不上的（持有者、来历、异能）不进格子，追加成【】一行。
+ *
+ * 判据顺序从具体到宽：纹样 → 材质 → 颜色 → 形制 → 状态。
+ */
+const ITEM_SLOT_RULES: Array<{ slot: keyof ItemAppearance; re: RegExp }> = [
+  { slot: "marks", re: /纹|铭|刻|字|符|印|记|痕|缺/ },
+  { slot: "material", re: /材|质|料/ },
+  { slot: "look", re: /色|光|泽|亮|暗|芒|晕/ },
+  { slot: "form", re: /形|样|款|式|制|尺寸|长短/ },
+  { slot: "state", re: /状态|状况|损|破|断|裂|锈|锋|钝|裹|封|新旧|保存/ },
+];
+
+/**
+ * `field` 认不出时的兜底：看 `to` 那句话本身。
+ *
+ * 「刀断了」这种，模型可能把 field 写成「残破程度」——上面那条正则接不住，
+ * 但 `to` 里的字骗不了人。所以再兜一层，仍兜不住才放弃。
+ */
+const ITEM_DAMAGE = /断|裂|碎|缺|破|烂|毁|锈|钝|折|开锋|崭新|如新|裹|封|磨平/;
+
+export function itemSlotOf(field: string, to: string): keyof ItemAppearance | null {
+  const f = String(field || "");
+  for (const r of ITEM_SLOT_RULES) if (r.re.test(f)) return r.slot;
+  if (ITEM_DAMAGE.test(String(to || ""))) return "state";
+  return null;
+}
+
+/** 这张卡是不是叫这个名字（卡名 / 别名 / 触发词 / 长名包含） */
+function itemAnswersTo(card: ItemCardLike, name: string): boolean {
+  const n = String(name || "").trim();
+  if (!n || card?.category !== "item") return false;
+  if (String(card.title || "").trim() === n) return true;
+  if ((card.aliases || []).some((a) => String(a || "").trim() === n)) return true;
+  if ((card.keys || []).some((k) => String(k || "").trim() === n)) return true;
+  // 最后才用包含：「照夜」对「照夜刀」。短名不做包含判定，两个字太容易撞
+  const t = String(card.title || "").trim();
+  return t.length >= 3 && n.length >= 3 && (t.includes(n) || n.includes(t));
+}
+
+/**
+ * 把变更单落到物品词条上（2026-11-30）。
+ *
+ * 用户要的是：「正文写刀断了，词条的状态就变了」——而不是只有建卡那一刻填的样子。
+ * 三条纪律：
+ *   · **只改已存在的词条**。没有词条的物品不在这里建卡：建卡走 `item-cards` 那条
+ *     （硬闸 + LLM 判"值不值得"），语义层凭空建卡会把杂物堆进来。
+ *     找不到就交出去（overflow），章纲还能记一句。
+ *   · **改不了格子的不硬塞**：持有者、来历、异能这些追加成 `【字段】值` 一行，
+ *     插在正文**最前面**（注入只读前 150 字，追加末尾等于白记——势力卡踩过）。
+ *   · **外观变了才 +1 版本**，一个字没变就不动，别刷 `updatedAt` 骗自己。
+ */
+export function applyItemCardChanges<T extends ItemCardLike>(input: {
+  cards: T[];
+  changes: SemanticChange[];
+  round: number;
+}): {
+  cards: T[];
+  applied: SemanticChange[];
+  /** 外观真正改变的那些（调用方据此决定要不要重画 vital 物品的图） */
+  relooked: T[];
+  overflow: SemanticChange[];
+} {
+  const out = [...input.cards];
+  const applied: SemanticChange[] = [];
+  const relooked: T[] = [];
+  const overflow: SemanticChange[] = [];
+  /** 外观格变了才影响图；只改正文（持有者等）不重画 */
+  const LOOK_SLOTS = new Set(["form", "material", "look", "marks"]);
+
+  for (const c of input.changes) {
+    if (c.kind !== "item") continue;
+    const value = String(c.to || "").trim().slice(0, 60);
+    if (!value) {
+      overflow.push(c);
+      continue;
+    }
+    const idx = out.findIndex((x) => itemAnswersTo(x, c.who));
+    if (idx < 0) {
+      overflow.push(c);
+      continue;
+    }
+    const card = out[idx];
+    const slot = itemSlotOf(c.field, value);
+
+    if (slot) {
+      const before = normalizeAppearance(card.appearance);
+      if (String(before[slot] || "").trim() === value) continue; // 已经是这样，不算变更
+      const appearance: ItemAppearance = { ...before, [slot]: value };
+      const next = {
+        ...card,
+        appearance,
+        avatarVersion: Number(card.avatarVersion || 0) + 1,
+      } as T;
+      out[idx] = next;
+      applied.push(c);
+      if (LOOK_SLOTS.has(slot)) relooked.push(next);
+      continue;
+    }
+
+    // 装不进五格：追加一行说明，放最前面
+    const line = `【${String(c.field || "变化").slice(0, 8)}】${value}`;
+    const content = String(card.content || "");
+    if (content.includes(line)) continue;
+    out[idx] = {
+      ...card,
+      content: (content ? `${line}\n${content}` : line).slice(0, MAX_CARD_CONTENT),
+    } as T;
+    applied.push(c);
+  }
+
+  return { cards: out, applied, relooked, overflow };
 }

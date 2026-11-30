@@ -3,6 +3,9 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import {
   applyFactionChanges,
+  applyPersonChanges,
+  applyItemCardChanges,
+  itemSlotOf,
   cardNamesFrom,
   applySemanticChanges,
   buildSemanticPrompt,
@@ -592,5 +595,200 @@ describe("接线：抽取清单用全量世界卡，不是本轮注入子集", (
     expect(engine).toContain("...(ctx.cardNames?.items || [])");
     expect(engine).toContain("...(ctx.cardNames?.factions || [])");
     expect(engine).toContain("...(ctx.cardNames?.people || [])");
+  });
+});
+
+/**
+ * 物品容器（2026-11-30 补）：正文写「刀断了」，词条自己变。
+ *
+ * 缺口是这么来的：建词条那一刻填了「裹着布」，正文后面把布撕了、刀身发青，
+ * 词条还停在裹着布——「用填表来更新状态」只做了建表那一半。
+ */
+describe("物品容器：field → 外观五格", () => {
+  it("认得出手写的那几种说法", () => {
+    expect(itemSlotOf("状态", "断成两截")).toBe("state");
+    expect(itemSlotOf("破损程度", "刀身裂了")).toBe("state");
+    expect(itemSlotOf("颜色光感", "刀身泛青")).toBe("look");
+    expect(itemSlotOf("材质", "玄铁")).toBe("material");
+    expect(itemSlotOf("形制", "三尺长剑")).toBe("form");
+    expect(itemSlotOf("铭文", "刻着一个照字")).toBe("marks");
+  });
+
+  it("field 认不出时看正文那句话本身", () => {
+    // 模型把 field 写成「残破情况」，上面表接不住，但 to 里的字骗不了人
+    expect(itemSlotOf("残破情况", "已经断成两截")).toBe("state");
+    expect(itemSlotOf("别的什么", "没什么变化")).toBeNull();
+  });
+
+  it("持有者不进外观格——那是归属，不是长相", () => {
+    expect(itemSlotOf("持有者", "沈观澜")).toBeNull();
+  });
+});
+
+const itemCard = (over: Record<string, any> = {}) => ({
+  id: "wc_item_1",
+  title: "照夜刀",
+  category: "item",
+  keys: ["照夜刀"],
+  content: "一把裹着布的刀",
+  aliases: [],
+  appearance: { form: "直刀", material: "不明", state: "裹着布" },
+  avatarVersion: 0,
+  vital: true,
+  ...over,
+});
+
+const itemChange = (over: Record<string, any> = {}) => ({
+  kind: "item" as const,
+  who: "照夜刀",
+  field: "状态",
+  to: "断成两截",
+  evidence: "刀断成两截，掉在雪里",
+  ...over,
+});
+
+describe("物品容器：变更落到词条上", () => {
+  it("状态变了：只改 state，不算重画", () => {
+    const r = applyItemCardChanges({ cards: [itemCard()], changes: [itemChange()], round: 12 });
+    expect(r.applied).toHaveLength(1);
+    const c = r.cards[0] as any;
+    expect(c.appearance.state).toBe("断成两截");
+    // 形制材质不能被顺手抹掉
+    expect(c.appearance.form).toBe("直刀");
+    expect(c.avatarVersion).toBe(1);
+    // 「断口」这类变化太频繁，不触发重画
+    expect(r.relooked).toHaveLength(0);
+  });
+
+  it("形制变了：进 relooked，图要重画", () => {
+    const r = applyItemCardChanges({
+      cards: [itemCard()],
+      changes: [itemChange({ field: "形制", to: "三尺长的直刀" })],
+      round: 12,
+    });
+    expect(r.relooked).toHaveLength(1);
+    expect(r.relooked[0].vital).toBe(true);
+  });
+
+  it("改过名的旧名也认（检索不能换个名字就不认识）", () => {
+    const card = itemCard({ title: "照夜刀", aliases: ["裹布的长剑"] });
+    const r = applyItemCardChanges({
+      cards: [card],
+      changes: [itemChange({ who: "裹布的长剑" })],
+      round: 12,
+    });
+    expect(r.applied).toHaveLength(1);
+    expect(r.cards[0].title).toBe("照夜刀");
+  });
+
+  it("没有词条的不在这里建卡，交出去给章纲", () => {
+    const r = applyItemCardChanges({
+      cards: [itemCard()],
+      changes: [itemChange({ who: "路上捡的石头" })],
+      round: 12,
+    });
+    expect(r.applied).toHaveLength(0);
+    expect(r.overflow).toHaveLength(1);
+    expect(r.cards).toHaveLength(1);
+  });
+
+  it("不进五格的（持有者）追加成一行，插最前面", () => {
+    const r = applyItemCardChanges({
+      cards: [itemCard({ content: "很长的来历说明".repeat(20) })],
+      changes: [itemChange({ field: "持有者", to: "沈观澜" })],
+      round: 12,
+    });
+    const c = r.cards[0] as any;
+    expect(c.content.startsWith("【持有者】沈观澜")).toBe(true);
+    // 注入只读前 150 字，追加在末尾等于白记
+    expect(c.appearance.state).toBe("裹着布");
+  });
+
+  it("一字未变不算变更，不刷版本", () => {
+    const r = applyItemCardChanges({
+      cards: [itemCard()],
+      changes: [itemChange({ to: "裹着布" })],
+      round: 12,
+    });
+    expect(r.applied).toHaveLength(0);
+    expect((r.cards[0] as any).avatarVersion).toBe(0);
+  });
+
+  it("别的类别的卡不碰", () => {
+    const faction = { id: "wc_f1", title: "照夜刀", category: "faction", content: "【宗旨】收刀" };
+    const r = applyItemCardChanges({
+      cards: [faction as any],
+      changes: [itemChange()],
+      round: 12,
+    });
+    expect(r.applied).toHaveLength(0);
+    expect(r.overflow).toHaveLength(1);
+  });
+
+  it("不改入参（纯函数）", () => {
+    const card = itemCard();
+    applyItemCardChanges({ cards: [card], changes: [itemChange()], round: 12 });
+    expect((card.appearance as any).state).toBe("裹着布");
+    expect(card.avatarVersion).toBe(0);
+  });
+});
+
+/**
+ * 接线守卫：物品变更单得真被主流程用上，否则又是「函数写好了没人调」。
+ */
+describe("接线：物品容器在账本那一拍应用", () => {
+  const engine = readFileSync(join(__dirname, "../game-engine.ts"), "utf8");
+
+  it("抽取分流里有 item 一档", () => {
+    expect(engine).toContain('c.kind === "item"');
+    expect(engine).toContain("semanticItemChanges.push(c)");
+  });
+
+  it("账本拍真的应用了", () => {
+    expect(engine).toContain("applyItemCardChanges({");
+    expect(engine).toContain("ledgerForSync = { ...ledgerForSync, worldCards: it.cards }");
+  });
+
+  it("剩下的那条有落点（不许 push 进没人读的数组）", () => {
+    expect(engine).toContain("semanticLateOverflow.push(...it.overflow)");
+    expect(engine).toContain("semanticLateOverflow.push(...fac.overflow)");
+    // 补写的那次 extensions 才是落点
+    expect(engine).toContain("mergeExtensions(extMerged, {");
+  });
+});
+
+/**
+ * 人物的「所在」只收地名（2026-11-30 真机）。
+ *
+ * 事故：模型把 field=去向 填成「被老黄拖走，往北去了」，原样写进
+ * `status.location`——地图与提示词从此把它当成一个地名。
+ */
+describe("人物所在：地名有形状，一句话不是地名", () => {
+  it("一句话进章纲，不写进 location", () => {
+    const r = applyPersonChanges({
+      sheets: { 沈观澜: { status: { location: "临江渡" } } },
+      changes: [
+        {
+          kind: "person",
+          who: "沈观澜",
+          field: "去向",
+          to: "被老黄拖走，往北去了",
+          evidence: "老黄从堤下把他拖走，头也不回地往北去了",
+        },
+      ],
+      round: 12,
+    });
+    expect(r.applied).toHaveLength(0);
+    expect(r.overflow).toHaveLength(1);
+    expect((r.sheets.沈观澜 as any).status.location).toBe("临江渡");
+  });
+
+  it("真地名照写", () => {
+    const r = applyPersonChanges({
+      sheets: { 沈观澜: {} },
+      changes: [{ kind: "person", who: "沈观澜", field: "所在", to: "虞城", evidence: "他当晚就进了虞城。" }],
+      round: 12,
+    });
+    expect((r.sheets.沈观澜 as any).status.location).toBe("虞城");
   });
 });

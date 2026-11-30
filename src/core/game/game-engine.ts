@@ -24,7 +24,7 @@ import { validateStateProposal } from "./state-proposal";
 // R9 自由度扩展：因果链 / 声明事实 / 目标 / 扩展态容器
 import { extractCausalitySeeds, markSeedTriggered, mergeSeeds } from "./causality-ledger";
 import { addDeclaredFact } from "./declare-fact";
-import { causalityOnly, parseExtensions, serializeExtensions, mergeExtensions, inheritCrossChapterMemory } from "./session-extensions";
+import { causalityOnly, EXT_CAPS, parseExtensions, serializeExtensions, mergeExtensions, inheritCrossChapterMemory } from "./session-extensions";
 // 自由模式三件套：动词表 / 好感账 / 拾取门槛
 import { BASE_VERBS, inferVerb } from "./verbs";
 // 世界层（2026-11-15）：真实时钟 / 地点账 / 后果三行。三件都是逻辑事，不含世界常识。
@@ -103,7 +103,7 @@ import { ensureEntityCards } from "./entity-cards";
 import { rescueEntitiesFromNarrative, rescuePlaceFromNarrative } from "./entity-rescue";
 import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } from "./narrative/sync";
 // 语义层（2026-11-30）：正文 → 变更单 → 四个容器。第一步只接地点状态。
-import { applyFactionChanges, applySemanticChanges, buildSemanticPrompt, cardNamesFrom, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
+import { applyFactionChanges, applyItemCardChanges, applySemanticChanges, buildSemanticPrompt, cardNamesFrom, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
 // 章纲 / 长期记忆（2026-11-30）：表格子装不下的，靠这一层记住
 import { buildDigestPrompt, cleanDigest, digestMemorySection, shouldWriteDigest } from "./narrative/digest";
 import type { DiscoveryKind } from "./discovery-view";
@@ -1853,6 +1853,16 @@ async function* runLockedTurn(
   const turnLedger = readNarrative(turnLedgerRaw);
   /** 势力变更单：抽取先攒着，等主流程读到账本再一起落（同一轮只解析一次） */
   const semanticFactionChanges: SemanticChange[] = [];
+  /** 物品变更单：跟势力同一个理由——要账本里的物品卡，账本那拍才写回 */
+  const semanticItemChanges: SemanticChange[] = [];
+  /**
+   * 账本那一拍才定下来的、仍然装不下的（势力字段名不像字段名等）。
+   *
+   * 必须单独一栏：`extMerged`（extensions 合并）在势力应用**之前**就去算了，
+   * 后来 push 进 `semanticOverflow` 的这批没人再读——那是「静默失效」的老毛病。
+   * 这批在函数末尾补写一次 extensions，才算真的落库。
+   */
+  const semanticLateOverflow: SemanticChange[] = [];
   if (session.sagaId) {
     const sagaRow = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
@@ -2181,11 +2191,12 @@ async function* runLockedTurn(
              * 表装不下的，交给章纲（用户 2026-11-30：「填表没有的，总结章纲」）。
              * 这里**不许静默丢**——丢了就等于那句话从没发生过。
              *
-             * 势在这里分流：它要写账本，而账本的写回在同步步（`syncRound`）那一拍，
-             * 所以先攒着，到那儿一起应用，本章只读一次账本。
+             * 势与物在这里分流：它们都要写账本，而账本的写回在同步步（`syncRound`）
+             * 那一拍，所以先攒着，到那儿一起应用，本章只读一次账本。
              */
             for (const c of out.overflow) {
               if (c.kind === "faction") semanticFactionChanges.push(c);
+              else if (c.kind === "item") semanticItemChanges.push(c);
               else semanticOverflow.push(c);
             }
             if (out.applied.length) {
@@ -2356,7 +2367,7 @@ async function* runLockedTurn(
               field: c.field,
               to: c.to,
             })),
-          ].slice(-30),
+          ].slice(-EXT_CAPS.overflow),
         }
       : {}),
   });
@@ -2557,7 +2568,46 @@ async function* runLockedTurn(
         );
       }
       // 仍然落不下的（字段名不像字段名、值为空）进章纲，不丢
-      if (fac.overflow.length) semanticOverflow.push(...fac.overflow);
+      // ——注意是 `semanticLateOverflow`：`extMerged` 已经算过了，写进 `semanticOverflow`
+      // 就是又一次「push 进没人读的数组」，末尾补写那次 extensions 才是它的落点。
+      if (fac.overflow.length) semanticLateOverflow.push(...fac.overflow);
+    }
+    /**
+     * 物品状态落到词条（2026-11-30 补）。
+     *
+     * 缺口：建词条那一刻填了「裹着布」，正文后来写「布裂开、刀身发青」，
+     * 词条还停在裹着布——用户说的「用填表来更新状态」只做了建表那一半。
+     *
+     * 三条边界：
+     *   · **只改已存在的词条**（`findItemCard` 认卡名/别名/触发词）。没词条的物品
+     *     不在这里建卡：那要走 `isItemCandidate` 硬闸 + LLM 判"值不值得"，否则杂物会堆进来。
+     *   · **填不进五格的（持有者、来历）追加成【】一行**，插最前面——注入只读前 150 字。
+     *   · **外观真变了才重画**：`relooked` 只收形制/材质/颜色/纹样这四格的变化
+     *     （「断口」这类 state 变化太频繁，每次都重画是烧钱）。开关走 `autoAvatar`。
+     */
+    if (semanticItemChanges.length) {
+      const it = applyItemCardChanges({
+        cards: ledgerForSync.worldCards,
+        changes: semanticItemChanges,
+        round: newRound,
+      });
+      if (it.applied.length) {
+        ledgerForSync = { ...ledgerForSync, worldCards: it.cards };
+        console.log(
+          `[game/semantic] 物品变了：` + it.applied.map((c) => `${c.who}·${c.field}→${c.to}`).join("；")
+        );
+      }
+      if (it.overflow.length) semanticLateOverflow.push(...it.overflow);
+      if (it.relooked.length && session.sagaId) {
+        const on = await autoAvatarEnabled();
+        if (on) {
+          for (const card of it.relooked) {
+            if (card.vital) {
+              void generateItemImage({ sagaId: session.sagaId, cardId: card.id }).catch(() => {});
+            }
+          }
+        }
+      }
     }
     /**
      * 物品词条（2026-11-30）。
@@ -2689,6 +2739,36 @@ async function* runLockedTurn(
       where: { id: session.sagaId },
       data: { causality: envelope as any },
     });
+
+    /**
+     * 账本那一拍才定下来的表外变更，到这里补写一次 extensions。
+     *
+     * 为什么要第二次写：`extMerged` 在势力/物品应用**之前**就算好了（它要跟着
+     * 主流程那次 `gameSession.update` 一起原子落库，不能拆），而势力字段名不合法、
+     * 物品没词条这类"仍然装不下"的条目，是应用之后才知道的。
+     * 不补这次写，它们就停在内存里——正是「push 进没人读的数组」那个老坑。
+     *
+     * 合并用 `mergeExtensions` 而不是覆盖：`extMerged` 里已经有抽取当场那批 overflow，
+     * 这里只在后面追加，不会把它们冲掉。
+     */
+    if (semanticLateOverflow.length) {
+      const withOverflow = mergeExtensions(extMerged, {
+        overflow: [
+          ...(extMerged.overflow || []),
+          ...semanticLateOverflow.map((c) => ({
+            round: newRound,
+            kind: c.kind,
+            who: c.who,
+            field: c.field,
+            to: c.to,
+          })),
+        ].slice(-EXT_CAPS.overflow),
+      });
+      await prisma.gameSession.update({
+        where: { id: session.id },
+        data: { extensions: withOverflow as any },
+      });
+    }
   }
 
   // P1 暗账：TRICK 合并写入 saga.secretLedger（跨章持久的伏笔账，仅 AI 可见）。
