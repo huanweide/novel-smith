@@ -2715,6 +2715,53 @@ html.theme-paper {
 .zm-cs-tab em { margin-left: 3px; font-style: normal; font-family: var(--zm-mono, ui-monospace); font-size: 9px; opacity: 0.55; }
 
 /* 一页一块：四角留两个朱角标，像装裱，不像卡片 */
+/* ── 经历：他自己记下的（2026-11-30）──────────────────────────────
+   章纲写"这一章发生了什么"，这里写"他记下了什么"。
+   日记体：楷体、朱色圆点、首字压朱——像一本随身的小册子，
+   而不是又一块信息表格（那跟「经历」两个字没关系）。 */
+.zm-cs-empty {
+  padding: 24px 6px;
+  font-size: 12px; line-height: 1.95; text-align: center;
+  color: var(--nv-text-muted);
+}
+.zm-exp {
+  position: relative;
+  margin: 2px 0 0; padding: 2px 0 2px 20px;
+  list-style: none;
+}
+.zm-exp::before {
+  content: ""; position: absolute; left: 5px; top: 10px; bottom: 10px; width: 1px;
+  background: linear-gradient(180deg, transparent,
+    var(--zm-rule, rgba(31, 27, 21, 0.16)) 12%,
+    var(--zm-rule, rgba(31, 27, 21, 0.16)) 88%, transparent);
+}
+.zm-exp-item { position: relative; padding: 10px 0 12px; }
+.zm-exp-item + .zm-exp-item { border-top: 1px dashed var(--zm-rule, rgba(31, 27, 21, 0.1)); }
+.zm-exp-item::before {
+  content: ""; position: absolute; left: -19px; top: 16px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--zm-zhu, #9B3A2C);
+}
+.zm-exp-when {
+  display: block;
+  font-size: 9.5px; letter-spacing: 0.12em;
+  color: var(--nv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.zm-exp-text {
+  margin-top: 5px;
+  font-family: var(--zm-kai, var(--zm-song, serif));
+  font-size: 13.5px; line-height: 2.05;
+  color: var(--nv-text-primary);
+  text-align: justify;
+}
+/* 首字压朱：日记的第一笔总比后面重一点 */
+.zm-exp-text::first-letter {
+  font-size: 1.4em;
+  color: var(--zm-zhu, #9B3A2C);
+}
+
+
 .zm-cs-frame { position: relative; margin-bottom: 10px; padding: 12px 13px 11px; border: 1px solid var(--zm-rule, #d8cbb0); background: rgba(255, 255, 255, 0.26); }
 .zm-cs-frame::before, .zm-cs-frame::after { content: ""; position: absolute; width: 9px; height: 9px; border: 1px solid var(--zm-zhu, #9B3A2C); opacity: 0.5; pointer-events: none; }
 .zm-cs-frame::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; }

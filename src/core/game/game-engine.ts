@@ -107,6 +107,13 @@ import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } fr
 import { applyFactionChanges, applyItemCardChanges, applySemanticChanges, buildSemanticPrompt, cardNamesFrom, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
 // 章纲 / 长期记忆（2026-11-30）：表格子装不下的，靠这一层记住
 import {
+  appendExperience,
+  buildExperiencePrompt,
+  parseExperiences,
+  experienceLines,
+  type ExperiencePerson,
+} from "./experience";
+import {
   buildCompactPrompt,
   buildDigestPrompt,
   canAcceptCompact,
@@ -3797,6 +3804,11 @@ export async function endGameAndExport(sessionId: string): Promise<{
      * 总结失败也不影响归档——下一章顶多记忆薄一点，不会报错。
      */
     void writeChapterDigest(session.sagaChapterId!).catch(() => {});
+    /**
+     * 各自记一条经历（2026-11-30 深夜）。和章纲并行发，都是后台、都不阻塞玩家。
+     * 章纲是客观台账，经历是"他自己记的那一条"——两件事，两条链，互不依赖。
+     */
+    void writeChapterExperiences(session.sagaChapterId!).catch(() => {});
 
     /**
      * 收尾也要落成一轮（2026-11-28 用户：「能回看上一章」）。
@@ -4077,6 +4089,13 @@ export async function writeNpcChapter(input: {
         }
       }
     }
+    /**
+     * 他自己写下的经历（2026-11-30 深夜）。
+     *
+     * 和上面那段的分工：witnessed 是「他看见的画面」，这一段是「他自己记下来的话」。
+     * 前者是原料，后者带他的立场与口气——写他的独白时，后者才是他要顺着说的。
+     */
+    for (const line of experienceLines(name, sheet, 2)) know.push(line);
     const chapters: NpcChapter[] = Array.isArray(sheet.chapters) ? sheet.chapters : [];
     const last = chapters[chapters.length - 1];
 
@@ -4481,6 +4500,143 @@ export async function writeChapterDigest(
     return { written: false, reason: "error" };
   }
 }
+
+/**
+ * 个人经历（2026-11-30 深夜）。
+ *
+ * 用户口径：「当成经历……按照他们人设自己总结经历的样子，有一定日记的效果但不要太长，
+ * 小事情不记，达到 LLM 有记忆（明确是谁的经历总结）」。
+ *
+ * 和章纲的分工：章纲是**客观台账**（第三人称，所有人共用一份）；
+ * 经历是**他自己记的那一条**（第一人称，只给他本人看）。
+ * 和 `witnessed` 的分工：那是看见的原文（原料），这是写过一遍的（成品）。
+ *
+ * 为什么要这一层：玩家要的"这个人记得我"，原文给不了——
+ * 原文是所有人看到的同一幅画面，只有他自己写的那句才带他的口气与立场。
+ */
+export async function writeChapterExperiences(
+  chapterId: string
+): Promise<{ written: boolean; people?: string[]; reason?: string }> {
+  try {
+    const chapter = await prisma.gameSagaChapter.findUnique({
+      where: { id: chapterId },
+      select: { id: true, sagaId: true, index: true, title: true, content: true },
+    });
+    if (!chapter) return { written: false, reason: "missing" };
+    if (String(chapter.content || "").length < 300) return { written: false, reason: "too_short" };
+
+    const saga = await prisma.gameSaga.findUnique({
+      where: { id: chapter.sagaId },
+      select: { characterSheets: true, playAsName: true },
+    });
+    const sheets = (saga?.characterSheets as Record<string, any>) || {};
+
+    /**
+     * 谁值得写：这一章**在场**的人。
+     * 判据用 witnessed 有没有本章的条目——那是主流程按感知门写的，不是这里猜的。
+     * 一章最多 6 个，按轮次新的优先：一次调用写所有人已经够贵，不能按卡数涨。
+     */
+    const people: ExperiencePerson[] = [];
+    for (const [name, sheet] of Object.entries(sheets) as Array<[string, any]>) {
+      if (!sheet || typeof sheet !== "object") continue;
+      if (sheet.dead === true) continue;
+      const seen = (Array.isArray(sheet.witnessed) ? sheet.witnessed : [])
+        .slice(-2)
+        .map((w: any) => String(w?.text || "").trim())
+        .filter(Boolean);
+      if (!seen.length) continue;
+      const persona =
+        [sheet.role, sheet.background, sheet.personality]
+          .map((x) => String(x || "").trim())
+          .filter(Boolean)
+          .join("；")
+          .slice(0, 120) || "在这部书里出现过的一个人";
+      people.push({ name, persona, seen });
+    }
+    people.sort((a, b) => b.seen.length - a.seen.length);
+
+    /**
+     * 玩家自己也要有一条：他要看的是"我这章记下了什么"。
+     * 他没在 characterSheets 里（多数独立本没有主角卡），就用正文最后一段当"他看见的"。
+     */
+    const playerName = String(saga?.playAsName || "").trim();
+    if (playerName && !people.some((p) => p.name === playerName)) {
+      people.push({
+        name: playerName,
+        persona: "这本书的主角，玩家扮演；经历用第一人称，像他自己的随身记",
+        seen: [String(chapter.content).slice(-600)],
+      });
+    }
+    if (!people.length) return { written: false, reason: "nobody" };
+
+    const config = await getEffectiveConfig();
+    const client = createLLMClient(config);
+    const answer = await (client as any)
+      .chat({
+        model: config.writerModel,
+        messages: [
+          {
+            role: "system",
+            content: buildExperiencePrompt({
+              chapterIndex: chapter.index,
+              chapterTitle: chapter.title,
+              content: chapter.content,
+              people: people.slice(0, 6),
+            }),
+          },
+          { role: "user", content: "写他们各自的经历。" },
+        ],
+        temperature: 0.7,
+        maxTokens: 900,
+        role: "writer",
+      })
+      .catch(() => null);
+
+    const raw = typeof answer?.content === "string" ? answer.content : "";
+    const { recorded, dropped } = parseExperiences(raw, people.map((p) => p.name));
+    const names = Object.keys(recorded);
+    if (!names.length) {
+      console.log(`[game/experience] 第 ${chapter.index} 章没人有经历（${JSON.stringify(dropped)}）`);
+      return { written: false, reason: "empty" };
+    }
+
+    /**
+     * 落库前重读：这几十秒里主流程可能刚写过 characterSheets（和写章纲同一个坑）。
+     * 只贴自己那几个字段，不整份覆盖。
+     */
+    const fresh = await prisma.gameSaga.findUnique({
+      where: { id: chapter.sagaId },
+      select: { characterSheets: true },
+    });
+    const target = (fresh?.characterSheets as Record<string, any>) || {};
+    const round = 0; // 经历的轮次由 witnessed 的最后一条给，拿不到就记 0
+    for (const name of names) {
+      /**
+       * 主角多数时候没有角色卡（独立本从零开局），这里是**空壳**。
+       * 空壳也得有 name：少了它，前端按名字取到一张没有名字的卡，
+       * 界面上就变成「一张有经历、但不知道是谁的卡」。
+       */
+      const sheet: any = { ...(target[name] || sheets[name] || {}) };
+      if (!sheet.name) sheet.name = name;
+      const lastSeen = Array.isArray(sheet.witnessed) ? sheet.witnessed[sheet.witnessed.length - 1] : null;
+      target[name] = appendExperience(sheet, {
+        round: Number(lastSeen?.round) || round,
+        chapter: chapter.index,
+        text: recorded[name],
+        at: String(lastSeen?.at || "") || undefined,
+      });
+    }
+    await prisma.gameSaga.update({
+      where: { id: chapter.sagaId },
+      data: { characterSheets: target as any },
+    });
+    console.log(`[game/experience] 第 ${chapter.index} 章记下 ${names.length} 人的经历：${names.join("、")}`);
+    return { written: true, people: names };
+  } catch {
+    return { written: false, reason: "error" };
+  }
+}
+
 
 // ── 新角色自动建卡（2026-11-27）────────────────────────────────────────────
 //

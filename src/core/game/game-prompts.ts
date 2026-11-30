@@ -276,6 +276,7 @@ export function buildRollDirective(d100: number, tier: ReturnType<typeof rollTie
 
 const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用户共同创作一章小说。你的文笔兼具网络文学的爽感和传统文学的画面感。
 {memorySection}
+{playerExpSection}
 ## 当前创作背景
 - 书名：《{bookName}》
 - 章节：{chapterTitle}
@@ -398,6 +399,7 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
 - 新信息（实体/物品）自然融入叙事，不生硬介绍
 
 {memorySection}
+{playerExpSection}
 {causalitySection}
 {narrativeSection}
 {declaredFactsSection}
@@ -678,6 +680,7 @@ ${ctx.worldFacts}
     .replace("{chapterTitle}", ctx.chapterTitle)
     // 往期章纲（长期记忆）：空串就什么都不留，第一章不会有这一段
     .replace("{memorySection}", ctx.memorySection || "")
+    .replace("{playerExpSection}", ctx.playerExpSection || "")
     .replace("{actorRule}", finalActorRule)
     .replace("{narrativeRule}", narrativeRule)
     .replace("{outlineSection}", outlineSection)
@@ -692,6 +695,7 @@ ${ctx.worldFacts}
     .replace("{itemsSection}", itemsSection)
     .replace("{worldFactsSection}", worldFactsSection)
     .replace("{memorySection}", buildMemorySummary(ctx))
+    .replace("{playerExpSection}", ctx.playerExpSection || "")
     .replace("{historySection}", historySection)
     .replace("{causalitySection}", causalLegacySection(ctx))
     // 叙事账本（故事线 / 伏笔 / 世界卡 / 阶段）：空账本时为空串，不污染 prompt

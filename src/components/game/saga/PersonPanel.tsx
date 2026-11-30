@@ -1469,6 +1469,29 @@ export function PersonPanel({
                   看记忆不该花钱；长期记忆由模型惰性总结，改在人物卡编辑里。 */}
               {tab === "memory" && (
                 <div className="zp-sect">
+                  {/* ── 他自己记下的（2026-11-30）─────────────────────────
+                      章纲写"这一章发生了什么"，这里写"他记下了什么"。
+                      日记体、一两句、小事不记——所以空着才是常态，不是坏了。 */}
+                  {(sheet?.experiences || []).length > 0 && (
+                    <div style={{ marginBottom: 14 }}>
+                      <p className="zp-sect-h">
+                        他自己的记<span>　他用自己的话记下的，不是别人转述</span>
+                      </p>
+                      <ol className="zm-exp">
+                        {[...(sheet!.experiences || [])].reverse().map((e, k) => (
+                          <li key={`${e.chapter}-${e.round}-${k}`} className="zm-exp-item">
+                            <span className="zm-exp-when">
+                              第 {e.chapter} 章{e.round ? ` · 第 ${e.round} 轮` : ""}
+                              {e.at ? ` · ${e.at}` : ""}
+                            </span>
+                            <p className="zm-exp-text">{e.text}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+
+
                   <p className="zp-sect-h">记忆<span>　他自己经历过的，不是程序状态</span></p>
 
                   {memoryBusy && <p className="zp-empty">翻他的旧账……</p>}

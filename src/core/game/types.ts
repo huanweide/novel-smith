@@ -256,6 +256,13 @@ export interface GameSessionContext {
    * 空串 = 第一章，整段不出现。
    */
   memorySection?: string;
+  /**
+   * 玩家自己记下的经历（2026-11-30）。
+   *
+   * 和 memorySection 的分工：那是客观台账（所有人共用的"发生了什么"），
+   * 这是**他亲手写的那一条**（第一人称、带他的口气）。人物卡里也看得见同一份。
+   */
+  playerExpSection?: string;
   /** 章序元数据，供结算时的 syncRound 记编年 / 算阶段（避免重复查库） */
   sagaMeta?: {
     chapterIndex: number;

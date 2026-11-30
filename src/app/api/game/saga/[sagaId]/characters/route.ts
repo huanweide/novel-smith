@@ -23,6 +23,11 @@ import { normalizeWorldSettings } from "@/core/game/npc-line";
 type Params = { params: Promise<{ sagaId: string }> };
 
 export interface CharacterSheet {
+  /**
+   * 他自己记下的经历（2026-11-30）。
+   * 章纲是客观台账，这是「他用自己的话记的那一条」——第一人称、带口气、只给他本人看。
+   */
+  experiences?: Array<{ chapter: number; round?: number; text: string; at?: string }>;
   name: string;
   role?: string;          // 身份 / 职业
   title?: string;         // 头衔 / 称号

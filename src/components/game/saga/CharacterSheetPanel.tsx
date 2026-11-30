@@ -38,6 +38,11 @@ import { CharacterSheetView } from "./CharacterSheetView";
 import { Figure, NameGlyph } from "@/components/game/NameGlyph";
 
 export interface CharacterSheet {
+  /**
+   * 他自己记下的经历（2026-11-30）。
+   * 章纲是客观台账，这是「他用自己的话记的那一条」——第一人称、带口气、只给他本人看。
+   */
+  experiences?: Array<{ chapter: number; round?: number; text: string; at?: string }>;
   name: string;
   role?: string;
   title?: string;

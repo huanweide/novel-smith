@@ -54,6 +54,11 @@ export interface SheetItemLike {
 }
 
 export interface SheetLike {
+  /**
+   * 他自己记下的经历（2026-11-30）。
+   * 章纲是客观台账，这是「他用自己的话记的那一条」——第一人称、带口气、只给他本人看。
+   */
+  experiences?: Array<{ chapter: number; round?: number; text: string; at?: string }>;
   name: string;
   role?: string;
   title?: string;
@@ -86,7 +91,7 @@ export interface SheetLike {
   avatarVersion?: number;
 }
 
-type TabKey = "attr" | "skill" | "bag" | "social" | "life";
+type TabKey = "attr" | "skill" | "bag" | "social" | "life" | "exp";
 
 /** 关系三组的颜色：家族朱、亲密墨绿、其余灰（纸本上都是低饱和，不刺眼） */
 const GROUP_COLOR: Record<GroupKey, string> = {
@@ -274,6 +279,7 @@ export function CharacterSheetView({
     { k: "bag", label: "背包", n: allItems.length },
     { k: "social", label: "人际", n: relCount },
     { k: "life", label: "生涯" },
+    { k: "exp", label: "经历", n: (sheet.experiences || []).length },
   ];
 
   return (
@@ -291,6 +297,32 @@ export function CharacterSheetView({
           </button>
         ))}
       </div>
+
+      {/* ═══ 经历：他自己记下的（2026-11-30） ═══
+          章纲写"这一章发生了什么"，这里写"他记下了什么"。
+          日记体，一两句，小事不记——所以空着是正常的，不是坏了。 */}
+      {tab === "exp" && (
+        <Frame title="经历" sub={(sheet.experiences || []).length ? `${(sheet.experiences || []).length} 条` : undefined}>
+          {(sheet.experiences || []).length === 0 ? (
+            <p className="zm-cs-empty">
+              他还没有记下什么。经历是每章收束后他自己写的一条——只在真影响到他的时候才写。
+            </p>
+          ) : (
+            <ol className="zm-exp">
+              {[...(sheet.experiences || [])].reverse().map((e, i) => (
+                <li key={`${e.chapter}-${e.round}-${i}`} className="zm-exp-item">
+                  <span className="zm-exp-when">
+                    第 {e.chapter} 章{e.round ? ` · 第 ${e.round} 轮` : ""}
+                    {e.at ? ` · ${e.at}` : ""}
+                  </span>
+                  <p className="zm-exp-text">{e.text}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Frame>
+      )}
+
 
       {/* ═══ 属性 ═══ */}
       {tab === "attr" && (
