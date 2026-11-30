@@ -1506,7 +1506,7 @@ export function PersonPanel({
 
                   {memory?.longTerm && (
                     <>
-                      <p className="zp-sect-h" style={{ marginTop: 10 }}>他自己说的<span>　长期记忆（人物卡里可改）</span></p>
+                      <p className="zp-sect-h" style={{ marginTop: 10 }}>他自己说的<span>　长期记忆（模型写的，不手改）</span></p>
                       <p className="zp-para">{memory.longTerm}</p>
                     </>
                   )}

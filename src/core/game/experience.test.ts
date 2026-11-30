@@ -261,3 +261,23 @@ describe("经历只是他的看法，抬头上必须写清", () => {
     expect(experienceLines("沈观澜", sheet)[0]).toContain("他的看法");
   });
 });
+
+/**
+ * 长期记忆只保留模型写的（2026-11-30 用户令「只保留 LLM 的」）。
+ *
+ * 原来人物卡编辑里有一个可手改的 textarea 写 `memory`，而经历是另一套；
+ * 页面上「他自己说的」和「他自己的记」并排，谁为准说不清。
+ * 现在 `memory` 只由模型写，编辑面板只读展示。
+ */
+describe("长期记忆：不许手改", () => {
+  const panel = readFileSync(join(__dirname, "../../components/game/saga/CharacterSheetPanel.tsx"), "utf8");
+
+  it("编辑面板里不再有改 memory 的输入框", () => {
+    expect(panel).not.toContain("onChange={(e) => set({ memory: e.target.value })}");
+  });
+
+  it("仍然展示（只读），并且说明是模型写的", () => {
+    expect(panel).toContain("不可手改");
+    expect(panel).toContain("form.memory ||");
+  });
+});

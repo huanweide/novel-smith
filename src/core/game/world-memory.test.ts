@@ -320,9 +320,14 @@ describe("UI 接线：记忆页签与只读接口", () => {
     expect(src).not.toMatch(/gameSession\.update/);
   });
 
-  it("人物卡编辑区能写长期记忆", () => {
+  /**
+   * 长期记忆改成只读（2026-11-30 用户令「只保留 LLM 的」）。
+   * 原来这条断言钉的是"能手改"——现在方向反了：模型写、人只看。
+   */
+  it("人物卡编辑区只展示长期记忆，不给手改", () => {
     const src = r("src/components/game/saga/CharacterSheetPanel.tsx");
     expect(src).toMatch(/form\.memory/);
-    expect(src).toMatch(/set\(\{ memory:/);
+    expect(src).not.toMatch(/set\(\{ memory:/);
+    expect(src).toContain("不可手改");
   });
 });

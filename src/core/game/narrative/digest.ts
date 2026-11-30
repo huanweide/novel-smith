@@ -169,7 +169,7 @@ export function buildDigestPrompt(input: ChapterDigestInput, opts: { strict?: bo
   const strictRule = opts.strict
     ? [
         "",
-        "7. **上一版直接把正文抄了一段，已作废。** 这一次：全文不许出现正文中的任何一个完整句子；",
+        "8. **上一版直接把正文抄了一段，已作废。** 这一次：全文不许出现正文中的任何一个完整句子；",
         '   只写"发生了什么变化"，不写景、不写对话、不写动作过程。',
       ].join("\n")
     : "";
@@ -199,7 +199,10 @@ export function buildDigestPrompt(input: ChapterDigestInput, opts: { strict?: bo
     "5. **最后必须有一段「留下的线」**，格式写：**留下的线**：（内容），一条一句、用分号隔开。",
     "   这一局里还没兑现的事——谁在找谁、什么东西还没交出来、什么话还没应、谁存着疑心。",
     "   它只记在这里，别的地方没有，所以**不许省**；实在一条都没有就写「**留下的线**：无」。",
-    "6. 只输出摘要本身，前后不要任何说明、不要标记行。",
+    "6. **了结了的线要报收口**：这一章把之前某条线兑现了，就在同一段里加一句",
+    "   `已了：<那条线的原话>`。不写这句，那条线会一直挂在后面每一章的提示词里当噪声——",
+    "   写了才算真了结。这一章没有收口的就不写。",
+    "7. 只输出摘要本身，前后不要任何说明、不要标记行。",
   ].join("\n") + strictRule + `
 
 ## 要总结的这一章
@@ -478,17 +481,97 @@ export interface DigestRow {
  * 认这几种写法（模型自己会挑一种）：`**留下的线**：` `**未结账**：` `留下的线：`。
  * 没有这一段就返回空——不硬造。
  */
-export function splitOpenThreads(digest: string): { body: string; threads: string[] } {
+/** 归一：去掉标点与空白，只留字——比对这些"线"是不是同一条时用 */
+export function threadKey(text: string): string {
+  return String(text || "")
+    .replace(/[\p{P}\p{S}\s]/gu, "")
+    .slice(0, 12);
+}
+
+/** 「已了：…」这类收口标记 */
+const CLOSED_MARK = /^(已了|已兑现|了结|已收)[：:]\s*/;
+
+export function splitOpenThreads(digest: string): {
+  body: string;
+  threads: string[];
+  /** 这一章明确收口的线（2026-11-30 晚补的保底） */
+  closed: string[];
+} {
   const text = String(digest || "").trim();
-  if (!text) return { body: "", threads: [] };
+  if (!text) return { body: "", threads: [], closed: [] };
   const m = text.match(/(?:\*\*)?(留下的线|未结账|没结的账|未收的线|遗留)(?:\*\*)?\s*[：:]\s*([\s\S]+)$/);
-  if (!m) return { body: text, threads: [] };
+  if (!m) return { body: text, threads: [], closed: [] };
   const body = text.slice(0, m.index).trim();
-  const threads = m[2]
+  const parts = m[2]
     .split(/[；;。\n]/)
     .map((s) => s.replace(/^[-·\s]+/, "").trim())
     .filter((s) => s.length >= 4);
-  return { body: body || text, threads };
+  /**
+   * 「已了：崩口里嵌着什么」——这一章把那条线了结了。
+   *
+   * 为什么要有这个标记：原来「没结的账」只靠"几章没人再写就自然退场"，
+   * 那是赌——真了结了的线会多挂几章变成噪声，而一直没提的老账反而会滑出窗口消失。
+   * 有了显式收口，才谈得上"该关的能关、该留的留得住"。
+   */
+  const closed = parts
+    .filter((s) => CLOSED_MARK.test(s))
+    .map((s) => s.replace(CLOSED_MARK, "").trim())
+    .filter((s) => s.length >= 4);
+  const threads = parts.filter((s) => !CLOSED_MARK.test(s));
+  return { body: body || text, threads, closed };
+}
+
+/**
+ * 还没结的账（2026-11-30 晚，用户：「2 做个保底」）。
+ *
+ * 保底有两头，缺一头都不算保底：
+ *   ① **该关的能关**：某一章写了 `已了：<那条线>`，更早的那条就不再挂着
+ *      （原来只靠"几章没人再写就自然退场"，真了结的线会白挂好几章）；
+ *   ② **该留的留得住**：扫描窗口比原来的 4 章放到 8 章，并且标出「已挂 N 章」——
+ *      一条线不会因为两三章没被提到就静默消失，模型也看得见它是老账。
+ *
+ * 比对用 `threadKey`（去标点前 12 字）：模型复述同一条线时措辞会变，
+ * 但开头那半句通常照抄。
+ */
+export function openThreads(
+  rows: DigestRow[],
+  opts: { lookback?: number; limit?: number } = {}
+): Array<{ index: number; text: string; hanging: number }> {
+  const valid = (rows || [])
+    .filter((r) => String(r.digest || "").trim())
+    .sort((a, b) => a.index - b.index);
+  if (!valid.length) return [];
+  const lookback = Math.max(1, opts.lookback ?? 8);
+  const limit = Math.max(1, opts.limit ?? 16);
+  const lastIndex = valid[valid.length - 1].index;
+  const window = valid.slice(-lookback);
+
+  const closed = new Set<string>();
+  const found = new Map<string, { index: number; text: string; hanging: number }>();
+
+  // 由近及远：先记住"最近哪几条被了结了"，再往回收更早的线
+  for (let i = window.length - 1; i >= 0; i--) {
+    const r = window[i];
+    const { threads, closed: done } = splitOpenThreads(r.digest);
+    for (const t of done) closed.add(threadKey(t));
+    for (const t of threads) {
+      const key = threadKey(t);
+      if (!key || closed.has(key)) continue;
+      const prev = found.get(key);
+      // 重提说明这条还活着：章号取更早那次（"挂了多久"要看提出时间）
+      if (prev) {
+        // 重提：章号回到更早那次，"挂了多久"也要跟着重算
+        prev.index = r.index;
+        prev.hanging = Math.max(0, lastIndex - r.index);
+      } else {
+        found.set(key, { index: r.index, text: t, hanging: Math.max(0, lastIndex - r.index) });
+      }
+    }
+  }
+
+  return [...found.values()]
+    .sort((a, b) => a.index - b.index || b.hanging - a.hanging)
+    .slice(0, limit);
 }
 
 /**
@@ -575,7 +658,7 @@ export function buildMemorySection(rows: DigestRow[], opts: MemoryLayers = {}): 
   if (!valid.length) return "";
 
   const recentCount = Math.max(1, opts.recent ?? 1);
-  const threadChapters = Math.max(1, opts.threadChapters ?? 4);
+  const threadChapters = Math.max(1, opts.threadChapters ?? 8);
   const recallBudget = Math.max(0, opts.recallBudget ?? 500);
 
   const recent = valid.slice(-recentCount);
@@ -588,23 +671,21 @@ export function buildMemorySection(rows: DigestRow[], opts: MemoryLayers = {}): 
     .join("\n\n");
 
   /**
-   * 没结的账：只往回看最近几章。
-   * 不是"全部历史都挂着"——兑现了的那条就没人再写，几章后自然退场。
+   * 没结的账（2026-11-30 晚改成"有收口"的保底）：
+   *   · 章纲里写了 `已了：<那条线>` 的，更早那条不再挂；
+   *   · 扫描窗口 8 章，并标「已挂 N 章」——老账不会因为两三章没提就滑出去。
+   * 详见 openThreads 的注释。
    */
-  const threadRows = valid.slice(-threadChapters);
-  const seen = new Set<string>();
-  const threads: string[] = [];
-  for (const r of threadRows) {
-    for (const t of splitOpenThreads(r.digest).threads) {
-      const key = t.slice(0, 10);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      threads.push(`【第 ${r.index} 章】${t}`);
-    }
-  }
+  const threads = openThreads(valid, { lookback: threadChapters, limit: 16 });
   const threadBlock = threads.length
-    ? `### 没结的账（跨章的，一直挂到兑现为止）
-${threads.slice(0, 16).join("\n")}`
+    ? `### 没结的账（跨章的，一直挂到兑现为止；方括号里是「第几章提出 · 已挂几章」）
+${threads
+  .map((t) =>
+    t.hanging > 0
+      ? `【第 ${t.index} 章提出 · 已挂 ${t.hanging} 章】${t.text}`
+      : `【第 ${t.index} 章】${t.text}`
+  )
+  .join("\n")}`
     : "";
 
   // 更早的：按名字捞，不整段给

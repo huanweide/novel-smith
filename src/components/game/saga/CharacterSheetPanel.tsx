@@ -57,7 +57,7 @@ export interface CharacterSheet {
    * 三行都空 = 不生效（不会自动编，编了模型会演一个假秘密）。
    */
   core?: { want?: string; fear?: string; toward?: string };
-  /** 长期记忆：他自己的第一人称自述（模型惰性写，玩家可改） */
+  /** 长期记忆：模型写的第一人称自述（不可手改，2026-11-30 用户令「只保留 LLM 的」） */
   memory?: string;
   background?: string;
   abilities?: string[];
@@ -1021,16 +1021,18 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
         <textarea rows={2} value={form.speech || ""} onChange={(e) => set({ speech: e.target.value })} className={inputCls} placeholder="留空＝按性格自然推演" /></label>
       <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">背景</span>
         <textarea rows={3} value={form.background || ""} onChange={(e) => set({ background: e.target.value })} className={inputCls} /></label>
-      <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">
-        长期记忆 —— 他自己的第一人称自述（"我记得……"）。模型会在他攒够经历后惰性重写，可随时修改
-      </span>
-        <textarea
-          rows={4}
-          value={form.memory || ""}
-          onChange={(e) => set({ memory: e.target.value })}
-          className={inputCls}
-          placeholder="留空则未总结；积累足够经历后自动生成"
-        /></label>
+      {/* 长期记忆：**只读**（2026-11-30 用户令「只保留 LLM 的」）。
+          原来这里是个可手改的 textarea，于是同一件事有两套记法：
+          玩家手写的长期自述 + 模型每章写的经历，页面上一块「他自己说的」一块「他自己的记」，
+          谁为准说不清。现在只留模型写的，这里只展示。 */}
+      <div>
+        <span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">
+          长期记忆 —— 模型写的第一人称自述（不可手改，攒够经历后由模型自己重写）
+        </span>
+        <div className="rounded-[3px] border border-[var(--nv-border)] bg-[var(--nv-bg-subtle)] px-2 py-1.5 text-[11px] leading-[1.9] whitespace-pre-wrap text-[var(--nv-text-secondary)]">
+          {form.memory || "还没写。等他攒够值得记的经历，模型会自己总结一段。"}
+        </div>
+      </div>
       <label className="block">
         <span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">能力 / 金手指（一行一个，检定时作为加成依据）</span>
         <textarea

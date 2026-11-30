@@ -53,7 +53,7 @@ export async function GET(req: Request) {
     /** 0=没记忆（杂鱼/无交集） 1=有经历无长期 2=值得记 */
     tier: memoryTierOf(all, name),
     notable: notableCountOf(all, name),
-    /** 长期记忆（他自己写的自述，玩家可改——改在人物卡编辑里） */
+    /** 长期记忆（模型写的第一人称自述；2026-11-30 起不可手改，只读展示） */
     longTerm: sheets[name]?.memory || "",
     events: mine.map((e) => ({
       id: e.id,

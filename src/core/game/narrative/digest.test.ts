@@ -12,6 +12,8 @@ import {
   canAcceptCompact,
   pickCompact,
   splitOpenThreads,
+  openThreads,
+  buildMemorySection,
   describeKnownState,
   recallByNames,
   type DigestRow,
@@ -605,5 +607,77 @@ describe("describeKnownState：把账本摊成几行", () => {
   it("死人不写所在地（写「已死」）", () => {
     const s = describeKnownState({ sheets: { 沈铁衣: { dead: true, status: { location: "断桥" } } } });
     expect(s).toContain("已死");
+  });
+});
+
+/**
+ * 「没结的账」的保底（2026-11-30 晚，用户：「2 做个保底」）。
+ *
+ * 原来只靠"几章没人再写就自然退场"——那是赌：
+ *   · 真了结了的线会白挂好几章，变成噪声；
+ *   · 一直没被提到的老账反而滑出窗口，无声消失。
+ * 保底要两头都有：该关的能关（`已了：`）、该留的留得住（窗口 8 章 + 已挂 N 章）。
+ */
+describe("没结的账：能关，也不许无声滑走", () => {
+  const rows: DigestRow[] = [
+    { index: 1, title: "渡口", digest: "沈观澜买了刀。\n**留下的线**：崩口里嵌着什么；画像上下巴有痣的是谁。" },
+    { index: 2, title: "渡口二", digest: "他宿在旧更房，没睡稳。" },
+    { index: 3, title: "虞城", digest: "他进了虞城。\n**留下的线**：掌事明早要再问一遍。" },
+    { index: 4, title: "夜访", digest: "他撬开了崩口。\n**留下的线**：已了：崩口里嵌着什么；船上多了个裹头的人。" },
+  ];
+
+  it("「已了：」把那条线收口，不再挂着", () => {
+    const { threads, closed } = splitOpenThreads(rows[3].digest);
+    expect(closed).toContain("崩口里嵌着什么");
+    expect(threads).not.toContain("崩口里嵌着什么");
+    expect(threads).toContain("船上多了个裹头的人");
+  });
+
+  it("收口的那条被剔除，其余照挂（章号是提出那章）", () => {
+    const open = openThreads(rows, { lookback: 8 });
+    const texts = open.map((t) => t.text);
+    expect(texts).not.toContain("崩口里嵌着什么");
+    expect(texts).toContain("画像上下巴有痣的是谁");
+    expect(open.find((t) => t.text.startsWith("画像"))?.index).toBe(1);
+  });
+
+  it("标出挂了多久（老账要看得出来）", () => {
+    const open = openThreads(rows, { lookback: 8 });
+    expect(open.find((t) => t.text.startsWith("画像"))?.hanging).toBe(3);
+    expect(open.find((t) => t.text.startsWith("掌事"))?.hanging).toBe(1);
+  });
+
+  it("五章没提也还挂着（窗口 8 章，不是 4 章）", () => {
+    const long: DigestRow[] = [{ index: 1, title: "一", digest: "开头。\n**留下的线**：谁在找那把断齿的钥匙。" }];
+    for (let i = 2; i <= 6; i++) long.push({ index: i, title: `第${i}章`, digest: "平淡的一章。" });
+    expect(openThreads(long, { lookback: 8 }).map((t) => t.text)).toContain("谁在找那把断齿的钥匙");
+  });
+
+  it("同一条线被重提，只算一条，章号取最早那次", () => {
+    const dup: DigestRow[] = [
+      { index: 1, title: "一", digest: "**留下的线**：谁在找那把断齿的钥匙。" },
+      { index: 3, title: "三", digest: "**留下的线**：谁在找那把断齿的钥匙。" },
+    ];
+    const open = openThreads(dup, { lookback: 8 });
+    expect(open).toHaveLength(1);
+    expect(open[0].index).toBe(1);
+    expect(open[0].hanging).toBe(2);
+  });
+
+  it("注入时带「已挂 N 章」，让模型知道哪些是老账", () => {
+    const s = buildMemorySection(rows, { recent: 1 });
+    expect(s).toContain("已挂 3 章");
+    expect(s).not.toContain("崩口里嵌着什么");
+  });
+
+  it("「已了」这一行本身不许出现在没结的账里", () => {
+    const s = buildMemorySection(rows, { recent: 1 });
+    expect(s).not.toContain("已了：");
+  });
+
+  it("章纲提示词要求报收口（不写就永远挂着）", () => {
+    const p = buildDigestPrompt({ index: 4, title: "夜访", content: "正文".repeat(80) });
+    expect(p).toContain("已了：");
+    expect(p).toContain("收口");
   });
 });
