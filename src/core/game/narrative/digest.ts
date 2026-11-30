@@ -27,6 +27,11 @@ export interface ChapterDigestInput {
    * 只给「谁 · 哪方面 · 之后」，证据留在正文里让模型自己读。
    */
   overflow?: Array<{ who: string; field: string; to: string }>;
+  /**
+   * 表里已经记了的内容（`describeKnownState` 生成的几行）。
+   * 给出来模型才知道"哪些不用再写"——不给，它只能把状态再复述一遍。
+   */
+  knownState?: string;
 }
 
 /** 一章正文短到这个数就没必要总结：开局第一章常常只有几百字 */
@@ -60,6 +65,57 @@ export const DIGEST_COMPACT_FLOOR = 90;
  */
 export const DIGEST_COMPACT_CEIL = DIGEST_COMPACT_TARGET + 100;
 
+/**
+ * 把「表里已经记了什么」写成几行给人看的话（2026-11-30 晚）。
+ *
+ * 为什么必须给：真机里新提示词写着「表格已经记了的不要再写」，模型照样写了
+ * 「买下锈铁条」「二十文」「设卡」——它**不知道表里到底记了哪几条**，
+ * 只能保守地全写一遍。要求它别重复，就得把账本摊开给它看。
+ *
+ * 只写「值得提醒」的：地点状态、人物所在与生死、物品外观、势力处境。
+ * 没有的类别不写（不许出现"（无）"这种占位——模型会以为那里真有个空表）。
+ */
+export function describeKnownState(input: {
+  places?: Record<string, { brief?: string; round?: number }> | null;
+  sheets?: Record<string, any> | null;
+  cards?: Array<{ title?: unknown; category?: unknown; content?: unknown; appearance?: any }> | null;
+}): string {
+  const lines: string[] = [];
+
+  for (const [name, st] of Object.entries(input.places || {})) {
+    const brief = String(st?.brief || "").trim();
+    if (brief) lines.push(`- 地点「${name}」：${brief}${st?.round ? `（第 ${st.round} 轮起）` : ""}`);
+  }
+
+  for (const [name, sheet] of Object.entries(input.sheets || {})) {
+    const status = (sheet as any)?.status || {};
+    const bits: string[] = [];
+    if (status.location) bits.push(`在 ${status.location}`);
+    if ((sheet as any)?.dead === true) bits.push("已死");
+    else if (status.health) bits.push(`状态 ${status.health}`);
+    if (bits.length) lines.push(`- 人物「${name}」：${bits.join("；")}`);
+  }
+
+  for (const card of input.cards || []) {
+    const title = String(card?.title || "").trim();
+    if (!title) continue;
+    const cat = String(card?.category || "");
+    if (cat === "item") {
+      const a = card?.appearance || {};
+      const look = [a.form, a.material, a.look, a.marks, a.state]
+        .map((x: unknown) => String(x || "").trim())
+        .filter(Boolean)
+        .join(" / ");
+      if (look) lines.push(`- 物品「${title}」：${look}`);
+    } else if (cat === "faction") {
+      const brief = String(card?.content || "").replace(/\s+/g, "").slice(0, 100);
+      if (brief) lines.push(`- 势力「${title}」：${brief}`);
+    }
+  }
+
+  return lines.slice(0, 40).join("\n");
+}
+
 export function buildDigestPrompt(input: ChapterDigestInput, opts: { strict?: boolean } = {}): string {
   const overflow = (input.overflow || []).filter((x) => x?.who && x?.to);
   /**
@@ -68,34 +124,83 @@ export function buildDigestPrompt(input: ChapterDigestInput, opts: { strict?: bo
    * 漏了就等于那句正文从没发生过。
    */
   const overflowSection = overflow.length
-    ? `
+    ? [
 
-## 这几条装不进表，必须写进纪要（抽取时已确认，别漏）
-${overflow.slice(0, 16).map((x) => `- ${x.who}${x.field ? `·${x.field}` : ""}：${x.to}`).join("\n")}
-
-这几条只说明"发生了什么"，怎么落到这一章里由你按正文写，不许写成清单。`
+        "## 这几条装不进表，必须写进纪要（抽取时已确认，别漏）",
+        ...overflow.slice(0, 16).map((x) => `- ${x.who}${x.field ? `·${x.field}` : ""}：${x.to}`),
+        "",
+        '这几条只说明"发生了什么"，怎么落到这一章里由你按正文写，不许写成清单。',
+      ].join("\n")
     : "";
-  return `你是这部小说的记录员。把这一章完整读一遍，写一份「这一章发生了什么」。
 
-这不是文采摘要，是**事实台账**：
-- 谁做了什么、结果是什么
-- 哪个地方、哪件东西、哪个势力因此变了，变了之后是什么样
-- 留下哪些还没收的线（谁欠谁、谁在找谁、什么还没兑现）
+  /**
+   * 「表里已记」那一段（2026-11-30 晚）。
+   *
+   * **有表才敢让模型别写状态**；表是空的时候反过来——它不写就没人记。
+   * 真机：独立本的表还是空的，模型照着"别重复"写，结果「买下锈铁条」两边都没落下。
+   * 要求它别重复，就得把账本摊开；账本是空的，就不能要求。
+   */
+  const stateRule = input.knownState
+    ? [
+        "## 表格已经记了的，不要再写",
+        "",
+        "系统每轮还会单独抽「状态」写进表：谁在哪、谁死了、东西归谁、哪个地方成了什么样、物品长什么样。",
+        "这些一律以表格为准。你在纪要里再复述一遍，等于给下一章留两个版本，而且你那份永远先过期：",
+        "",
+        "- ✗「他花二十文买下那柄锈铁条」→ 表里有（物品词条 + 背包）",
+        "- ✗「镇武司在渡口设卡」→ 表里有（地点状态）",
+        "- ✗「那把刀断了」→ 表里有（物品外观·状态）",
+        "- ✓「老黄两次躲开刀的事，眼神不对」→ 表里没有，只有这里能记",
+        "- ✓「他认定掌事护着他——这份安心是假的」→ 同上",
+        "",
+        "人做了什么可以写（那是因果的载体），但**做完之后世界变成什么样，交给表**。",
+        "",
+        "## 这一章的表里已经有了下面这些（一个字都不要重复）",
+        input.knownState,
+      ].join("\n")
+    : [
+        "## 这一章的表还是空的（重要）",
+        "",
+        "这一局还没抽出任何状态。也就是说，「谁在哪、什么东西归了谁、哪个地方变成了什么样」",
+        "**现在只有你能记**——你不写，下一章就不知道。",
+        "所以这一章要把状态写清楚，只是别铺陈过程：一句话一件事。",
+      ].join("\n");
 
-## 规矩
-0. **不许照抄正文**。这是最容易犯的错：把开头几百字原样搬过来，看起来像摘要，其实一个字都没总结。
-   判据：除了专名（人名/地名/物名），**连抄不许超过 8 个字**。要换成人话、换个说法。
-1. 只写正文里**确实发生**的，不推测后文，不评价写得好不好。
-2. **表里记不下的也要写**：人的心态转变、城里人开始不信官府、两个人之间隔了一层——
-   这些没有字段可填，就靠你记在这里。这是唯一会记住它们的地方。
-3. **150–300 字**，按时间顺序，不要小标题、不要分点符号。超过 300 字基本就是在复述正文，压回去。
-   写法参照（这是"纪要"，不是"正文"）：
-   ✓「沈观澜在临江渡下船，二十文从老黄手里买下一柄裹布长刀，刀身有崩口和血锈。镇武司巡丁在渡口设卡查军械。当夜他宿在城墙根的旧更房，发现一张写着「北」的粗纸。」
-   ✗「水是浑的，天也是浑的。临江渡口的老栈桥伸进江里……」← 这是抄正文，作废。
-4. 专名照抄（人名、地名、物名），不要替换成「某人」「那个地方」。
-5. 只输出摘要本身，前后不要任何说明、不要标记行。${opts.strict ? `
-6. **上一版直接把正文抄了一段，已作废。** 这一次：全文不许出现正文中的任何一个完整句子；
-   只写"发生了什么变化"，不写景、不写对话、不写动作过程。` : ""}
+  const strictRule = opts.strict
+    ? [
+        "",
+        "7. **上一版直接把正文抄了一段，已作废。** 这一次：全文不许出现正文中的任何一个完整句子；",
+        '   只写"发生了什么变化"，不写景、不写对话、不写动作过程。',
+      ].join("\n")
+    : "";
+
+  return [
+    "你是这部小说的记录员。把这一章完整读一遍，写一份「这一章发生了什么」。",
+    "",
+    "这不是文采摘要，也不是状态的备份——是**只有这里才记得下来的东西**：",
+    "- 谁为了什么做了什么（动机与因果，表格装不下）",
+    "- 谁对谁起了疑、谁信了谁、哪句话没应、哪份好意是假的",
+    "- 留下哪些还没收的线（谁欠谁、谁在找谁、什么还没兑现）",
+    "",
+    stateRule,
+    "",
+    "## 规矩",
+    "0. **不许照抄正文**。这是最容易犯的错：把开头几百字原样搬过来，看起来像摘要，其实一个字都没总结。",
+    "   判据：除了专名（人名/地名/物名），**连抄不许超过 8 个字**。要换成人话、换个说法。",
+    "1. 只写正文里**确实发生**的，不推测后文，不评价写得好不好。",
+    "2. **表里记不下的也要写**：人的心态转变、城里人开始不信官府、两个人之间隔了一层——",
+    "   这些没有字段可填，就靠你记在这里。这是唯一会记住它们的地方。",
+    "3. **150–300 字**，按时间顺序，不要小标题、不要分点符号。超过 300 字基本就是在复述正文，压回去。",
+    '   写法参照（这是"纪要"，不是"正文"）：',
+    "   ✓「沈观澜在临江渡下船，从老黄手里买下一柄裹布长刀。老黄两次躲开刀的事，眼神不对。",
+    "     镇武司巡丁在渡口设卡，他绕栈桥西头上岸。当夜他宿在城墙根的旧更房，发现写着「北」的粗纸。」",
+    '   ✗「水是浑的，天也是浑的。临江渡口的老栈桥伸进江里……」← 这是抄正文，作废。',
+    "4. 专名照抄（人名、地名、物名），不要替换成「某人」「那个地方」。",
+    "5. **最后必须有一段「留下的线」**，格式写：**留下的线**：（内容），一条一句、用分号隔开。",
+    "   这一局里还没兑现的事——谁在找谁、什么东西还没交出来、什么话还没应、谁存着疑心。",
+    "   它只记在这里，别的地方没有，所以**不许省**；实在一条都没有就写「**留下的线**：无」。",
+    "6. 只输出摘要本身，前后不要任何说明、不要标记行。",
+  ].join("\n") + strictRule + `
 
 ## 要总结的这一章
 第 ${input.index} 章 · ${input.title}
@@ -363,37 +468,172 @@ export interface DigestRow {
  * **最高权重**落在三处：放最前面、抬头写「已经发生的事实」、末尾再钉一句不许矛盾。
  * 不写"以下是参考资料"——参考可以不用，事实不能不用。
  */
-export function digestMemorySection(rows: DigestRow[], maxChars = 6000): string {
-  const valid = rows
+/**
+ * 把章纲里「没结的账」那一段摘出来（2026-11-30 晚）。
+ *
+ * 章纲的正文部分会随章数增长被预算裁掉，但**没结的账不能跟着被裁**——
+ * 「谁在找谁」「什么还没兑现」是跨章悬挂的，跟它在第几章产生无关。
+ * 所以注入时要把它单独拎出来，一直挂着，直到兑现。
+ *
+ * 认这几种写法（模型自己会挑一种）：`**留下的线**：` `**未结账**：` `留下的线：`。
+ * 没有这一段就返回空——不硬造。
+ */
+export function splitOpenThreads(digest: string): { body: string; threads: string[] } {
+  const text = String(digest || "").trim();
+  if (!text) return { body: "", threads: [] };
+  const m = text.match(/(?:\*\*)?(留下的线|未结账|没结的账|未收的线|遗留)(?:\*\*)?\s*[：:]\s*([\s\S]+)$/);
+  if (!m) return { body: text, threads: [] };
+  const body = text.slice(0, m.index).trim();
+  const threads = m[2]
+    .split(/[；;。\n]/)
+    .map((s) => s.replace(/^[-·\s]+/, "").trim())
+    .filter((s) => s.length >= 4);
+  return { body: body || text, threads };
+}
+
+/**
+ * 按名字从往期章纲里捞句子（2026-11-30 晚，用户选定「按名字检索原文」）。
+ *
+ * 为什么不先上 embedding：章节记忆的检索键是**专名**（照夜刀、临江渡、裴无咎），
+ * 专名是精确的——命中就是命中。向量在这里反而帮倒忙：「刀断了」和「刀很漂亮」
+ * 余弦很近，但对"接续剧情"是两件完全不同的事。
+ * 向量留给以后那个场景：玩家说「上次那个瘸腿的人」，没有名字可查。
+ *
+ * 每章最多取两句、总字数受预算约束——**宁可少给，不许把预算吃光**。
+ * 返回按章序排列，注入时才读得懂先后。
+ */
+export function recallByNames(
+  rows: DigestRow[],
+  names: string[],
+  budget = 500
+): Array<{ index: number; title: string; lines: string[] }> {
+  const keys = (names || []).map((n) => String(n || "").trim()).filter((n) => n.length >= 2);
+  if (!keys.length) return [];
+  const out: Array<{ index: number; title: string; lines: string[] }> = [];
+  let left = budget;
+  /**
+   * **从最近往前捞**（2026-11-30 真机）。
+   * 原来是按章序从头捞——第 1 章先占满预算，玩家真正要接着的「三章前那件事」
+   * 反而进不来。越近的旧账越可能还没结，先给它们。
+   */
+  for (let i = rows.length - 1; i >= 0 && left > 0; i--) {
+    const r = rows[i];
+    const { body, threads } = splitOpenThreads(r.digest);
+    const bodySents = String(body || "")
+      .split(/(?<=[。！？])/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 8 && keys.some((k) => s.includes(k)));
+    /**
+     * 没结的账优先于叙述句：一句话提到名字，未必和此刻有关；
+     * 但「这件事还没兑现」提到名字，基本就是玩家要找的那条。
+     */
+    const threadSents = threads.filter((t) => keys.some((k) => t.includes(k)));
+    const picked = [...threadSents.slice(0, 1), ...bodySents.slice(0, 1)];
+    if (!picked.length) continue;
+    const lines: string[] = [];
+    for (const s of picked) {
+      // 前缀「【第 k 章】」也要占字数——不算进去的话，预算 200 实际会吐出 300+
+      const cost = s.length + 6;
+      if (cost > left) break;
+      if (lines.includes(s)) continue;
+      lines.push(s);
+      left -= cost;
+    }
+    if (lines.length) out.push({ index: r.index, title: r.title, lines });
+  }
+  // 捞的时候由近及远，注入时按章序读才顺
+  return out.sort((a, b) => a.index - b.index);
+}
+
+export interface MemoryLayers {
+  /** 最近几章**全文**注入。默认 1——"接上"这件事只有上一章真正需要 */
+  recent?: number;
+  /** 当轮相关的名字（人/地/物/势力），用来从更早的章里捞片段 */
+  names?: string[];
+  /** 检索片段的总字数预算 */
+  recallBudget?: number;
+  /** 没结的账往回看几章（更旧的自动淘汰：兑现了就没有了） */
+  threadChapters?: number;
+}
+
+/**
+ * 这一轮要注入的记忆段（2026-11-30 晚重构）。
+ *
+ * 用户判断：「记不记忆差别大不大，要分三类看」——
+ *   · 事实（谁死了、刀断没断）→ **表里已经有**，章纲复述只会和表打架，不注入
+ *   · 接续（上一章收在哪、谁在场）→ 只有最近一章需要，全文给
+ *   · 伏笔（谁欠谁、什么没兑现）→ 跨章悬挂，单独拎出来一直挂着
+ *
+ * 于是常驻从「6000 字预算装到哪算哪、装不下的静默丢掉」变成三层结构：
+ *   上一章全文（~300）+ 没结的账（~300）+ 按名字捞到的片段（≤500）
+ * 更早的章不再整段注入，改成"提到谁就翻谁的旧账"。
+ */
+export function buildMemorySection(rows: DigestRow[], opts: MemoryLayers = {}): string {
+  const valid = (rows || [])
     .filter((r) => String(r.digest || "").trim())
     .sort((a, b) => a.index - b.index);
   if (!valid.length) return "";
 
-  // 从最近往前挑，保证"上一章"一定在里面；太老的先舍
-  const picked: DigestRow[] = [];
-  let budget = maxChars;
-  for (let i = valid.length - 1; i >= 0; i--) {
-    const d = String(valid[i].digest).trim();
-    if (d.length > budget && picked.length > 0) break;
-    picked.unshift(valid[i]);
-    budget -= d.length;
-  }
+  const recentCount = Math.max(1, opts.recent ?? 1);
+  const threadChapters = Math.max(1, opts.threadChapters ?? 4);
+  const recallBudget = Math.max(0, opts.recallBudget ?? 500);
 
-  const body = picked
-    .map((r) => `【第 ${r.index} 章 · ${r.title}】\n${String(r.digest).trim()}`)
+  const recent = valid.slice(-recentCount);
+  const older = valid.slice(0, Math.max(0, valid.length - recentCount));
+  const last = recent[recent.length - 1];
+
+  // 上一章（全文）
+  const recentBlock = recent
+    .map((r) => `### 第 ${r.index} 章 · ${r.title}\n${splitOpenThreads(r.digest).body}`)
     .join("\n\n");
 
-  const last = picked[picked.length - 1];
+  /**
+   * 没结的账：只往回看最近几章。
+   * 不是"全部历史都挂着"——兑现了的那条就没人再写，几章后自然退场。
+   */
+  const threadRows = valid.slice(-threadChapters);
+  const seen = new Set<string>();
+  const threads: string[] = [];
+  for (const r of threadRows) {
+    for (const t of splitOpenThreads(r.digest).threads) {
+      const key = t.slice(0, 10);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      threads.push(`【第 ${r.index} 章】${t}`);
+    }
+  }
+  const threadBlock = threads.length
+    ? `### 没结的账（跨章的，一直挂到兑现为止）
+${threads.slice(0, 16).join("\n")}`
+    : "";
+
+  // 更早的：按名字捞，不整段给
+  const recalled = recallByNames(older, opts.names || [], recallBudget);
+  const recallBlock = recalled.length
+    ? `### 更早的、与此刻有关的（按人名/地名/物名从往期纪要里找到的片段，不是全部）
+${recalled.map((r) => `【第 ${r.index} 章】${r.lines.join("")}`).join("\n")}`
+    : "";
+
   return `## 已经发生的事（长期记忆，最高优先级，不得与之矛盾）
 
-下面是这部小说**已经写完的每一章实际发生了什么**。不是设定、不是参考、不是可能——
-是已经发生的事实。新的一章必须接着它写：
+下面是这部小说**已经写完的**部分实际发生了什么。不是设定、不是参考、不是可能——
+是已经发生的事实。
 
-${body}
-
+${recentBlock}
+${threadBlock ? `\n${threadBlock}\n` : ""}${recallBlock ? `\n${recallBlock}\n` : ""}
 **接续要求**：
 - 上一章收在第 ${last.index} 章。这一章要么直接接着那一刻，要么明确交代中间过了多久。
+- 上面写过的事不许当成没发生。人物不许忘记自己经历过的事。
 - 任何人、任何地方、任何东西，凡在上面写明的状态（活着/死了、在哪、归谁、成了什么样），
   这一章不许写反。要变，就在正文里写清楚怎么变的。
-- 上面写过的事不许当成没发生。人物不许忘记自己经历过的事。`;
+- **但具体状态以「此刻」那一节为准**：纪要是叙述，不复述状态；两边对不上时听「此刻」的。
+- 「没结的账」里写着的，这一章不许当成已经了结。`;
+}
+
+/**
+ * 旧入口（保留名字，行为已升级为分层注入）。
+ * 调用方不传 opts 就是「最近一章 + 无检索」，不会再把更早的散文整段灌进去。
+ */
+export function digestMemorySection(rows: DigestRow[], opts: MemoryLayers = {}): string {
+  return buildMemorySection(rows, opts);
 }

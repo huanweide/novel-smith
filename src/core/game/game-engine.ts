@@ -111,6 +111,7 @@ import {
   buildDigestPrompt,
   canAcceptCompact,
   cleanDigest,
+  describeKnownState,
   digestMemorySection,
   looksCopied,
   shouldWriteDigest,
@@ -868,8 +869,25 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
           goals: ext.goals,
         };
       })(),
-      // 往期章纲（长期记忆，最高权重）——没有就是空串，模板里那一节整段消失
-      memorySection: digestMemorySection(pastDigests),
+      /**
+       * 往期章纲（长期记忆，最高权重）——没有就是空串，模板里那一节整段消失。
+       *
+       * 2026-11-30 晚重构（用户判断：「记不记忆差别大不大，要分三类看」）：
+       * 原来是「按 6000 字预算从最近往前挑，装不下就静默丢」——第 9 章之后的读者
+       * 完全不知道前面发生过什么，而丢掉的没有索引也没有告示。
+       * 现在是三层：上一章全文 + 没结的账 + **按名字从更早的章里捞片段**。
+       *
+       * 检索键只给"这一轮真会出场的东西"：脚下这地方、在场的实体、身上的物品。
+       * 不拿全量世界卡当键——那等于把整本书再检索一遍，捞回来一堆不相干的旧账。
+       */
+      memorySection: digestMemorySection(pastDigests, {
+        recent: 1,
+        names: [
+          sagaPlace,
+          ...Array.from(entityMap.keys()),
+          ...latestItems.map((i) => String(i?.name || "")).filter(Boolean),
+        ],
+      }),
     };
   }
 
@@ -4283,6 +4301,33 @@ export async function writeChapterDigest(
       to: o.to,
     }));
 
+    /**
+     * 表里已经记了什么，摊开给模型看（2026-11-30 晚真机）。
+     *
+     * 只写「表格已经记了的不要再写」没有用：模型不知道表里到底有哪几条，
+     * 于是保守地全写一遍——真机里新提示词下还是出现了「买下锈铁条／二十文／设卡」。
+     * 把账本摊开，它才知道哪些真的不用写。
+     */
+    const sagaForState = await prisma.gameSaga.findUnique({ where: { id: chapter.sagaId } });
+    let snapForState: any = {};
+    try {
+      snapForState = sagaForState?.sourceSnapshot ? JSON.parse(sagaForState.sourceSnapshot) : {};
+    } catch {
+      /* 坏快照当空 */
+    }
+    /**
+     * 卡从**素材池**取，不是从账本取（2026-11-30 晚真机踩到）：
+     * `readNarrative(ext).worldCards` 只有引擎自己建的那几张，独立本里是 0，
+     * 于是「表里已记」整段是空的——模型只好把状态再写一遍。
+     * 玩家在「世界」面板看到的那批卡（导入的素材 + 引擎建的）才是真账本。
+     */
+    const statePool = sagaForState ? await sagaCardPool(sagaForState as any, snapForState) : { cards: [] };
+    const knownState = describeKnownState({
+      places: (parseExtensions(sess?.extensions).places?.states || {}) as Record<string, { brief?: string; round?: number }>,
+      sheets: (sagaForState?.characterSheets as Record<string, any>) || null,
+      cards: statePool.cards as any[],
+    });
+
     const config = await getEffectiveConfig();
     const client = createLLMClient(config);
     const answer = await (client as any)
@@ -4296,6 +4341,7 @@ export async function writeChapterDigest(
               title: chapter.title,
               content: chapter.content,
               overflow,
+              knownState,
             }),
           },
           { role: "user", content: "写这一章的章纲。" },
@@ -4325,7 +4371,7 @@ export async function writeChapterDigest(
         .chat({
           model: config.writerModel,
           messages: [
-            { role: "system", content: buildDigestPrompt({ index: chapter.index, title: chapter.title, content: chapter.content, overflow }, { strict: true }) },
+            { role: "system", content: buildDigestPrompt({ index: chapter.index, title: chapter.title, content: chapter.content, overflow, knownState }, { strict: true }) },
             { role: "user", content: "写这一章的章纲。" },
           ],
           temperature: 0.2,

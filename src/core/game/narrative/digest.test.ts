@@ -11,6 +11,10 @@ import {
   buildCompactPrompt,
   canAcceptCompact,
   pickCompact,
+  splitOpenThreads,
+  describeKnownState,
+  recallByNames,
+  type DigestRow,
 } from "./digest";
 
 /**
@@ -115,15 +119,19 @@ describe("注入提示词：最高权重 + 接续", () => {
     expect(digestMemorySection([{ index: 1, title: "空", digest: "  " }])).toBe("");
   });
 
-  it("章数太多时留最近的，但「上一章」必须在里面", () => {
+  it("章数再多也只全文注入最近一章（更早的走检索，不整段灌）", () => {
     const many = Array.from({ length: 40 }, (_, i) => ({
       index: i + 1,
       title: `第${i + 1}章`,
-      digest: "这一章发生了很多事情。".repeat(20),
+      digest: `第${i + 1}章的独特内容：` + "这一章发生了很多事情。".repeat(20),
     }));
-    const s = digestMemorySection(many, 2000);
+    const s = digestMemorySection(many);
     expect(s).toContain("上一章收在第 40 章");
-    expect(s.length).toBeLessThan(2600);
+    // 只有第 40 章全文进来
+    expect(s).toContain("第40章的独特内容");
+    expect(s).not.toContain("第39章的独特内容");
+    // 预算从"装到哪算哪"变成固定三层，四十章也不会膨胀
+    expect(s.length).toBeLessThan(1200);
   });
 });
 
@@ -151,7 +159,9 @@ describe("接线：写完要用上", () => {
 
   it("生成新一章时把往期章纲读出来", () => {
     expect(engine).toContain('status: "archived", digest: { not: "" }');
-    expect(engine).toContain("memorySection: digestMemorySection(pastDigests)");
+    expect(engine).toContain("digestMemorySection(pastDigests, {");
+    // 检索键：脚下这地方 + 在场实体 + 身上物品（不给全量世界卡）
+    expect(engine).toContain("...Array.from(entityMap.keys()),");
   });
 
   it("提示词模板里有这一段，且被真的替换进上下文", () => {
@@ -423,5 +433,177 @@ describe("cleanDigest：删自述抬头，不删正文", () => {
   it("正文中间的加粗小标题保留（那是内容结构，不是抬头）", () => {
     const t = "沈观澜买了刀。\n**留下的线**：崩口里嵌着什么。";
     expect(cleanDigest(t)).toBe(t);
+  });
+});
+
+/**
+ * 记忆分层（2026-11-30 晚，用户判断：记不记差别要分三类看）。
+ *
+ * 事实（谁死了、刀断没断）表里有，纪要不复述；
+ * 接续（上一章收在哪）只有最近一章需要；
+ * 伏笔（谁欠谁）跨章悬挂，单独拎出来一直挂着。
+ */
+describe("记忆分层：上一章全文 + 没结的账 + 按名字捞片段", () => {
+  const rows: DigestRow[] = [
+    {
+      index: 1,
+      title: "渡口",
+      digest:
+        "沈观澜在临江渡买下照夜刀，刀有崩口。" +
+        "老黄撑船往北去了，船上多了个裹头的人。" +
+        "**留下的线**：崩口里嵌着什么；画像上下巴有痣的是谁。",
+    },
+    {
+      index: 2,
+      title: "虞城",
+      digest:
+        "沈观澜进了虞城，住平安客栈。" +
+        "镇武司掌事把铁条还他。" +
+        "**留下的线**：掌事明早要再问一遍。",
+    },
+    {
+      index: 3,
+      title: "夜访",
+      digest: "沈观澜夜里翻墙出城，没惊动巡丁。周掌柜替他收了尸。",
+    },
+  ];
+
+  it("没结的账从纪要里摘出来，正文不带上那一段", () => {
+    const { body, threads } = splitOpenThreads(rows[0].digest);
+    expect(threads).toContain("崩口里嵌着什么");
+    expect(threads).toContain("画像上下巴有痣的是谁");
+    expect(body).not.toContain("留下的线");
+    expect(body).toContain("买下照夜刀");
+  });
+
+  it("没写「留下的线」的纪要不硬造", () => {
+    const { body, threads } = splitOpenThreads(rows[2].digest);
+    expect(threads).toEqual([]);
+    expect(body).toBe(rows[2].digest);
+  });
+
+  it("注入结构：上一章全文 + 没结的账 + 接续要求", () => {
+    const s = digestMemorySection(rows);
+    expect(s).toContain("第 3 章");
+    expect(s).toContain("周掌柜替他收了尸"); // 上一章全文
+    expect(s).toContain("没结的账");
+    expect(s).toContain("掌事明早要再问一遍"); // 上一章的线
+    expect(s).toContain("崩口里嵌着什么"); // 更早的线，也挂着
+    expect(s).toContain("上一章收在第 3 章");
+  });
+
+  it("更早的章只按名字捞句子，不整段灌", () => {
+    const s = digestMemorySection(rows, { names: ["照夜刀", "老黄"] });
+    expect(s).toContain("更早的、与此刻有关的");
+    expect(s).toContain("照夜刀");
+    // 第 2 章跟这两个名字无关，不该被捞进来
+    expect(s).not.toContain("镇武司掌事把铁条还他");
+    // 第 3 章已经是"上一章全文"，不该在检索段里再出现一次
+    const recall = s.slice(s.indexOf("更早的、与此刻有关的"), s.indexOf("**接续要求**"));
+    expect(recall).not.toContain("翻墙出城");
+  });
+
+  it("没有名字可查时，更早的章一句都不给（不猜）", () => {
+    const s = digestMemorySection(rows, { names: [] });
+    expect(s).not.toContain("更早的、与此刻有关的");
+    expect(s).not.toContain("买下照夜刀");
+  });
+
+  it("名字多了也不会把预算吃光", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      index: i + 1,
+      title: `第${i + 1}章`,
+      digest: `照夜刀在第${i + 1}章又出现了一次，这次是在雪地里。`,
+    }));
+    const s = digestMemorySection(many, { names: ["照夜刀"], recallBudget: 200 });
+    const recalled = s.slice(s.indexOf("更早的、与此刻有关的"), s.indexOf("**接续要求**"));
+    expect(recalled.length).toBeLessThan(260);
+  });
+
+  it("更早的章不会因为「最近一章」的设置被整段带进来", () => {
+    const s = digestMemorySection(rows, { recent: 1 });
+    // 第 1、2 章正文都不进（只可能以「没结的账」的形式出现）
+    expect(s).not.toContain("沈观澜在临江渡买下照夜刀，刀有崩口");
+    expect(s).not.toContain("沈观澜进了虞城，住平安客栈");
+  });
+});
+
+describe("按名字检索：只认专名，不做语义猜测", () => {
+  const rows: DigestRow[] = [
+    { index: 1, title: "a", digest: "照夜刀在雪地里拔出来时，刃口有血锈。天很冷。" },
+    { index: 2, title: "b", digest: "另一把很漂亮的刀挂在墙上，谁都没动它。" },
+  ];
+
+  it("名字命中才捞，语义相近不算", () => {
+    const r = recallByNames(rows, ["照夜刀"]);
+    expect(r).toHaveLength(1);
+    expect(r[0].index).toBe(1);
+    expect(r[0].lines.join("")).toContain("血锈");
+  });
+
+  it("单字名字不当检索键（太容易撞）", () => {
+    expect(recallByNames(rows, ["刀"])).toHaveLength(0);
+  });
+});
+
+/**
+ * 章纲与表的分工（2026-11-30 晚）。
+ *
+ * 判据只有一句：**有表才敢让它别写状态**。
+ * 真机里表是空的（独立本还没抽出状态），模型照着「别重复」写，
+ * 结果「买下锈铁条」两边都没落下——表没记、纪要也没写。
+ */
+describe("章纲：表里有货才叫它别重复", () => {
+  const body = "沈观澜在临江渡买下一根锈铁条。".repeat(20);
+
+  it("表是空的时候，反过来要求它把状态写清楚", () => {
+    const p = buildDigestPrompt({ index: 1, title: "第一章", content: body });
+    expect(p).toContain("表还是空的");
+    expect(p).not.toContain("表格已经记了的");
+  });
+
+  it("表里有货时，摊开给它看，并禁止重复", () => {
+    const p = buildDigestPrompt({
+      index: 1,
+      title: "第一章",
+      content: body,
+      knownState: "- 物品「照夜刀」：三尺直刀 / 刀身泛青 / 断成两截",
+    });
+    expect(p).toContain("表格已经记了的，不要再写");
+    expect(p).toContain("断成两截");
+    expect(p).not.toContain("表还是空的");
+  });
+
+  it("无论表里有没有货，都不许省「留下的线」", () => {
+    const empty = buildDigestPrompt({ index: 1, title: "第一章", content: body });
+    expect(empty).toContain("留下的线");
+    expect(empty).toContain("不许省");
+  });
+});
+
+describe("describeKnownState：把账本摊成几行", () => {
+  it("三类都认：地点状态、人物所在、物品外观", () => {
+    const s = describeKnownState({
+      places: { 临江渡: { brief: "栈桥烧成焦木", round: 12 } },
+      sheets: { 老黄: { status: { location: "北去" } } },
+      cards: [
+        { title: "照夜刀", category: "item", appearance: { form: "三尺直刀", state: "断成两截" } },
+        { title: "镇武司", category: "faction", content: "【眼线部署】在临江渡设了眼线" },
+      ],
+    });
+    expect(s).toContain("地点「临江渡」：栈桥烧成焦木（第 12 轮起）");
+    expect(s).toContain("人物「老黄」：在 北去");
+    expect(s).toContain("物品「照夜刀」：三尺直刀 / 断成两截");
+    expect(s).toContain("势力「镇武司」");
+  });
+
+  it("什么都没有就返回空串（不许出现「（无）」这种占位）", () => {
+    expect(describeKnownState({})).toBe("");
+    expect(describeKnownState({ places: {}, sheets: {}, cards: [] })).toBe("");
+  });
+
+  it("死人不写所在地（写「已死」）", () => {
+    const s = describeKnownState({ sheets: { 沈铁衣: { dead: true, status: { location: "断桥" } } } });
+    expect(s).toContain("已死");
   });
 });
