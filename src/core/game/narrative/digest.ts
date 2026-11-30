@@ -35,7 +35,7 @@ export const DIGEST_MIN_CONTENT = 300;
 /** 章纲字数上限：超过就不是"台账"了，是第二遍正文 */
 export const DIGEST_MAX_CHARS = 900;
 
-export function buildDigestPrompt(input: ChapterDigestInput): string {
+export function buildDigestPrompt(input: ChapterDigestInput, opts: { strict?: boolean } = {}): string {
   const overflow = (input.overflow || []).filter((x) => x?.who && x?.to);
   /**
    * 把表外变更原样列出来，但不许它取代正文：
@@ -58,12 +58,19 @@ ${overflow.slice(0, 16).map((x) => `- ${x.who}${x.field ? `·${x.field}` : ""}�
 - 留下哪些还没收的线（谁欠谁、谁在找谁、什么还没兑现）
 
 ## 规矩
+0. **不许照抄正文**。这是最容易犯的错：把开头几百字原样搬过来，看起来像摘要，其实一个字都没总结。
+   判据：除了专名（人名/地名/物名），**连抄不许超过 8 个字**。要换成人话、换个说法。
 1. 只写正文里**确实发生**的，不推测后文，不评价写得好不好。
 2. **表里记不下的也要写**：人的心态转变、城里人开始不信官府、两个人之间隔了一层——
    这些没有字段可填，就靠你记在这里。这是唯一会记住它们的地方。
-3. 150–300 字，按时间顺序，不要小标题、不要分点符号。
+3. **150–300 字**，按时间顺序，不要小标题、不要分点符号。超过 300 字基本就是在复述正文，压回去。
+   写法参照（这是"纪要"，不是"正文"）：
+   ✓「沈观澜在临江渡下船，二十文从老黄手里买下一柄裹布长刀，刀身有崩口和血锈。镇武司巡丁在渡口设卡查军械。当夜他宿在城墙根的旧更房，发现一张写着「北」的粗纸。」
+   ✗「水是浑的，天也是浑的。临江渡口的老栈桥伸进江里……」← 这是抄正文，作废。
 4. 专名照抄（人名、地名、物名），不要替换成「某人」「那个地方」。
-5. 只输出摘要本身，前后不要任何说明、不要标记行。
+5. 只输出摘要本身，前后不要任何说明、不要标记行。${opts.strict ? `
+6. **上一版直接把正文抄了一段，已作废。** 这一次：全文不许出现正文中的任何一个完整句子；
+   只写"发生了什么变化"，不写景、不写对话、不写动作过程。` : ""}
 
 ## 要总结的这一章
 第 ${input.index} 章 · ${input.title}
@@ -107,6 +114,29 @@ export function cleanDigest(raw: string): string {
   const cut = text.slice(0, DIGEST_MAX_CHARS);
   const lastStop = Math.max(cut.lastIndexOf("。"), cut.lastIndexOf("！"), cut.lastIndexOf("？"));
   return (lastStop > DIGEST_MAX_CHARS * 0.6 ? cut.slice(0, lastStop + 1) : cut).trim();
+}
+
+/**
+ * 这段"纪要"是不是抄了正文（2026-11-30 真跑抓到）。
+ *
+ * 现场：第 1 章正文 4903 字，章纲 890 字——把章纲切成 12 字一段，
+ * **74 段全部能在正文里原样找到（100%）**。所谓长期记忆，其实是正文开头的复述。
+ * 后果不是"写得不好看"：下一章注入的是一段正文，等于没有总结，还白吃 token。
+ *
+ * 判据只看一件事：有没有原样搬运。12 字在中文里已经很有区分度，
+ * 一半以上的片段能在正文里找到 → 判抄。专有名词不影响判定（占比很低）。
+ *
+ * 为什么必须是代码闸：提示词里写"不许照抄"它照样抄——这类质量要求只能靠检测兜底。
+ */
+export function looksCopied(digest: string, content: string, ratio = 0.5): boolean {
+  const d = String(digest || "").replace(/\s+/g, "");
+  const c = String(content || "").replace(/\s+/g, "");
+  if (d.length < 60 || c.length < 200) return false; // 太短，判不准，放过
+  const segs: string[] = [];
+  for (let i = 0; i + 12 <= d.length; i += 12) segs.push(d.slice(i, i + 12));
+  if (!segs.length) return false;
+  const hit = segs.filter((seg) => c.includes(seg)).length;
+  return hit / segs.length > ratio;
 }
 
 export interface DigestRow {

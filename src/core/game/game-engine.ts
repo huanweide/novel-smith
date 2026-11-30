@@ -106,7 +106,7 @@ import { syncRound, capDiscoveries, toRoundSignals, type NarrativeDiscovery } fr
 // 语义层（2026-11-30）：正文 → 变更单 → 四个容器。第一步只接地点状态。
 import { applyFactionChanges, applyItemCardChanges, applySemanticChanges, buildSemanticPrompt, cardNamesFrom, parseSemanticChanges, placeMoodLine, type SemanticChange } from "./narrative/semantic";
 // 章纲 / 长期记忆（2026-11-30）：表格子装不下的，靠这一层记住
-import { buildDigestPrompt, cleanDigest, digestMemorySection, shouldWriteDigest } from "./narrative/digest";
+import { buildDigestPrompt, cleanDigest, digestMemorySection, looksCopied, shouldWriteDigest } from "./narrative/digest";
 import type { DiscoveryKind } from "./discovery-view";
 
 /**
@@ -4295,8 +4295,40 @@ export async function writeChapterDigest(
       })
       .catch(() => null);
 
-    const digest = cleanDigest(typeof answer?.content === "string" ? answer.content : "");
+    let digest = cleanDigest(typeof answer?.content === "string" ? answer.content : "");
     if (!digest) return { written: false, reason: "empty" };
+
+    /**
+     * 抄正文就重来一次（2026-11-30 真跑抓到）。
+     *
+     * 现场：正文 4903 字，章纲 890 字，切成 12 字一段**全部能在正文里原样找到**。
+     * 提示词写「150–300 字、不许照抄」它照样抄了开头八百多字，
+     * 于是"长期记忆"成了正文复述——下一章注入它，等于什么都没记。
+     *
+     * 这类质量要求只能靠检测兜底：判抄 → 用 strict 提示词重试一次 →
+     * 还抄就不写（宁可这一章没有章纲，也不要把正文当记忆灌进下一章）。
+     */
+    if (looksCopied(digest, chapter.content)) {
+      console.warn(`[game/digest] 第 ${chapter.index} 章章纲在抄正文（${digest.length} 字），重试一次`);
+      const retry = await (client as any)
+        .chat({
+          model: config.writerModel,
+          messages: [
+            { role: "system", content: buildDigestPrompt({ index: chapter.index, title: chapter.title, content: chapter.content, overflow }, { strict: true }) },
+            { role: "user", content: "写这一章的章纲。" },
+          ],
+          temperature: 0.2,
+          maxTokens: 700,
+          role: "writer",
+        })
+        .catch(() => null);
+      const again = cleanDigest(typeof retry?.content === "string" ? retry.content : "");
+      if (again && !looksCopied(again, chapter.content)) digest = again;
+      else {
+        return { written: false, reason: "copied" };
+      }
+      console.log(`[game/digest] 第 ${chapter.index} 章章纲重写后 ${digest.length} 字`);
+    }
 
     // 写回前重读：这几十秒里可能已经有人写过（和 NPC 写卡同一个坑）
     const fresh = await prisma.gameSagaChapter.findUnique({

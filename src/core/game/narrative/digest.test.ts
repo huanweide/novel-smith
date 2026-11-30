@@ -6,6 +6,7 @@ import {
   cleanDigest,
   digestMemorySection,
   shouldWriteDigest,
+  looksCopied,
   DIGEST_MAX_CHARS,
 } from "./digest";
 
@@ -198,5 +199,41 @@ describe("表外变更：必须被写进纪要", () => {
     const p = buildDigestPrompt({ index: 4, title: "多", content: "正文。", overflow: many });
     expect(p).toContain("人15");
     expect(p).not.toContain("人16");
+  });
+});
+
+/**
+ * 章纲抄正文（2026-11-30 真跑抓到，100% 原样复制）。
+ *
+ * 现场：正文 4903 字、章纲 890 字，切 12 字一段，74 段全部能在正文里找到。
+ * 「长期记忆」成了正文开头的复述，下一章注入它等于什么都没记。
+ */
+describe("章纲：抄正文要能被认出来", () => {
+  const body =
+    "水是浑的，天也是浑的。临江渡口的老栈桥伸进江里，木板让江水泡得发黑，走上去吱呀作响。" +
+    "你从船头跳下来时，脚底一滑，差点栽进泥里——船家老黄在身后喊了一声，没伸手，等你站稳了才把行李递过来。" +
+    "说是行李，其实就一个包袱，裹着那柄旧布缠柄的长刀。刀鞘早丢了，刀身用三层粗布裹着，像根烧火棍。" +
+    "包袱里还有三十文钱，铜的，磨得发亮，是你身上全部家当。江风卷着水腥气扑过来，渡口上停着七八条船。" +
+    "岸上一条土街，两边挤着脚店、货栈、一家铁匠铺。铁匠铺门口挂着几把锄头，风一吹，叮当响。" +
+    "街口站着两个穿皂衣的汉子，腰里挎刀，正盘问一个挑担的货郎，货郎点头哈腰，把筐盖掀开让他们看。";
+
+  it("把正文开头抄一遍 → 判抄", () => {
+    const digest = body.slice(0, 180);
+    expect(looksCopied(digest, body)).toBe(true);
+  });
+
+  it("真的纪要不判抄", () => {
+    const digest =
+      "沈观澜在临江渡下船，二十文从老黄手里买下一柄裹布长刀，刀身有崩口和血锈。" +
+      "镇武司巡丁在渡口设卡查军械，他避开盘查。当夜宿在城墙根的旧更房，发现一张写着「北」的粗纸。";
+    expect(looksCopied(digest, body)).toBe(false);
+  });
+
+  it("短章纲不判（判不准就放过）", () => {
+    expect(looksCopied("很短的一句。", body)).toBe(false);
+  });
+
+  it("正文太短不判", () => {
+    expect(looksCopied(body.slice(0, 100), "一句话的正文。")).toBe(false);
   });
 });
