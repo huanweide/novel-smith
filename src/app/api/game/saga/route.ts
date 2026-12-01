@@ -82,6 +82,8 @@ export async function POST(req: Request) {
           sourceSnapshot: JSON.stringify(snapshot),
           // 探讨时若指定了主角名，直接作为扮演视角
           playAsName: (body.playAsName || "").trim() || null,
+          // 叙事体制（2026-12-01）：群像制=无固定主角，playAsName 是可空可换的镜头位
+          ensemble: body.ensemble === true,
           rollMode: body.rollMode === "free" ? "free" : "tabletop",
           // 探讨成果里的世界书，就是这一本的世界素材池——开局就能在「世界」里看见
           causality: seedLedger(cardsFromMaterials({ lore }).cards),

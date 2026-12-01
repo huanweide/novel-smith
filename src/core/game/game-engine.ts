@@ -42,6 +42,7 @@ import {
 // 「与此同时」（2026-11-27）：把每拍世界自己长出来的事挑一条给玩家看见，
 // 否则即时演算只发生在后台——事件簿里有，正文里没有，玩家感觉世界是静止的。
 import { describeWorldBeat } from "./world-beat";
+import { effectiveNarrativeMode } from "./ensemble";
 import { describeMarkHint, normalizeMarks, unseenMarksHere } from "./npc-marks";
 import { EMPTY_SIM, setRelation } from "./world-sim";
 // 社会交互（2026-11-17 夜）：玩家与 NPC 共用一批交互函数——引擎每轮让 NPC 自己动。
@@ -858,7 +859,14 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
       maxWords: session.maxWords,
       plotProgress: session.plotProgress,
       // 叙事视点：first 第二人称亲历 | third 第三人称小说镜头 | god 群像上帝/GM
-      narrativeMode: ((saga as any).narrativeMode || "first") as "first" | "third" | "god",
+      // 2026-12-01：群像制（ensemble）下经 effectiveNarrativeMode 映射——
+      // 引擎与提示词只认生效档位，32 个 playAsName 消费点跟着「镜头位」走。
+      narrativeMode: effectiveNarrativeMode(
+        ((saga as any).narrativeMode || "first") as "first" | "third" | "god",
+        !!(saga as any).ensemble,
+        saga.playAsName,
+      ),
+      ensemble: !!(saga as any).ensemble,
       playAsName: saga.playAsName ?? null,
       narrativeContext,
       sagaMeta,
@@ -3166,6 +3174,7 @@ export async function* processGameStart(
   let loreEntries: Array<{ title: string; content: string; category?: string; keys?: unknown; depth?: number; insertionOrder?: number }>;
   let sagaPlayAs: { playAsCharacterId: string | null; playAsName: string | null } | null = null;
   let sagaNarrativeMode: "first" | "third" | "god" = "first";
+  let sagaEnsemble = false;
   // 关系上下文来源（isSaga 分支填充；项目路径无 saga，恒为空 = 不注入关系行）
   let sagaRelSrc: unknown = null;
   let sagaSheetsSrc: unknown = null;
@@ -3182,7 +3191,12 @@ export async function* processGameStart(
       return;
     }
     sagaPlayAs = { playAsCharacterId: saga.playAsCharacterId, playAsName: saga.playAsName };
-    sagaNarrativeMode = ((saga as any).narrativeMode || "first") as "first" | "third" | "god";
+    sagaNarrativeMode = effectiveNarrativeMode(
+      ((saga as any).narrativeMode || "first") as "first" | "third" | "god",
+      !!(saga as any).ensemble,
+      saga.playAsName,
+    );
+    sagaEnsemble = !!(saga as any).ensemble;
     sagaRelSrc = saga.relations;
     sagaSheetsSrc = saga.characterSheets;
     let snap: any = {};
@@ -3296,6 +3310,7 @@ export async function* processGameStart(
     maxWords: 3000,
     plotProgress: 0,
     narrativeMode: sagaNarrativeMode,
+    ensemble: sagaEnsemble,
     playAsName: sagaPlayAs?.playAsName ?? null,
     // R9：开场时还没有因果种子/声明事实/目标（玩家进入后可随时声明）
     causalitySeeds: [],

@@ -277,6 +277,9 @@ export async function PATCH(req: Request, { params }: Params) {
     if (typeof body.playAsCharacterId === "string" || body.playAsCharacterId === null) data.playAsCharacterId = body.playAsCharacterId;
     if (typeof body.playAsName === "string" || body.playAsName === null) data.playAsName = body.playAsName;
     if (body.rollMode === "free" || body.rollMode === "tabletop") data.rollMode = body.rollMode;
+    // 叙事体制（2026-12-01）：群像制开关。开着时 playAsName 语义=「当前镜头位的人」，
+    // 顶栏换跟随走这里，不设死亡闸门、不切章。
+    if (typeof body.ensemble === "boolean") data.ensemble = body.ensemble;
     if (body.narrativeMode === "first" || body.narrativeMode === "third" || body.narrativeMode === "god") {
       data.narrativeMode = body.narrativeMode;
     }

@@ -102,6 +102,8 @@ interface SagaDetail {
   playAsName: string | null;
   /** 叙事视点：first 第二人称亲历 | third 第三人称小说镜头 | god 群像上帝/GM */
   narrativeMode: string;
+  /** 叙事体制（2026-12-01）：true=群像制——无固定主角，playAsName 是可空可换的镜头位 */
+  ensemble?: boolean;
   /** 暗线账本：仅上帝/GM 视角返回真相（其他视角为空数组） */
   secretLedger: Array<{ name: string; owner: string; truth: string; round: number }>;
   /** 好感账：{ 人名: { level, reason } }。此前只有 saga-map 在读，界面从不显示 */
@@ -1805,6 +1807,49 @@ function SagaDetailInner() {
     }
   };
 
+  /**
+   * 群像制开关（2026-12-01）。
+   *
+   * 群像=多视角：没有固定主角，playAsName 语义升级为「当前镜头位的人」——
+   * 可空（跟上帝一样全知）、可随时换（不设死亡闸门、不切章）。
+   * 开群像时若档位还停在「沉浸」（一人称要有一个"此身"才能代入），
+   * 顺同一个请求把档位拨到「小说」——两个 PATCH 合一个，不留中间态。
+   */
+  const setEnsemble = async (on: boolean) => {
+    try {
+      const body: Record<string, unknown> = { ensemble: on };
+      if (on && (saga?.narrativeMode || "first") === "first") body.narrativeMode = "third";
+      const res = await fetch(`/api/game/saga/${sagaId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error("切换失败");
+      toastSuccess(on
+        ? "群像制：没有固定主角，镜头可随时跟随任何人（包括反派）"
+        : "已回到主角制：一人称沉浸扮演回归");
+      load();
+    } catch (e: any) {
+      toastError(e.message || "切换失败");
+    }
+  };
+
+  /** 群像制下换镜头：随时可换，PATCH 一次就生效（下一轮正文从新人续写），不切章 */
+  const setCameraPerson = async (name: string) => {
+    try {
+      const res = await fetch(`/api/game/saga/${sagaId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playAsName: name || null }),
+      });
+      if (!res.ok) throw new Error("切换失败");
+      toastSuccess(name ? `镜头转向「${name}」——下一轮从 TA 那边写` : "已转回群像（不固定跟随）");
+      load();
+    } catch (e: any) {
+      toastError(e.message || "切换失败");
+    }
+  };
+
   const deleteChapter = async (c: SagaChapter) => {
     if (
       !(await confirmDialog({
@@ -2165,9 +2210,11 @@ function SagaDetailInner() {
               {saga.sourceBookName ? `前传：《${saga.sourceBookName}》 · ` : ""}{saga.chapters.length} 章
               {saga.narrativeMode === "god"
                 ? " · 上帝视角（不扮演任何人）"
-                : saga.playAsName
-                  ? ` · ${saga.narrativeMode === "third" ? "跟随" : "扮演"} ${saga.playAsName}`
-                  : ""}
+                : saga.ensemble
+                  ? ` · 群像多视角${saga.playAsName ? ` · 跟随 ${saga.playAsName}` : ""}`
+                  : saga.playAsName
+                    ? ` · ${saga.narrativeMode === "third" ? "跟随" : "扮演"} ${saga.playAsName}`
+                    : ""}
               {activeChapter ? ` · 第 ${round} 轮 · ${totalWords} 字` : ""}
             </p>
           </div>
@@ -2177,17 +2224,19 @@ function SagaDetailInner() {
           <button onClick={() => setShowTutorial(true)} className="zm-topctl" title="怎么玩：模式区别 / 背包世界 / 发现提示">
             <Icon name="lightbulb" size={12} /> 玩法
           </button>
-          {/* 三档玩法：差别在「世界怎么回应你」，不是人称 */}
+          {/* 三档玩法：差别在「世界怎么回应你」，不是人称。
+              群像制（2026-12-01）下没有「沉浸一人称」——没有固定此身可代入，选项收起；
+              老本开着群像又停在沉浸档的，小说档亮着（引擎已映射为小说演）。 */}
           <div
             className="zm-seg"
             title="沉浸（推荐）：以角色身份行动，受距离与条件约束，成败据实结算；小说：第三人称镜头，不合剧情时转为波折而非拒绝；上帝：不扮演任何角色，所述即为事实"
           >
             {([
-              { v: "first", label: "沉浸", icon: "user" },
+              ...(saga.ensemble ? [] : [{ v: "first", label: "沉浸", icon: "user" }] as const),
               { v: "third", label: "小说", icon: "book" },
               { v: "god", label: "上帝", icon: "eye" },
             ] as const).map((m) => {
-              const on = (saga.narrativeMode || "first") === m.v;
+              const on = (saga.narrativeMode || "first") === m.v || (saga.ensemble && m.v === "third" && (saga.narrativeMode || "first") === "first");
               return (
                 <button
                   key={m.v}
@@ -2199,6 +2248,17 @@ function SagaDetailInner() {
               );
             })}
           </div>
+          {/* 叙事体制（2026-12-01）：主角制/群像制。群像=多视角，无固定主角，
+              镜头可随时跟随任何人——多反派视角、主角死了镜头自然挪走，都不用走闸门。 */}
+          <button
+            onClick={() => void setEnsemble(!saga.ensemble)}
+            className={`zm-topctl${saga.ensemble ? " text-[var(--nv-creative)]" : ""}`}
+            title={saga.ensemble
+              ? "群像制（开）：无固定主角，镜头可随时跟随任何人。点这里关掉，回到主角制。"
+              : "群像制（关）：固定一个主角此身。点这里开群像——多视角故事、多反派视角、主角中途退场都不受此身限制。"}
+          >
+            <Icon name="users" size={11} /> {saga.ensemble ? "群像·开" : "群像"}
+          </button>
           {/* 交互模式开关（P0-4）：自由叙事 / 跑团检定 */}
           <select
             value={saga.rollMode || "free"}
@@ -2252,7 +2312,7 @@ function SagaDetailInner() {
           )}
           {/* 扮演选择（2026-11-26 重做）：活着锁死，只有主角死亡判定成立才准换视角。
               此前这里随时可下拉换人＝瞬间换人 bug，与"换人就是换视角、要切下一章"冲突。 */}
-          {saga.narrativeMode !== "god" && saga.playAsCandidates.length > 0 && (
+          {saga.narrativeMode !== "god" && saga.playAsCandidates.length > 0 && !saga.ensemble && (
             <select
               value={saga.playAsName || ""}
               onChange={(e) => {
@@ -2270,6 +2330,23 @@ function SagaDetailInner() {
               </option>
               {protagonistDead && saga.playAsCandidates.filter((c) => c.name !== saga.playAsName).map((c) => (
                 <option key={c.name} value={c.name}>接替：{c.name}{c.role ? `（${c.role}）` : ""}</option>
+              ))}
+            </select>
+          )}
+          {/* 群像制（2026-12-01）：同一个位置换成「跟随」——没有死亡闸门、没有「锁定」字样，
+              随时可换、可空（空=纯群像全知）。 misunderstanding 的根源就是给群像标一个「锁定」的人。 */}
+          {saga.ensemble && saga.narrativeMode !== "god" && saga.playAsCandidates.length > 0 && (
+            <select
+              value={saga.playAsName || ""}
+              onChange={(e) => void setCameraPerson(e.target.value)}
+              title="镜头位：这一段正文以谁为重心。随时可换，可空（空=纯群像全知，不固定跟随任何人）"
+              className="zm-topctl"
+            >
+              <option value="">镜头：群像（不固定跟随）</option>
+              {saga.playAsCandidates.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {`镜头：${c.name}${c.role ? `（${c.role}）` : ""}${c.name === saga.playAsName ? " · 当前" : ""}`}
+                </option>
               ))}
             </select>
           )}

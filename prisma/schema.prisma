@@ -566,6 +566,9 @@ model GameSaga {
   sourceSnapshot    String   @default("")
   // 叙事视点：first 第一人称单一视角（第二人称「你」）| third 第三人称小说视角（镜头跟随）| god 群像上帝/GM（全知多线，不扮演任何人）
   narrativeMode     String   @default("first")
+  // 叙事体制（2026-12-01）：false=主角制（固定此身，换人只走死亡闸门）；true=群像制
+  // （无固定主角，playAsName 语义升级为「当前镜头位的人」，可空、可随时换，不设闸门）
+  ensemble          Boolean  @default(false)
   // 扮演态（P0-3 扩展用）
   playAsCharacterId String? // 扮演的角色卡 id（null=默认主角视角）
   playAsName        String? // 扮演者名快照
