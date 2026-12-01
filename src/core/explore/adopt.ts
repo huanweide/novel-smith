@@ -159,6 +159,18 @@ function readTitle(attrs: string): string {
   return (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? "").trim();
 }
 
+/** 读 kind 属性（2026-12-01）：character=人物（建本入角色表）/ item=武器物品 / world=缺省。
+ *  模型常写成中文（kind="人物"），中文别名一并收。 */
+function readKind(attrs: string): "character" | "item" | "world" | undefined {
+  const m = /kind\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+  const v = (m?.[1] || m?.[2] || m?.[3] || "").trim().toLowerCase();
+  if (v === "character" || v === "item" || v === "world") return v;
+  if (/人物|角色|npc/.test(v)) return "character";
+  if (/物品|武器|道具|装备|法宝/.test(v)) return "item";
+  if (/世界|设定|规则/.test(v)) return "world";
+  return undefined;
+}
+
 /** 没给标题时，从正文第一句摘一个（短、可辨识，不要「AI 建议设定」这种空壳） */
 function titleFrom(content: string): string {
   const first = content.split(/[。！？\n；;]/)[0].trim();
@@ -200,8 +212,10 @@ export function parseAdoptCards(reply: string, step: ExploreStep): AdoptCard[] {
       title: title.slice(0, 60),
       content,
       step,
+      ...(readKind(attrs) ? { kind: readKind(attrs) } : {}),
     });
-    if (cards.length >= 3) break;
+    // 2026-12-01：kind 标记 + 主动扩人物后，一轮可能给出 3-5 张（含人物卡）——上限从 3 放到 6
+    if (cards.length >= 6) break;
   }
 
   return cards;

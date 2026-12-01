@@ -193,7 +193,7 @@ export interface SagaCreatePayload {
   title: string;
   synopsis: string;
   characters: Array<{ name: string; role: string; background: string }>;
-  lore: Array<{ title: string; content: string }>;
+  lore: Array<{ title: string; content: string; category?: string; keys?: string[] }>;
   /**
    * 前置地理骨架（2026-11-28）：一行一条链，最外层在前。
    * 原样传给建本接口，存进快照——开局第一次进地图就是三层。
@@ -202,6 +202,53 @@ export interface SagaCreatePayload {
   outline: string;
   playAsName?: string;
   chapterTitle: string;
+}
+
+/* ────────────────────────────────────────────────────────────
+ * 聊出角色（2026-12-01 用户令）：
+ * 「开局设定能不能聊出角色」——过去只有主角卡会变成角色，聊出来的
+ * 势力头领、旧事仇家全埋在世界书文本里，进游戏后点不了、没好感、没经历。
+ * 现在：人物卡（kind=character，含主角步骤的所有卡）全部写进 characters；
+ * 武器/法宝卡（kind=item）进世界书 category=item，成可画图的物品卡。
+ * AI 在 <ADOPT kind="…"> 上打标；没打标的走启发式兜底（detectCardKind）。
+ * ──────────────────────────────────────────────────────────── */
+
+/** 泛称不算人名（与主角名提取同一份黑名单） */
+const GENERIC_NAMES = /^(主角|主人公|玩家|我|你|某人|伙计|角色|人物|NPC|反派|配角|头领|领袖|BOSS)$/;
+
+/**
+ * 从卡片标题/正文提取人名。
+ * 标题常见三种写法：「晁阙 · 墙王」「人物 · 晁阙」「晁阙」；
+ * 正文常见「名字：晁阙」。都取不到就用标题原文（建本时引擎还会再验）。
+ */
+export function characterNameFrom(title: string, content: string): string {
+  const named = /(?:名字|姓名)\s*[：:]\s*([一-鿿]{1,8})/.exec(content || "");
+  if (named?.[1] && !GENERIC_NAMES.test(named[1])) return named[1];
+  const parts = (title || "").split(/[·:：\-—｜|（(）)\s]+/).map((s) => s.trim()).filter(Boolean);
+  const candidates = parts.filter((s) => !GENERIC_NAMES.test(s) && s.length <= 8);
+  if (candidates.length) {
+    // 「晁阙 · 墙王」取第一段（名在前）；「人物 · 晁阙」取最后一段（泛称已被滤掉）
+    return candidates[0] !== parts[0] ? candidates[0] : candidates[candidates.length - 1];
+  }
+  return (title || "").trim().slice(0, 8);
+}
+
+/** 武器/物品关键词：命中即按物品卡处理（外观五格、可画图、可进背包判定） */
+const ITEM_TITLE_RE = /武器|法宝|装备|兵刃|锤|剑|刀|弓|弩|甲|盾|图腾|珍珠|炮|水晶|药水|法器|道具|金苹果|三叉戟|静滞舱/;
+
+/**
+ * 卡片产物类型判定：AI 的 kind 标记优先，没有就按标题/正文猜。
+ * 判据宁可偏 world 也不要乱入册——人物错了能删，物品错了一背包都是杂物。
+ */
+export function detectCardKind(card: { kind?: string; title: string; content: string; step: ExploreStep }): "character" | "item" | "world" {
+  const k = (card.kind || "").toLowerCase();
+  if (k === "character" || k === "item" || k === "world") return k;
+  const title = card.title || "";
+  const content = card.content || "";
+  if (ITEM_TITLE_RE.test(title) && !/人物/.test(title)) return "item";
+  if (/(?:名字|姓名)\s*[：:]/.test(content) && /身份|称号|背景|外貌|性格|故事/.test(content)) return "character";
+  if (/人物/.test(title)) return "character";
+  return "world";
 }
 
 /**
@@ -229,6 +276,37 @@ export function buildSagaPayload(
         .slice(-1)[0] || "")
     : "";
   const playAsName = opts.playAsName?.trim() || nameFromCard || undefined;
+
+  /**
+   * 聊出角色（2026-12-01）：
+   *  - 「你扮演谁」步骤收下的卡**全部**入角色表（探讨时 AI 常给 3 个候选，
+   *    多视角/群像世界里没被选为扮演的也是活人）；
+   *  - 其余步骤 kind=character 的卡（聊势力/旧事时附带的经典人物）同样入册；
+   *  - 主角排第一，按名字去重。
+   */
+  const characters: SagaCreatePayload["characters"] = [];
+  const seenNames = new Set<string>();
+  const characterCardIds = new Set<string>();
+  const pushCharacter = (card: AdoptedItem, isProtagonist: boolean) => {
+    const name = characterNameFrom(card.title, card.content);
+    if (!name || GENERIC_NAMES.test(name) || seenNames.has(name)) return;
+    seenNames.add(name);
+    characterCardIds.add(card.id);
+    const roleLine = /^身份\s*[：:]?\s*(.+)$/m.exec(card.content || "")?.[1]?.trim();
+    characters.push({
+      name,
+      role: isProtagonist ? "玩家扮演" : (roleLine || card.title.split(/[·:：\-—｜|]+/).map((s) => s.trim()).filter((s) => s && s !== name && !GENERIC_NAMES.test(s))[0] || "人物"),
+      background: card.content || "",
+    });
+  };
+  for (const c of pick(list, ["protagonist"])) pushCharacter(c, c === protagonist);
+  for (const c of list) {
+    if (c.step === "protagonist") continue;
+    if (detectCardKind({ kind: c.kind, title: c.title, content: c.content, step: c.step }) === "character") {
+      pushCharacter(c, false);
+    }
+  }
+
   /**
    * 地理骨架：玩家填了就用他填的；没填就从「地理据点」那几张卡里认——
    * 卡片标题常常就是「东荒 › 天神州 › 天临城」这种写法，直接用。
@@ -243,14 +321,28 @@ export function buildSagaPayload(
     .trim();
   const geoChain = typedChain || fromCards || undefined;
 
+  // 世界书：入册为人物的卡不再进世界书（一张卡两个身位＝双重注入）；
+  // category/keys 从解析结果原样透传（细粒度归位——物品/地理/势力各归各类，
+  // 世界书靠触发词「踩到词就翻出来」）；「你扮演谁」的卡不在 rules 里。
+  const lore = rules
+    .filter((a) => !characterCardIds.has(a.id))
+    .map((a) => {
+      const kind = detectCardKind({ kind: a.kind, title: a.title, content: a.content, step: a.step });
+      const category = a.category || (kind === "item" ? "item" : undefined);
+      return {
+        title: `${WORLD_SETUP_LABELS[a.step]} · ${a.title}`,
+        content: a.content,
+        ...(category ? { category } : {}),
+        ...(a.keys?.length ? { keys: a.keys } : {}),
+      };
+    });
+
   return {
     mode: "explore",
     title: opts.title?.trim() || "未命名世界",
     synopsis: [...world, ...story].length ? joinItems([...world, ...story]) : "",
-    characters: protagonist
-      ? [{ name: playAsName || "主角", role: "玩家扮演", background: protagonist.content }]
-      : [],
-    lore: rules.map((a) => ({ title: `${WORLD_SETUP_LABELS[a.step]} · ${a.title}`, content: a.content })),
+    characters,
+    lore,
     ...(geoChain ? { geoChain } : {}),
     outline: story.length ? joinItems(story) : joinItems(pick(list, ["opening"])),
     playAsName,
@@ -300,20 +392,76 @@ export function primaryIntent(text: string, fallback: ExploreStep): ExploreStep 
 /** 大纲/设定稿解析结果 → 设定卡。每条都按内容归到它该去的步骤。 */
 export function mapOutlineToAdopted(input: {
   characters?: Array<{ name?: string; role?: string; background?: string }>;
-  loreEntries?: Array<{ title?: string; content?: string }>;
+  loreEntries?: Array<{ title?: string; content?: string; category?: string; keys?: string[] }>;
   plotOutline?: string;
 }): AdoptedItem[] {
   const out: AdoptedItem[] = [];
-  const push = (step: ExploreStep, title: string, content: string) => {
+  const push = (
+    step: ExploreStep,
+    title: string,
+    content: string,
+    extra?: { kind?: AdoptedItem["kind"]; category?: string; keys?: string[] },
+  ) => {
     if (!title.trim() || !content.trim()) return;
-    out.push({ id: `import_${out.length}_${Date.now()}`, step, title: title.trim(), content: content.trim(), timestamp: Date.now() });
+    out.push({
+      id: `import_${out.length}_${Date.now()}`,
+      step,
+      title: title.trim(),
+      content: content.trim(),
+      timestamp: Date.now(),
+      ...(extra?.kind ? { kind: extra.kind } : {}),
+      ...(extra?.category ? { category: extra.category } : {}),
+      ...(extra?.keys?.length ? { keys: extra.keys } : {}),
+    });
+  };
+
+  /**
+   * 细粒度归位（2026-12-01 用户令「解析能细致地到对应地方写入」）：
+   * 解析引擎给每条词条带 category（15 类，与游戏世界卡完全同名）——
+   * 用它精确路由，不再靠关键词猜。角色逐个出卡（kind=character）。
+   */
+  const CATEGORY_STEP: Record<string, { step: ExploreStep; kind: AdoptedItem["kind"] }> = {
+    item: { step: "power_system", kind: "item" },
+    geography: { step: "map", kind: "world" },
+    faction: { step: "factions", kind: "world" },
+    magic_system: { step: "power_system", kind: "world" },
+    technique: { step: "power_system", kind: "world" },
+    creature: { step: "worldview", kind: "world" },
+    culture: { step: "worldview", kind: "world" },
+    law: { step: "worldview", kind: "world" },
+    currency: { step: "worldview", kind: "world" },
+    fate_system: { step: "power_system", kind: "world" },
+    physics: { step: "worldview", kind: "world" },
+    public_system: { step: "factions", kind: "world" },
+    history: { step: "plot_thread", kind: "world" },
+    character_relationship: { step: "factions", kind: "world" },
   };
   for (const c of input.characters || []) {
-    push("protagonist", c.name?.trim() || "未名角色", [c.role, c.background].filter(Boolean).join("："));
+    push(
+      "protagonist",
+      c.name?.trim() || "未名角色",
+      [c.role, c.background].filter(Boolean).join("："),
+      { kind: "character" },
+    );
   }
   for (const l of input.loreEntries || []) {
     const text = `${l.title || ""} ${l.content || ""}`;
-    push(primaryIntent(text, "worldview"), l.title?.trim() || "世界设定", l.content?.trim() || "");
+    const routed = l.category ? CATEGORY_STEP[l.category] : undefined;
+    if (routed) {
+      push(routed.step, l.title?.trim() || "世界设定", l.content?.trim() || "", {
+        kind: routed.kind,
+        category: l.category,
+        keys: l.keys,
+      });
+    } else {
+      // 没有 category 的旧解析结果退回关键词路由（兜底）。
+      // 防误入册：关键词路由到「主角」但内容不像人物（没有身份/背景/外貌等标记）的，
+      // 归到世界观——「多视角」这类概念卡混进角色表就是这么来的。
+      let step = primaryIntent(text, "worldview");
+      const looksCharacter = /(名字|姓名)\s*[：:]|身份|称号|外貌|背景故事|性格[:：]/.test(l.content || "");
+      if (step === "protagonist" && !looksCharacter) step = "worldview";
+      push(step, l.title?.trim() || "世界设定", l.content?.trim() || "");
+    }
   }
   if (input.plotOutline?.trim()) push("plot_thread", "事例故事 · 大纲梗概", input.plotOutline);
   return out;

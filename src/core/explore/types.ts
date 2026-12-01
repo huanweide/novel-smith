@@ -277,6 +277,14 @@ export interface AdoptCard {
   content: string;
   step: ExploreStep;
   adopted?: boolean;
+  /**
+   * 产物类型（2026-12-01 用户令「开局设定要能聊出角色」）：
+   *  - character：人物——建本时写进角色表（引擎建人物卡：可点、有好感、有经历）；
+   *  - item：武器/法宝/装备——建本时进世界书 category=item（物品卡：外观五格、可画图）；
+   *  - world（缺省）：世界观/势力/规则——进世界书按步骤分类。
+   * AI 在 <ADOPT kind="…"> 上打标；玩家收卡时可改。建本映射另有启发式兜底（detectCardKind）。
+   */
+  kind?: "character" | "item" | "world";
   /** 打磨卡：标出它要替换的已收设定 id；收下时替换原条而不是新增一条 */
   polishOf?: string;
 }
@@ -288,6 +296,16 @@ export interface AdoptedItem {
   title: string;
   content: string;
   timestamp: number;
+  /** 产物类型（同 AdoptCard.kind，收下时随卡带上） */
+  kind?: "character" | "item" | "world";
+  /**
+   * 世界书分类（2026-12-01 大纲导入细粒度归位）：解析引擎给出的原始 category
+   * （geography/faction/item/…15 类）。建本时原样透传进世界书——
+   * 丢掉它就只能靠关键词猜，「细致地到对应地方写入」就是空话。
+   */
+  category?: string;
+  /** 触发词（解析引擎按原文提取）。世界书靠它「踩到词就翻出来」。 */
+  keys?: string[];
 }
 
 // ============================================================

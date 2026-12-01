@@ -171,7 +171,23 @@ function WorldSetupInner() {
     const cardsContext = prevCards.length
       ? `\n\n【你上一轮给的卡——用户正在看，可能不满意】\n${prevCards.map((c) => `- ${c.title}：${c.content.slice(0, 90)}`).join("\n")}\n用户这一轮若是要换/不满意，就给全新的 3 张，不要重复上面的标题与思路；若只是补充，就照他的话把上面的卡修正成新的。别把设定写进正文却让卡空着。`
       : "";
-    const enriched = `[这一步：${WORLD_SETUP_LABELS[step]}]\n为什么聊：${purpose.why}\n对后面的故事：${purpose.helps}${breadth}${cardsContext}\n\n${apiText}`;
+    // 按世界书聊（2026-12-01 用户令）：已收下的设定就是这个世界的既有事实，
+    // 不注入的话聊到第 5 步模型不知道第 2 步定了什么——会另编一套打架的。
+    // 从旧到新装，超预算先丢最旧的（新收的永远在）。
+    const adoptedList = adoptedRef.current;
+    const adoptedBudget = 2400;
+    let adoptedUsed = 0;
+    const adoptedLines: string[] = [];
+    for (const a of adoptedList) {
+      const line = `- ${a.title}：${a.content.slice(0, 110)}`;
+      if (adoptedUsed + line.length > adoptedBudget) continue;
+      adoptedLines.push(line);
+      adoptedUsed += line.length;
+    }
+    const adoptedContext = adoptedLines.length
+      ? `\n\n【已收下的设定——这是这个世界的既有事实，聊新东西必须与它们咬合】\n${adoptedLines.join("\n")}\n给新卡时引用这些设定里已有的人名/地名/规矩（它们是既成事实，不要改写、不要另编一套）；发现用户的新想法与它们冲突，先指出再给方案。`
+      : "";
+    const enriched = `[这一步：${WORLD_SETUP_LABELS[step]}]\n为什么聊：${purpose.why}\n对后面的故事：${purpose.helps}${breadth}${adoptedContext}${cardsContext}\n\n${apiText}`;
     const mid = `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const history = messagesRef.current
       .filter((m) => m.content && m.content.trim() && !m.streaming)
