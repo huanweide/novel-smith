@@ -84,10 +84,11 @@ describe("世界能自生长：种子入口（持续更新 agent 的 KNOWN-LIMIT
 
   // 2026-11-17 契约升级：种子从「面板本地 useState」搬到「服务端落库」。
   // 旧断言锁的是本地自算——那正是「面板里世界被灭了、正文不知道」的根因，必须改。
-  it("面板的种子走服务端落库，不再在本地 useState 里自算", () => {
+  it("面板的种子走服务端落库，不再在本地 useState 里自算（2026-12-01：只留后果一种模式）", () => {
     expect(panel).toContain('action: "seed"');
-    expect(panel).toContain('mode: "intent"');
+    // 2026-12-01 用户令：删「重后果/重意图」双模式——玩家看不懂区别。种因只走 consequence。
     expect(panel).toContain('mode: "consequence"');
+    expect(panel).not.toContain('mode: "intent"');
     expect(panel).not.toContain("seedIntent(s,");
     expect(panel).not.toContain("setSim(");
   });
@@ -104,11 +105,33 @@ describe("世界能自生长：种子入口（持续更新 agent 的 KNOWN-LIMIT
     expect(route).not.toContain("Math.random()");
   });
 
-  it("说明诚实：后果到期必出、意图只是有机会；且不再宣称「刷新即逝」（已经落库了）", () => {
-    expect(panel).toContain("后果到期必出，意图有机会兑现");
+  it("说明诚实：种下去约两拍成真、进大事记；且不再宣称「刷新即逝」（已经落库了）", () => {
+    // 2026-12-01：意图模式删了，旧文案「后果到期必出，意图有机会兑现」随之删。
+    expect(panel).toContain("约两拍后成真");
     expect(panel).not.toContain("刷新即逝");
     // 反向锁死：必须明写它会进存档，下一轮正文才知道
-    expect(panel).toContain("会写进存档");
+    expect(panel).toContain("正文必须与之相符");
+  });
+
+  it("2026-12-01 重排：无意义选项删了就不许回来", () => {
+    // 「让世界走一步」：世界每轮都自动走一拍（DEFAULT_TICK_EVERY=1），手动按钮只产困惑
+    expect(panel).not.toContain("让世界走一步");
+    expect(panel).not.toContain('action: "tick"');
+    // 「去哪看」过滤：把本来就少的条目再砍一遍，只会更空
+    expect(panel).not.toContain("去哪里看");
+    // 「世界观」手选行：从正文关键词自动认
+    expect(panel).not.toContain("种意图");
+    expect(panel).toContain("detectGenre");
+  });
+
+  it("2026-12-01 作者窗：主角不知道的事也推演出来（面板标「尚不知情」，正文不沾）", () => {
+    // 面板层：unknown 有专门标注
+    expect(panel).toContain("尚不知情");
+    // 路由层：GET/POST 两处都得开 includeUnknown（面板=作者窗）
+    expect(route).toContain("includeUnknown: true");
+    // 正文层铁律不动摇：game-prompts 的 worldFactsSection 不带这个开关（grep 断言）
+    const prompts = read("src/core/game/game-prompts.ts");
+    expect(prompts).toContain("没列在这里的事，就是这个人还不知道的事");
   });
 });
 
@@ -135,10 +158,9 @@ describe("maxloop 批次一 UI 哨兵（2026-11-15，Chair 批次表 B1-1/2/4/9/
     expect(panel).toContain("正文必须与之相符");
   });
 
-  it("B1-4 events/messages 渲染有上限且倒序预计算", () => {
-    expect(panel).toContain("EVENT_CAP");
+  it("B1-4 events/messages 渲染有上限（2026-12-01：大事记 slice(0,30)，往来 MESSAGE_CAP）", () => {
     expect(panel).toContain("MESSAGE_CAP");
-    expect(panel).not.toContain("view.events.slice().reverse().map");
+    expect(panel).toContain("slice(0, 30)");
     expect(panel).not.toContain("view.messages.slice().reverse().map");
   });
 

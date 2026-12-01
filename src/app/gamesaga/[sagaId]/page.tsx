@@ -3338,7 +3338,7 @@ function SagaDetailInner() {
         {showPushDrawer && (
           <>
             <div className="zm-mask" onClick={() => setShowPushDrawer(false)} />
-            <div className="zm-drawer right">
+            <div className="zm-drawer right wide">
               <WorldPushPanel
                 sessionId={sessionId}
                 sagaId={sagaId}

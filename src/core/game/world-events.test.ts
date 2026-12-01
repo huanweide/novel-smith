@@ -98,6 +98,19 @@ describe("信息差：谁知道、知道多少，是算出来的", () => {
     expect(selectKnownEvents([far], outsider)).toHaveLength(0);
   });
 
+  it("作者窗（2026-12-01）：includeUnknown 保留 unknown 并如实标注，正文注入不带它就不受影响", () => {
+    const far = ev({ place: "清河山" });
+    const outsider: WorldViewer = { name: "林舟", place: "东市", acquaintances: ["苏绾"] };
+    // 默认（正文注入路径）：unknown 照旧剔除
+    expect(selectKnownEvents([far], outsider)).toHaveLength(0);
+    // 作者窗：保留且 awareness 原样是 unknown（不许伪装成 heard）
+    const authorView = selectKnownEvents([far], outsider, { includeUnknown: true });
+    expect(authorView).toHaveLength(1);
+    expect(authorView[0].awareness).toBe("unknown");
+    // 正文注入的渲染层兜底：renderWorldFacts 对 unknown 一律跳过（双保险）
+    expect(renderWorldFacts(authorView)).toBe("");
+  });
+
   it("全局事件 —— 听说，不是亲眼（不许写细节）", () => {
     const g = ev({ scope: "global", place: "" });
     const outsider: WorldViewer = { name: "林舟", place: "东市", acquaintances: [] };

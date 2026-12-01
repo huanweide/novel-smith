@@ -291,6 +291,12 @@ export interface SelectOptions {
    * 否则"作者种了一个远方的灭门"会变成"角色凭空全知"，信息差当场归零。
    */
   includeAuthored?: boolean;
+  /**
+   * 作者窗（2026-12-01）：unknown 事件也保留，awareness 原样返回 "unknown"。
+   * 只给**面板**用——作者要看见世界在自己长什么（"主角不知道的事在这里自动推演出来"）；
+   * **正文注入绝不能用**：这条一旦渲染进提示词，信息差当场归零（渲染层铁律见 game-prompts worldFactsSection）。
+   */
+  includeUnknown?: boolean;
 }
 
 export interface KnownEvent {
@@ -313,8 +319,17 @@ export function selectKnownEvents(events: WorldEvent[], viewer: WorldViewer, opt
     const awareness = awarenessOf(viewer, event, { atRound: opts.atRound, witnessPlaces: opts.witnessPlaces });
     // 作者视角：自己种的事必须看得见（否则面板里"种下去就消失"）。
     // 角色视角不豁免——他种在远方的事，角色走到那儿才知道。
-    if (awareness === "unknown" && !(opts.includeAuthored && event.authored)) continue;
-    scored.push({ event, awareness: awareness === "unknown" ? "heard" : awareness });
+    if (awareness === "unknown") {
+      if (opts.includeUnknown) {
+        // 作者窗：原样保留 unknown，由渲染层标注「尚不知情」。只进面板，不进正文。
+        scored.push({ event, awareness: "unknown" });
+        continue;
+      }
+      if (!(opts.includeAuthored && event.authored)) continue;
+      scored.push({ event, awareness: "heard" });
+      continue;
+    }
+    scored.push({ event, awareness });
   }
   scored.sort((a, b) => {
     const aw = AWARENESS_WEIGHT[a.awareness] - AWARENESS_WEIGHT[b.awareness];

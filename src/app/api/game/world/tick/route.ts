@@ -180,11 +180,14 @@ export async function POST(req: NextRequest) {
     const viewerPlace = places.current || "";
     const known = selectKnownEvents(events, { name: viewerName, place: viewerPlace, acquaintances: [] }, {
       atRound: round,
-      maxItems: 12,
-      budgetChars: 1600,
+      maxItems: 20,
+      budgetChars: 3200,
       witnessPlaces: events.map((e) => e.place).filter(Boolean),
       // 面板是作者的窗：自己种下的事必须看得见。角色视角另算（正文注入不带这个开关）。
       includeAuthored: true,
+      // 作者窗（2026-12-01）：主角不知道的事也推演出来给作者看，标「尚不知情」。
+      // 这正是这扇窗存在的意义——正文注入不带这个开关，信息差只在正文层生效。
+      includeUnknown: true,
     });
 
     return NextResponse.json({
@@ -225,10 +228,11 @@ export async function GET(req: NextRequest) {
     const events = ext.worldEvents ? normalizeWorldEvents(ext.worldEvents) : [];
     const known = selectKnownEvents(events, { name: "", place: places.current || "", acquaintances: [] }, {
       atRound: session.currentRound || 0,
-      maxItems: 12,
-      budgetChars: 1600,
+      maxItems: 20,
+      budgetChars: 3200,
       witnessPlaces: events.map((e) => e.place).filter(Boolean),
       includeAuthored: true,
+      includeUnknown: true,
     });
     return NextResponse.json({
       ok: true,

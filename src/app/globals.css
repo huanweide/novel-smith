@@ -2990,6 +2990,8 @@ main.zm-col .btn-primary:hover {
   animation: zm-slide-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .zm-drawer.right { left: auto; right: var(--zm-drawer-offset); border-right: 0; border-left: 1px solid var(--zm-rule); box-shadow: -24px 0 60px -30px rgba(40, 30, 15, 0.5); }
+/* 世界推演窗（2026-12-01）：比普通抽屉宽一截——大事记要当正文读，392px 太挤 */
+.zm-drawer.right.wide { width: 560px; max-width: 94vw; }
 @media (max-width: 1180px) {
   :root { --zm-drawer-left: 0px; --zm-drawer-offset: 0px; }
 }
