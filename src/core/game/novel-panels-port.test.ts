@@ -35,13 +35,13 @@ describe("世界卡工作台（平移 WorldPanel）", () => {
     expect(page).not.toContain("<NarrativeLorePanel");
   });
 
-  it("三栏：板块 196 / 卡片 / 编辑 300", () => {
+  it("三栏：板块 212 / 卡片 / 编辑 344（2026-12-01 大台面字号上调，栏宽随行高放宽）", () => {
     expect(wb).toContain('className="nv-wbw-rail"');
     expect(wb).toContain('className="nv-wbw-mid"');
     expect(wb).toContain('className="nv-wbw-detail"');
     expect(css).toContain(".nv-wbw-rail {");
-    expect(css).toContain("flex: 0 0 196px");
-    expect(css).toContain("flex: 0 0 300px");
+    expect(css).toContain("flex: 0 0 212px");
+    expect(css).toContain("flex: 0 0 344px");
   });
 
   it("15 个板块一个不少（增删分类时这条会红）", () => {

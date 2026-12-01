@@ -469,7 +469,11 @@ export function WorldWorkbench({ sagaId, open, onClose, refreshKey, initialModul
           <section className="nv-wbw-mid">
             <div className="nv-wbw-mid-head">
               <div className="min-w-0">
-                <p className="nv-wbw-mid-t">{moduleLabel(module)}</p>
+                <p className="nv-wbw-mid-t">
+                  {moduleLabel(module)}
+                  <span className="nv-wbw-mid-badge">{inModule.length} 条</span>
+                  {inModule.length === 0 && <span className="nv-wbw-mid-badge zero">空</span>}
+                </p>
                 <p className="nv-wbw-mid-d">{mod.desc}</p>
               </div>
               <button
