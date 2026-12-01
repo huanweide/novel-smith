@@ -359,9 +359,12 @@ const AWARENESS_HEAD: Record<Exclude<Awareness, "unknown">, string> = {
 };
 
 const AWARENESS_RULE: Record<Exclude<Awareness, "unknown">, string> = {
-  present: "你当时就在场，全过程都知道，照实写。",
-  witness: "你在这里看见了后果，但没看见事情怎么发生的——不要编过程。",
-  heard: "你只是听过这个消息，细节不知道——可以让人提起，但不要写成你亲眼见过。",
+  // 2026-12-01：过去用「你…」写口径——小说/群像档下这句会被模型抄进旁白，
+  // 满纸「你」就是这么来的。改成「当事人」的中性说法，一人称契约不受影响
+  //（沉浸档的人称由 persona 契约另立，不靠这里）。
+  present: "当事人当时就在场，全过程都知道，照实写。",
+  witness: "当事人只在这里看见了后果，没看见事情怎么发生的——不要编过程。",
+  heard: "当事人只是听过这个消息，细节不知道——可以让人提起，但不要写成亲眼见过。",
 };
 
 /**

@@ -58,8 +58,19 @@ describe("群像制接线（源码级防回流）", () => {
   });
 
   it("群像 + 小说 = 多视角口径：不框定「只写 TA 感知」，镜头可切到反派与暗处", () => {
-    expect(prompts).toContain("群像多视角口径（第三人称）");
+    expect(prompts).toContain("群像多视角口径（第三人称小说体）");
     expect(prompts).toContain("包括反派与远方的线");
+  });
+
+  it("人称铁律（2026-12-01 用户令「比如其他小说，没有我你他的」）：第三人称档满纸人名，禁我禁你", () => {
+    expect(prompts).toContain("【人称铁律 · 第三人称小说体】");
+    // 旁白禁「我」「你」；选项也用人名开头
+    expect(prompts).toContain("通篇不许出现「我」「你」作叙事人称");
+    expect(prompts).toContain("以人名开头（「沈观澜去客栈打听」）");
+    // 铁律只进第三人称档——沉浸档的第二人称契约不受影响（CRLF 无关断言）
+    expect(prompts.replace(/\r\n/g, "\n")).toContain('const personRule =\n    mode === "third"');
+    // 真的接进了提示词占位符（声明了不接线＝静默失效的老坑）
+    expect(prompts).toContain('narrativeRule + personRule');
   });
 
   it("PATCH 接受 ensemble；创建接受 ensemble；schema 有字段且默认 false（老本零迁移）", () => {

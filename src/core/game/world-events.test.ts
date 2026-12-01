@@ -149,12 +149,16 @@ describe("渲染：亲历 / 此处所见 / 听说，三种口径不许混", () =
     expect(text).toContain("没看见事情怎么发生的");
   });
 
-  it("听说的事明说「不要写成你亲眼见过」——信息差不能靠模型自觉", () => {
+  it("听说的事明说「不要写成亲眼见过」——信息差不能靠模型自觉（2026-12-01 口径改中性「当事人」，不许把「你」漏进小说体旁白）", () => {
     const g = ev({ scope: "global", place: "", text: "北方三城归了黑风寨" });
     const outsider: WorldViewer = { name: "林舟", place: "东市", acquaintances: [] };
     const text = renderWorldFacts(selectKnownEvents([g], outsider));
     expect(text).toContain("听说");
-    expect(text).toContain("不要写成你亲眼见过");
+    expect(text).toContain("不要写成亲眼见过");
+    // 反向锁死：三种口径的规则句里不许再出现第二人称「你」——小说档满纸「你」的源头之一
+    expect(text).not.toContain("你当时");
+    expect(text).not.toContain("你在这里");
+    expect(text).not.toContain("你只是");
   });
 
   it("不知道的事一个字都不出现（这是信息差，不是过滤装饰）", () => {
