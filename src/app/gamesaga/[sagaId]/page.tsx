@@ -302,6 +302,14 @@ function SagaDetailInner() {
   const [activeChapter, setActiveChapter] = useState<SagaChapter | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "generating" | "playing">("idle");
+  /**
+   * 本程会话已收束（2026-12-01）。
+   * 后端对已归档的局会回「游戏已结束」——过去这句直接弹 toast，玩家不知道
+   * 错在哪、该去哪（错的是话术：结束的是**这一章**，不是这本书）。
+   * 现在截获它：置 idle + 顶部横幅（带「去下一章」按钮）。
+   * 归档章正常恢复不会置它；只有"界面还以为在玩、后端已经收束"的 desync 才会亮。
+   */
+  const [sessionEnded, setSessionEnded] = useState(false);
   /** 正在结束本章（AI 写收尾中）—— 用来给按钮单独显示进度，不与普通回合生成混淆 */
   const [endingChapter, setEndingChapter] = useState(false);
   /**
@@ -580,7 +588,7 @@ function SagaDetailInner() {
   const markBufRef = useRef("");
   const firedMarksRef = useRef<Set<string>>(new Set());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<SagaDetail | null> => {
     try {
       const res = await fetch(`/api/game/saga/${sagaId}`);
       const data = await res.json();
@@ -595,10 +603,35 @@ function SagaDetailInner() {
       if (typeof window !== "undefined" && localStorage.getItem(promptKey) !== "1") {
         try { localStorage.setItem(promptKey, "1"); } catch { /* ignore */ }
       }
+      return data.saga as SagaDetail;
     } catch {
       setNotFound(true);
+      return null;
     }
   }, [sagaId]);
+
+  /**
+   * 「游戏已结束」截获（2026-12-01）。
+   *
+   * 触发：玩家在"界面以为在玩、后端已经收束"的章里点了行动——后端回「游戏已结束」。
+   * 过去只弹一句 toast：不解释（结束的是这一章不是这本书）、不给路（没有按钮），
+   * 玩家只能原地点一次错一次。
+   * 现在做三件事：置回看态、刷新并**同步这一章的真实状态**（归档横幅连着
+   * 「去第 N+1 章」按钮一起出现）、toast 说人话。
+   */
+  const markSessionEnded = async () => {
+    setSessionEnded(true);
+    setPendingTurn(null);
+    setStatus("idle");
+    const fresh = await load();
+    const c = activeChapter;
+    if (c && fresh) {
+      const hit = fresh.chapters.find((x) => x.id === c.id);
+      if (hit) setActiveChapter((prev) => (prev && prev.id === hit.id ? { ...prev, ...hit } : prev));
+    }
+  };
+  /** 后端那句「游戏已结束」是识别键：正文行动/掷骰两条路都从这里认 */
+  const isSessionEndedError = (msg: unknown) => String(msg || "").includes("游戏已结束");
 
   useEffect(() => { load(); }, [load]);
 
@@ -634,7 +667,16 @@ function SagaDetailInner() {
   useEffect(() => {
     if (!saga || autoPickedRef.current || activeChapter) return;
     const live = saga.chapters.filter((c) => c.status !== "archived");
-    if (live.length === 0) return;
+    if (live.length === 0) {
+      // 全部章都收束了（2026-12-01 用户令「点开就默认是在下一章」）：
+      // 自动备好下一章——只建一行章记录、落在出发前，**不烧模型**；
+      // 写不写、什么时候写仍由玩家点。第一章都还没有（空书）就不动手。
+      if (saga.chapters.length > 0) {
+        autoPickedRef.current = true;
+        void openNextChapter(saga.chapters[saga.chapters.length - 1].index);
+      }
+      return;
+    }
     // 有可恢复的局就别抢：resumeChapter 会把轮次、背包、地点一起拉回来
     if (live.some((c) => c.sessionId && c.sessionRound > 0)) return;
     autoPickedRef.current = true;
@@ -897,6 +939,7 @@ function SagaDetailInner() {
   // ── 开始本章（开场叙事；saga 模式 start 会重置本章会话，从头开局）──
   const startChapter = async (chapter: SagaChapter, concept?: string) => {
     setActiveChapter(chapter);
+    setSessionEnded(false);
     setStatus("generating");
     setPendingTurn(null);
     setNarrative("");
@@ -1067,6 +1110,11 @@ function SagaDetailInner() {
         setDice({ rolling: false, result: { d100: data.d100, label: data.label, successRate: data.successRate, reasons: data.reasons || [], rerollsLeft: data.rerollsLeft, rerollMax: data.rerollMax } });
       }, 1600);
     } catch (e: any) {
+      if (isSessionEndedError(e?.message)) {
+        void markSessionEnded();
+        toastSuccess("本章已收束——想接着走，点上方「去下一章」");
+        return;
+      }
       toastError(e.message || "掷骰失败");
       setDice(null);
     }
@@ -1195,8 +1243,15 @@ function SagaDetailInner() {
         load();
       });
     } catch (e: any) {
-      if (e.name !== "AbortError") toastError(e.message || "行动失败");
       setPendingTurn(null);
+      if (e.name !== "AbortError" && isSessionEndedError(e?.message)) {
+        // 「游戏已结束」＝这一章的会话已收束（不是整本书完了）。
+        // 不再裸报错：停到回看态，顶部横幅带「去下一章」按钮，toast 说人话。
+        void markSessionEnded();
+        toastSuccess("本章已收束——想接着走，点上方「去下一章」");
+        return;
+      }
+      if (e.name !== "AbortError") toastError(e.message || "行动失败");
       setStatus("playing");
     }
   };
@@ -1313,6 +1368,7 @@ function SagaDetailInner() {
   const resumeChapter = async (chapter: SagaChapter) => {
     if (!chapter.sessionId) return;
     setActiveChapter(chapter);
+    setSessionEnded(false);
     setStatus("generating");
     setStreamed("");
     // 换到另一章：内存里的好感增量属于上一局，留着会算到这一章头上
@@ -1410,6 +1466,7 @@ function SagaDetailInner() {
    */
   const openNextChapter = async (index: number, opts: { create?: boolean } = {}) => {
     setChapterReview(null);
+    setSessionEnded(false);
     const existing = saga?.chapters.find((c) => c.index === index + 1);
     if (existing) {
       // 已经建过：直接坐进去（出发前，不烧模型）
@@ -1550,11 +1607,13 @@ function SagaDetailInner() {
         setExportCompare({ original: originalContent, next: finalContent, chapterId: data.sagaChapterId || null, recap });
       } else {
         setChapterReview(recap);
-        // 收尾不是"故事结束"（2026-11-29）：下一章已经备好了，只是还没开笔
+        // 收尾不是"故事结束"（2026-11-29）：下一章已经备好了，只是还没开笔。
+        // 2026-12-01：指引对准真按钮——正文顶部横幅上那颗「去第 N 章」，
+        // 过去叫「继续下一程」，界面上根本没有叫这个的按钮。
         const nextIdx = (data as { nextChapterIndex?: number }).nextChapterIndex;
         toastSuccess(
           nextIdx
-            ? `收尾写好了，本章归档。第 ${nextIdx} 章已备好——想接着走，点「继续下一程」`
+            ? `收尾写好了，本章归档。第 ${nextIdx} 章已备好——想接着走，点上方「去第 ${nextIdx} 章」`
             : "AI 已为本章写好收尾，本章已归档",
         );
       }
@@ -2706,7 +2765,9 @@ function SagaDetailInner() {
                   <div className="zm-chead-sub" style={{ marginTop: 0 }}>
                     {status === "idle" && activeChapter.status === "archived"
                       ? "本章已收束 · 正文含 AI 收尾"
-                      : saga.narrativeMode === "god" ? "上帝视角 · 目送" : saga.narrativeMode === "third" ? "小说镜头 · 旁观" : "沉浸扮演 · 在此"}
+                      : status === "idle" && sessionEnded
+                        ? "本章已收束（会话已结束）· 这本书还没完"
+                        : saga.narrativeMode === "god" ? "上帝视角 · 目送" : saga.narrativeMode === "third" ? "小说镜头 · 旁观" : "沉浸扮演 · 在此"}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   {/* 阅读设置（第 23 项）：一颗「字」，开三档字号 / 三档行距。
@@ -2864,7 +2925,7 @@ function SagaDetailInner() {
                   />
                 </div>
               )}
-              {status === "idle" && activeChapter.status === "archived" && (
+              {status === "idle" && (activeChapter.status === "archived" || sessionEnded) && (
                 <div className="sticky top-0 z-20 mx-[26px] mb-2 flex shrink-0 items-center gap-2 border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-3 py-1.5 text-[11px] text-[var(--nv-text-tertiary)]">
                   <Icon name="check" size={12} className="text-[var(--nv-creative)]" />
                   <span className="min-w-0 flex-1">

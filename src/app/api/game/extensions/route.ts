@@ -61,7 +61,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "游戏会话不存在" }, { status: 404 });
     }
     if (session.status !== "active") {
-      return NextResponse.json({ ok: false, error: "游戏已结束，无法修改" }, { status: 409 });
+      // 2026-12-01：过去只说「游戏已结束，无法修改」——结束的是这一章的局，
+      // 不是这本书；不指路玩家只能原地点一次错一次。
+      return NextResponse.json({ ok: false, error: "本章已收束，这一局的设置改不了了。回游戏本开下一章后可正常修改。" }, { status: 409 });
     }
 
     const ext = parseExtensions(session.extensions);
