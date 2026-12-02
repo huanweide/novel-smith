@@ -434,6 +434,30 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
         }
       />
 
+      {/* 同人小说：独立功能入口（诡秘之主只是其中一个示例预设） */}
+      <Link
+        href="/fanfic"
+        className="nf-hover-lift group flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-accent)]/30 bg-[var(--nv-surface-2)] px-5 py-4 no-underline"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-[var(--nv-text-primary)]">
+              <Icon name="sparkles" size={14} className="mr-1 inline-block align-text-bottom text-[var(--nv-accent)]" />
+              同人小说
+            </span>
+            <span className="rounded-full border border-[var(--nv-accent)]/40 px-2 py-0.5 text-[10px] tracking-[0.08em] text-[var(--nv-accent)]">
+              独立功能
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+            原作的角色、地图与力量体系先立好，你加进去的那个人才是主角。示例预设：诡秘之主 · 6 位角色 / 11 张世界卡 / 蝴蝶效应法则。
+          </p>
+        </div>
+        <span className="shrink-0 rounded-lg border border-[var(--nv-border-2)] px-3 py-1.5 text-xs text-[var(--nv-text-secondary)] transition-colors group-hover:text-[var(--nv-text-primary)]">
+          进入同人小说 →
+        </span>
+      </Link>
+
       {/* 主区 */}
       <main className="relative z-10 max-w-7xl mx-auto px-6 py-10">
         {loading ? (
@@ -465,6 +489,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <FeatureCard icon="upload" title="导入小说" desc="已有 txt / epub / docx 稿子？导入后直接变成可读可续写的作品，并自动提炼角色、世界观、伏笔" cta="导入我的小说" onClick={() => setNovelImportOpen(true)} />
               <FeatureCard featured icon="sparkles" title="探讨模式" desc="写小说的前置：对话式聊出世界观、角色、势力与情节脉络，聊完进写作台。玩游戏走另一条路——先设定世界，再进去扮演" href="/explore" cta="开始探讨" />
+              <FeatureCard icon="sparkles" title="同人小说" desc="原作的角色、地图与力量体系先立好，你加进去的那个人才是主角。内置示例预设《诡秘之主》，也可以导入自己的原作——小说 / 游戏双模式进入" href="/fanfic" cta="进入同人小说" />
               <FeatureCard icon="book" title="拆书分析" desc="逆向学习别人的结构与文风，不生成正文——想「变成我的作品」请用导入小说" href="/dissect" cta="去拆书" />
               <FeatureCard icon="shield" title="去 AI 味检测" desc="粘贴一段文字，本地扫描机器味、逐段给改法——不需要 API Key 就能用" href="/detector" cta="立刻试试" />
             </div>

@@ -228,7 +228,9 @@ const GENERIC_NAMES = /^(主角|主人公|玩家|我|你|某人|伙计|角色|�
  * 正文常见「名字：晁阙」。都取不到就用标题原文（建本时引擎还会再验）。
  */
 export function characterNameFrom(title: string, content: string): string {
-  const named = /(?:名字|姓名)\s*[：:]\s*([一-鿿]{1,8})/.exec(content || "");
+  // 中文全名常带中点（克莱恩·莫雷蒂 / 慕容·复姓），旧字符类在「·」处截断——
+  // 真机（2026-12-02 同人预设）把主角截成「克莱恩」，身份与关系全跟着错。
+  const named = /(?:名字|姓名)\s*[：:]\s*([一-鿿·]{1,10})/.exec(content || "");
   if (named?.[1] && !GENERIC_NAMES.test(named[1])) return named[1];
   const parts = (title || "").split(/[·:：\-—｜|（(）)\s]+/).map((s) => s.trim()).filter(Boolean);
   const candidates = parts.filter((s) => !GENERIC_NAMES.test(s) && s.length <= 8);

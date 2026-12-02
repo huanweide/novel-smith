@@ -263,6 +263,13 @@ function SagaGateInner() {
               去立世界 →
             </Link>
           </p>
+          {/* 同人捷径：不想从零立世界，就从一个已经立好的原作世界开始（诡秘之主只是示例预设） */}
+          <Link
+            href="/fanfic"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[var(--nv-accent)]/40 bg-[var(--nv-accent-soft)] px-3 py-1.5 text-xs text-[var(--nv-accent)] transition-colors hover:bg-[var(--nv-accent)]/20"
+          >
+            <Icon name="sparkles" size={13} /> 同人小说 · 从原作世界开演
+          </Link>
         </header>
 
         {/* 一、进去之后是这样：先给体验，再给入口（上一版把表单摆这儿，没人知道好玩在哪） */}
