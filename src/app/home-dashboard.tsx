@@ -69,6 +69,8 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
   // 游戏模式书架（2026-12-02 用户令「我的作品内应该分小说和游戏模式」）：
   // 同一次 fetch 把整份列表留下来，作品区下面单独一格书架，不再只藏在游戏门里
   const [sagaShelf, setSagaShelf] = useState<Array<{ id: string; title: string; chapterCount?: number; playAsName?: string | null; updatedAt?: string }>>([]);
+  /** 作品区分层页签（2026-12-02 用户令「小说模式、游戏模式都是作品，分层选择」）：小说 | 游戏 */
+  const [shelfTab, setShelfTab] = useState<"novel" | "game">("novel");
   useEffect(() => {
     let alive = true;
     fetch("/api/game/saga", { cache: "no-store" })
@@ -303,9 +305,16 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           <div className="nf-hero-rise inline-flex items-center gap-2 mb-5 px-3 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[11px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的世界构建引擎
           </div>
-          <h2 className="nf-hero-rise nf-hero-title max-w-3xl text-3xl md:text-5xl font-bold tracking-tight text-foreground leading-[1.2]" style={{ animationDelay: "120ms" }}>
-            先造一个世界，<br className="hidden md:block" />
-            再决定<span className="text-gradient">写成书</span>，还是<span className="text-gradient">走进去</span>。
+          {/* 逐段墨迹浮现（2026-12-02 用户令「进入首页，一些字体慢慢浮现写入」）：
+              一段一个动画单元，delay 递增——整句像被慢慢写出来，而不是一次性砸出来 */}
+          <h2 aria-label="先造一个世界，再决定写成书，还是走进去。" className="nf-hero-title max-w-3xl text-3xl md:text-5xl font-bold tracking-tight text-foreground leading-[1.2]">
+            <span className="nf-ink-in inline-block" style={{ animationDelay: "80ms" }}>先造一个世界，</span>
+            <br className="hidden md:block" />
+            <span className="nf-ink-in inline-block" style={{ animationDelay: "260ms" }}>再决定</span>
+            <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "420ms" }}>写成书</span>
+            <span className="nf-ink-in inline-block" style={{ animationDelay: "540ms" }}>，还是</span>
+            <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "660ms" }}>走进去</span>
+            <span className="nf-ink-in inline-block" style={{ animationDelay: "760ms" }}>。</span>
           </h2>
           <p className="nf-hero-rise nf-hero-sub mt-4 max-w-2xl text-sm leading-relaxed md:text-base" style={{ animationDelay: "240ms" }}>
             世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍。
@@ -476,6 +485,23 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
               <div className="flex items-center gap-2.5">
                 <span className="w-1 h-4 rounded-full bg-primary/70" />
                 <h2 className="text-sm font-semibold tracking-[0.18em] text-[var(--nv-text-secondary)]">我的作品</h2>
+                {/* 分层页签：小说与游戏都是作品——一个格子都不空（旧版书架与作品网格抢同一个
+                    stagger ref，作品卡片永远停在 opacity:0，这就是「必然有一个空空如也」） */}
+                <div className="ml-2 flex items-center gap-0.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-0.5">
+                  {([["novel", "小说", projects.length], ["game", "游戏", sagaShelf.length]] as const).map(([k, label, n]) => (
+                    <button
+                      key={k}
+                      onClick={() => setShelfTab(k)}
+                      className={`rounded-md px-2.5 py-0.5 text-[10.5px] font-medium transition-all duration-200 active:scale-95 ${
+                        shelfTab === k
+                          ? "bg-[var(--nv-creative)]/18 text-[var(--nv-creative)] shadow-sm"
+                          : "text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-primary)] hover:bg-[var(--nv-surface-3)]"
+                      }`}
+                    >
+                      {label} {n}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -498,51 +524,44 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 <span className="text-[11px] text-[var(--nv-text-muted)]">{projects.length} 部</span>
               </div>
             </div>
-            <div ref={staggerRef} className="home-stagger nf-bookshelf grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              <div data-stagger-item data-stagger-index={0} className="home-stagger-item">
-                <NewBookCard />
-              </div>
-              <div data-stagger-item data-stagger-index={0.5} className="home-stagger-item">
-                <ImportBookCard onClick={() => setNovelImportOpen(true)} />
-              </div>
-              {projects.map((p, i) => (
-                <div key={p.id} data-stagger-item data-stagger-index={i + 1} className="home-stagger-item">
-                  <ProjectCard project={p} index={i} onDelete={() => deleteProject(p.id, p.name)} deletingId={deletingId} onRenamed={() => loadProjects()} />
+            {shelfTab === "novel" ? (
+              <div ref={staggerRef} className="home-stagger nf-bookshelf grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                <div data-stagger-item data-stagger-index={0} className="home-stagger-item nf-hover-lift rounded-2xl">
+                  <NewBookCard />
                 </div>
-              ))}
-            </div>
-            {/* ── 游戏模式书架：游戏本也是作品，跟小说并排摆出来 ── */}
-            {sagaShelf.length > 0 && (
-              <div className="mt-10">
-                <div className="mb-4 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-1 h-4 rounded-full bg-[var(--nv-creative)]/70" />
-                    <h2 className="text-sm font-semibold tracking-[0.18em] text-[var(--nv-text-secondary)]">游戏模式</h2>
-                    <span className="text-[10px] text-[var(--nv-text-muted)]">走进去就是玩——世界、正文、地图都在里面</span>
+                <div data-stagger-item data-stagger-index={0.5} className="home-stagger-item nf-hover-lift rounded-2xl">
+                  <ImportBookCard onClick={() => setNovelImportOpen(true)} />
+                </div>
+                {projects.map((p, i) => (
+                  <div key={p.id} data-stagger-item data-stagger-index={i + 1} className="home-stagger-item nf-hover-lift rounded-2xl">
+                    <ProjectCard project={p} index={i} onDelete={() => deleteProject(p.id, p.name)} deletingId={deletingId} onRenamed={() => loadProjects()} />
                   </div>
-                  <Link href="/gamesaga" className="text-[11px] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-creative)] transition-colors inline-flex items-center gap-1">
-                    全部世界 <Icon name="arrowRight" size={11} />
+                ))}
+              </div>
+            ) : (
+              /* 游戏页签：卡片风格与小说书架一致（不用 observer 动画——切页签直接可见，不再有空格子） */
+              <div className="nf-bookshelf grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {sagaShelf.map((g) => (
+                  <Link
+                    key={g.id}
+                    href={`/gamesaga/${g.id}`}
+                    className="nf-hover-lift group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-5"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon name="gamepad" size={14} className="shrink-0 text-[var(--nv-creative)]" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--nv-text-primary)]">{g.title}</span>
+                      <span className="font-mono text-[10px] text-[var(--nv-text-muted)]">{g.chapterCount || 0} 章</span>
+                    </span>
+                    <span className="mt-2 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                      {g.playAsName ? `你扮演${g.playAsName}` : "还没落角色"} · 点开接着玩
+                    </span>
                   </Link>
-                </div>
-                <div ref={staggerRef} className="home-stagger grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {sagaShelf.map((g) => (
-                    <Link
-                      key={g.id}
-                      href={`/gamesaga/${g.id}`}
-                      data-stagger-item
-                      className="home-stagger-item group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--zm-paper)] p-5 transition-colors hover:border-[var(--nv-creative)]/50"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Icon name="gamepad" size={14} className="text-[var(--nv-creative)]" />
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--nv-text-primary)]">{g.title}</span>
-                        <span className="font-mono text-[10px] text-[var(--nv-text-muted)]">{g.chapterCount || 0} 章</span>
-                      </span>
-                      <span className="mt-2 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                        {g.playAsName ? `你扮演${g.playAsName}` : "还没落角色"} · 点开接着玩
-                      </span>
-                    </Link>
-                  ))}
-                </div>
+                ))}
+                {sagaShelf.length === 0 && (
+                  <div className="col-span-full rounded-2xl border border-dashed border-[var(--nv-border-2)] p-10 text-center text-xs text-[var(--nv-text-muted)]">
+                    还没有游戏世界——从探讨模式聊完设定点「以这本书开一局」，或在游戏门一句话开局
+                  </div>
+                )}
               </div>
             )}
           </>

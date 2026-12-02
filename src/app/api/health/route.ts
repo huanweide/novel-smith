@@ -85,5 +85,8 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({ version: LATEST_VERSION, db, llm });
+  // 服务进程启动时间（2026-12-02）：safe-build 每次构建后拉回服务＝进程重启＝它必变。
+  // 前端 NewBuildBanner 轮询它，变了就提示刷新——「更新后旧页面 chunk 404、布局塌」的永久修复。
+  const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+  return NextResponse.json({ version: LATEST_VERSION, startedAt, db, llm });
 }

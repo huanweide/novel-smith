@@ -6198,3 +6198,64 @@ html.theme-xuan {
 .explore-night *::-webkit-scrollbar { width: 8px; height: 8px; }
 .explore-night *::-webkit-scrollbar-thumb { background: rgba(217, 164, 65, 0.22); border-radius: 4px; }
 .explore-night *::-webkit-scrollbar-thumb:hover { background: rgba(217, 164, 65, 0.38); }
+
+/* ============================================================
+   全站悬浮与入场升级（2026-12-02 用户令「悬浮有跳跃与闪动感；字体慢慢浮现写入」）
+   阴影统一走同一 token，识别面积 = 元素真框（inset 无关的 drop-shadow 不再用）。
+   ============================================================ */
+:root {
+  --nf-hover-shadow: 0 14px 34px rgba(0, 0, 0, 0.16), 0 3px 10px rgba(0, 0, 0, 0.10);
+  --nf-hover-lift: -3px;
+}
+/* 卡片/网格项：hover 跳起 + 统一阴影（识别面积就是边框框） */
+.nf-hover-lift {
+  transition: transform 0.22s cubic-bezier(0.22, 0.72, 0.18, 1), box-shadow 0.22s ease, border-color 0.2s ease;
+  will-change: transform;
+}
+.nf-hover-lift:hover {
+  transform: translateY(var(--nf-hover-lift));
+  box-shadow: var(--nf-hover-shadow);
+}
+.nf-hover-lift:active { transform: translateY(-1px) scale(0.99); transition-duration: 0.08s; }
+@media (prefers-reduced-motion: reduce) {
+  .nf-hover-lift:hover { transform: none; }
+}
+/* 主要按钮：扫光（::after 斜向白光滑过）+ 微跳 */
+.btn-creative, .btn-success, .btn-danger, .btn-primary, .btn-ghost {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.18s cubic-bezier(0.22, 0.72, 0.18, 1), box-shadow 0.22s ease, filter 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.btn-creative::after, .btn-success::after, .btn-danger::after, .btn-primary::after, .btn-ghost::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-130%) skewX(-18deg);
+  background: linear-gradient(100deg, transparent 32%, rgba(255, 255, 255, 0.30) 50%, transparent 68%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
+}
+.btn-creative:hover, .btn-success:hover, .btn-danger:hover, .btn-primary:hover, .btn-ghost:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--nf-hover-shadow);
+}
+.btn-creative:hover::after, .btn-success:hover::after, .btn-danger:hover::after, .btn-primary:hover::after, .btn-ghost:hover::after {
+  transform: translateX(130%) skewX(-18deg);
+}
+.btn-creative:active, .btn-success:active, .btn-danger:active, .btn-primary:active, .btn-ghost:active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: 0.08s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-creative:hover, .btn-success:hover, .btn-danger:hover, .btn-primary:hover, .btn-ghost:hover { transform: none; }
+  .btn-creative::after, .btn-success::after, .btn-danger::after, .btn-primary::after, .btn-ghost::after { display: none; }
+}
+/* 首页 hero 逐段墨迹浮现（nf-ink-in：模糊+下沉 → 清晰落位，像字被慢慢写出来） */
+@keyframes nf-ink-in {
+  from { opacity: 0; filter: blur(5px); transform: translateY(7px); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+}
+.nf-ink-in { opacity: 0; animation: nf-ink-in 0.62s cubic-bezier(0.22, 0.72, 0.18, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .nf-ink-in { opacity: 1; animation: none; filter: none; transform: none; }
+}

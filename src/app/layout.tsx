@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { SystemStatusBanner } from "@/components/system-status-banner";
+import { NewBuildBanner } from "@/components/ui/new-build-banner";
 import { ToastProvider } from "@/components/ui/toast";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutProvider } from "@/components/ShortcutProvider";
@@ -74,6 +75,7 @@ if('serviceWorker' in navigator){
           </div>
         </noscript>
         <SystemStatusBanner />
+        <NewBuildBanner />
         <ToastProvider>
           <ShortcutProvider>{children}</ShortcutProvider>
         </ToastProvider>
