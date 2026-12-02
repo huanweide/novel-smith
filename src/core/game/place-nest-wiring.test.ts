@@ -107,9 +107,11 @@ describe("面板：前往与进入分开", () => {
     expect(full).toContain("onClose();");
   });
 
-  it("面包屑可点回上层；所在高亮跟着 currentPlace 走（人换了地方，图不会画错格）", () => {
+  it("面包屑可点回上层；所在高亮跟着权威位置走（props 空时兜底 map API 的 current）", () => {
     expect(full).toContain("onClick={() => enter(b.name)}");
-    expect(full).toContain("const isHere = (name: string) => !!currentPlace && name === currentPlace;");
+    // 真机踩过：page 侧 places 没轮到更新时 props 是空的，「身在」「所在」徽标全空
+    expect(full).toContain('const current = currentPlace || data?.current || "";');
+    expect(full).toContain("const isHere = (name: string) => !!current && name === current;");
   });
 });
 
