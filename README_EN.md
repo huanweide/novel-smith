@@ -23,6 +23,10 @@
 **One-line idea → explore the setting → auto-fill the files → batch-write → export a book**
 
 <p align="center">
+  <img src="docs/screenshots/首页-两道门-主题暗肤.png" alt="Novel Smith home — build a world first, then decide: write it as a book, or step inside" width="820">
+</p>
+
+<p align="center">
   <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ Live demo (full features · no install)</b></a>
   &nbsp;·&nbsp;
   <a href="#quick-start"><b>🚀 One command to run locally</b></a>
@@ -51,6 +55,24 @@ Writing styles, worldviews, character cards, and world-book templates can be app
 ### 🎮 Game Mode — step into the world you wrote
 
 You don't have to write a novel first. In the dedicated world-setting page, chat with the AI to establish the tone, rules, geography, factions, the cost of power, who you play, and an event that already happened. Every step explains *why* it's asked and what it's for; usable results become candidate cards you accept with a click. The game only starts once the world is solid, and the opening follows what you established. Already written a book? Use it as the world's foundation.
+
+### 🎨 Eight interface themes, switched app-wide in one place
+
+Paper & Cinnabar / Warm Paper / Deep Jasmine Night / Dracula / Ink-Gold Study / Nordic Night / Tokyo Night / Catppuccin Mocha — one switch re-skins the home, workbench, game mode, and explore page together. Every palette passes an automated WCAG contrast guard (106 cases across 15 palettes), so dark skins never blur text.
+
+<p>
+  <img src="docs/screenshots/主题画廊-八档.png" alt="Theme gallery: eight palettes" width="760">
+</p>
+
+### 🗺️ Zoned, nested map + AI-illustrated places
+
+The gamebook map is organized by administrative tiers (world › domain › state › city › place), grouped into labeled zones. Clicking elsewhere is travel; clicking where you stand is entering. Each place can get an AI-generated portrait (toggle in Settings).
+
+![Zoned nested map](docs/screenshots/游戏地图-分区嵌套.png)
+
+### 🖌️ Drawing center — every image in one place
+
+Places / characters / items in three columns with select-all, one-click generate, and one-click re-roll, each with a confirmation state. Auto-illustration can be enabled per category; images are stored by name hash, so renaming never triggers a repaint.
 
 ### 🎲 Gamebook Mode — first-person, inside your own novel
 
@@ -85,7 +107,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 - You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) for the full experience; to keep your own private drafts, run locally or deploy your own instance (below);
 - You only write one-off short copy, social posts, or similar throwaway text.
 
-**Current version: v3.1.181** · zero-config local SQLite · 17 built-in starter presets · 172 API routes · MIT licensed
+**Current version: v3.2.0** · zero-config local SQLite · 17 built-in starter presets · 176 API routes · 4602 tests · 8 themes · MIT licensed
 
 ---
 
@@ -186,5 +208,7 @@ MIT licensed — see [LICENSE](LICENSE).
 🔨 If this workshop helped you finish a story, **give it a Star** so more long-form writers can find it.
 
 [![Star](https://img.shields.io/github/stars/huanweide/novel-smith?style=social)](https://github.com/huanweide/novel-smith/stargazers)
+
+[![Star History Chart](https://api.star-history.com/svg?repos=huanweide/novel-smith&type=Date)](https://star-history.com/#huanweide/novel-smith&Date)
 
 > Novel Smith · an AI novel workshop · Local-First · your data stays yours
