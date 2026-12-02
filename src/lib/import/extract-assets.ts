@@ -307,6 +307,9 @@ const IMPOSSIBLE_HEAD = new Set([
   "这", "那", "哪", "什", "怎", "但", "却", "又", "也", "就", "才", "都", "再",
   "很", "太", "更", "最", "还", "已", "将", "被", "把", "让", "使", "令",
   "一", "两", "几", "某", "另", "各", "每", "全", "半", "多", "少", "好", "请",
+  // 真机：临终前说道→「终前」、从那封信说道→「从那封信」、 thereafter 类碎片。
+  // 这些字做人名首字几乎只出现在切分碎片里，补进阻断表。
+  "终", "从", "临", "随", "此", "彼", "当", "每", "先", "后", "便", "即",
 ]);
 
 /** 是否以姓氏开头（复姓优先） */
@@ -515,7 +518,19 @@ export function extractLore(
     });
   }
   out.sort((a, b) => b.mentions - a.mentions);
-  return out.slice(0, max);
+  // 真机（2026-12-02）：「玄冥府」与「北境玄冥府」同时建卡——同一实体，
+  // 短名是长名的子串且出现次数更多。包含关系去重，只留长名（信息更全）。
+  const deduped: LoreCandidate[] = [];
+  for (const c of out) {
+    const coveredByLonger = deduped.some(
+      (d) => d.name !== c.name && d.name.includes(c.name) && d.mentions >= c.mentions * 0.5,
+    );
+    if (coveredByLonger) continue;
+    const shorterOnes = deduped.filter((d) => c.name.includes(d.name) && c.mentions >= d.mentions * 0.5);
+    for (const s of shorterOnes) deduped.splice(deduped.indexOf(s), 1);
+    deduped.push(c);
+  }
+  return deduped.slice(0, max);
 }
 
 function describeType(t: string): string {

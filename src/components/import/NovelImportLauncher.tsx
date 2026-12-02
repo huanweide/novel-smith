@@ -42,6 +42,7 @@ export function NovelImportLauncher({
   const fileRef = useRef<HTMLInputElement>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [imported, setImported] = useState<{ projectId: string; anchorId: string | null } | null>(null);
 
   useEffect(() => {
     if (!open || step !== "pick") return;
@@ -137,10 +138,68 @@ export function NovelImportLauncher({
   const done = useCallback(
     (anchorId: string | null) => {
       if (!ready) return;
-      router.push(anchorId ? `/read/${ready}?node=${anchorId}` : `/read/${ready}`);
+      // 导入完成 → 先选去处：小说模式（阅读/续写）或游戏模式（从这本书派生游戏本）。
+      // 两条路都兼容：游戏本从同一项目派生（derive 会自动搬角色卡/世界书）。
+      setImported({ projectId: ready, anchorId });
     },
-    [ready, router],
+    [ready],
   );
+
+  const enterNovel = useCallback(() => {
+    if (!imported) return;
+    router.push(imported.anchorId ? `/read/${imported.projectId}?node=${imported.anchorId}` : `/read/${imported.projectId}`);
+  }, [imported, router]);
+
+  const enterGame = useCallback(async () => {
+    if (!imported) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await fetch("/api/game/saga", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "derive", projectId: imported.projectId }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setErr(json.error ?? "派生游戏本失败");
+        return;
+      }
+      router.push(`/gamesaga/${json.saga.id}`);
+    } catch {
+      setErr("派生游戏本失败，请重试");
+    } finally {
+      setBusy(false);
+    }
+  }, [imported, router]);
+
+  if (imported) {
+    return (
+      <Modal open={open} onClose={onClose} title="导入完成">
+        <div className="space-y-3 p-1">
+          <p className="text-sm text-[var(--nv-text-secondary)]">小说已导入。接下来想怎么使用这本书？</p>
+          {err && <p className="text-xs text-[var(--nv-creative)]">{err}</p>}
+          <div className="grid gap-2">
+            <button
+              onClick={enterNovel}
+              className="rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-4 text-left hover:border-[var(--nv-accent)]"
+            >
+              <span className="block text-sm font-medium text-[var(--nv-text-primary)]">继续写小说</span>
+              <span className="block text-xs text-[var(--nv-text-tertiary)] mt-1">进入阅读器与章节工作台，接着往下写</span>
+            </button>
+            <button
+              onClick={() => void enterGame()}
+              disabled={busy}
+              className="rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-4 text-left hover:border-[var(--nv-accent)] disabled:opacity-50"
+            >
+              <span className="block text-sm font-medium text-[var(--nv-text-primary)]">{busy ? "正在派生…" : "进入游戏模式"}</span>
+              <span className="block text-xs text-[var(--nv-text-tertiary)] mt-1">从这本书派生游戏本：角色卡与世界书自动带过去</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   if (step === "batch") {
     return (

@@ -167,7 +167,7 @@ export async function POST(request: Request) {
 
         // ── 4. 主角精修（≤8 次调用） ──
         send({ type: "progress", stage: "refine", message: "精修主要角色…", pct: 40 });
-        const cards = await prisma.characterCard.findMany({ where: { projectId, deletedAt: null } });
+        const cards = await prisma.characterCard.findMany({ where: { projectId } });
         // 排序：主角优先（LLM 点名）→ 卡片越完整优先级越低（缺信息的先补）
         const proto = plot.protagonist ?? "";
         const ordered = [...cards].sort((a, b) => {
@@ -185,6 +185,11 @@ export async function POST(request: Request) {
           send({ type: "progress", stage: "refine", message: `精修角色 ${done}/${Math.min(REFINE_MAX, ordered.length)}：${card.name}`, pct });
           const ctx = gatherCharacterEvidence(chapters, card.name);
           if (ctx.length < 100) continue; // 证据不足的不精修（宁缺勿编）
+          // 真机（2026-12-02）：旧导入的垃圾卡（「终前」「从那封信」）名字只是原文里的
+          // 普通词组，在对话标签锚点前从未以专名出现过。判据：原文里「名字+说话动词」
+          // 或「名字+动作动词」一次都没命中 → 跳过，不浪费 LLM 调用、不把垃圾扶正。
+          const nameAsSubject = new RegExp(`${card.name}(?:说道|冷笑|沉声|开口|把|站|走|没有|将|抬|转)`);
+          if (!nameAsSubject.test(chapters.map((c) => c.content).join("\n"))) continue;
           try {
             const r = (await callLLM(
               `你是小说人物分析师。只根据原文证据写角色档案——每一条都必须能在片段里找到依据。\n` +
@@ -213,13 +218,14 @@ export async function POST(request: Request) {
             const prevRel = Array.isArray(card.relationships) ? (card.relationships as Record<string, unknown>[]) : [];
             const mergedRel = [...prevRel.filter((x) => x?.source !== "import-refine"), ...newRel];
 
+            // 幂等：作者已写内容不覆盖，但「导入原文自动识别」是规则草稿占位，允许精修替换。
+            const isDraft = (s: string) => s.includes("导入原文自动识别");
             await prisma.characterCard.update({
               where: { id: card.id },
               data: {
                 role,
-                // 幂等（「再次填表」可重复跑）：只补空白，不覆盖已有内容
-                background: card.background || r.background || "",
-                storyLine: card.storyLine || r.storyLine || "",
+                background: !card.background || isDraft(card.background) ? r.background || "" : card.background,
+                storyLine: !card.storyLine || isDraft(card.storyLine) ? r.storyLine || "" : card.storyLine,
                 dialogueStyle: r.dialogueStyle?.description
                   ? {
                       description: r.dialogueStyle.description,
@@ -253,7 +259,9 @@ export async function POST(request: Request) {
         send({ type: "progress", stage: "world", message: "精修世界卡设定…", pct: 94 });
         const worldEvidence = gatherWorldEvidence(chapters);
         let worldRefined = 0;
-        if (worldEvidence.length > 200) {
+        // 阈值 50：真机测试小说去重后只有 84 字的明确设定段，200 会把整块跳过。
+        // 短样本也值得精修——LLM 调用次数不变，成本恒定。
+        if (worldEvidence.length > 50) {
           try {
             const w = (await callLLM(
               `你是小说世界观分析师。只从原文片段提炼真实设定，每条必须能在片段里找到依据。\n` +
@@ -268,6 +276,12 @@ export async function POST(request: Request) {
               where: { projectId, content: { contains: "导入原文自动识别" } },
               select: { id: true, title: true, keys: true },
             });
+            if (!w.entries || w.entries.length === 0) {
+              send({ type: "progress", stage: "world", message: "世界卡：原文采样里没提炼出可坐实的具体设定（规则草稿保留）", pct: 96 });
+            } else if (!(w.entries ?? []).some((e) => e && e.title && e.content)) {
+              // 真机诊断：模型偶尔用 name/description 而不是 title/content——不猜，报出真实字段
+              send({ type: "progress", stage: "world", message: `世界卡返回值结构异常（已跳过）：${JSON.stringify(w.entries[0]).slice(0, 200)}`, pct: 96 });
+            }
             for (const e of (w.entries ?? []).slice(0, 8)) {
               if (!e.title || !e.content) continue;
               // 匹配已有草稿（同名/同触发词）→ 就地补内容；没有才新建

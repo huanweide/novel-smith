@@ -294,3 +294,24 @@ describe("extractLore · 量词与贪婪切分碎片", () => {
     expect(lore.map((l) => l.name)).toContain("玄天鼎");
   });
 });
+
+describe("真机 e2e 垃圾卡守卫（2026-12-02）", () => {
+  it("「临终前说道」「从那封信」不建角色卡", () => {
+    const text = [
+      "母亲临终前说过，陆家人从不回头。他低声说道：我走了。",
+      "从那封信说道起，事情就变了。陆沉冷笑道：你以为我怕你？",
+      "陆沉把信折好，沉声道：速回剑阁。",
+    ].join("\n");
+    const names = extractCharacters(sampleChapters(repeat(text, 8)), { minMentions: 3 }).map((c) => c.name);
+    for (const bad of ["终前", "从那封信", "从那封"]) expect(names).not.toContain(bad);
+  });
+
+  it("世界卡包含关系去重：玄冥府 / 北境玄冥府只留一条", () => {
+    const text = [
+      "北境玄冥府的火漆印在信上。玄冥府守北境百年。",
+      "剑阁居首，玄冥府守北境。北境玄冥府与剑阁明争暗斗。",
+    ].join("\n");
+    const names = extractLore(sampleChapters(repeat(text, 8)), { minMentions: 3 }).map((l) => l.name);
+    expect(names.filter((n) => n.includes("玄冥府")).length).toBeLessThanOrEqual(1);
+  });
+});
