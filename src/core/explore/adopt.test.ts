@@ -5,6 +5,7 @@ import {
   hasAdoptMarkup,
   parseAdoptCards,
   stripAdoptBlocks,
+  detectCardKind,
 } from "./adopt";
 
 const card = (title: string, body: string) => `<ADOPT title="${title}">${body}</ADOPT>`;
@@ -285,5 +286,48 @@ describe("闭合标签拼错 / 标题带引号 / 超长截断", () => {
     );
     expect(c.content).not.toMatch(/ADOPT/i);
     expect(c.content).toContain("后半句讲这条规矩的代价");
+  });
+});
+
+describe("stripAdoptBlocks 第二形态：引用体卡块（2026-12-02 用户截图实锤）", () => {
+  it("「名」：… 后跟 kind= 行的整块剥掉；正常引用与正文不动", () => {
+    const reply = [
+      "这些结构都收下。下一步我给你搭第一个天命主角。",
+      "> 「三重NTR结构」：每一次NTR都拥有「一人一招一拉一杀与夺劫」三幕推进。",
+      "> kind=\"character\"",
+      "",
+      "这一轮的收束点是选择：是你推给我的诱惑，还是我推给你的诱惑？",
+    ].join("\n");
+    const out = stripAdoptBlocks(reply);
+    expect(out).not.toMatch(/kind=/);
+    expect(out).not.toContain("三重NTR结构");
+    expect(out).toContain("这些结构都收下");
+    expect(out).toContain("这一轮的收束点是选择");
+  });
+
+  it("没有 kind= 指纹的引用（正常行文）绝不误伤", () => {
+    const reply = "他说：「主角」：一个被命运选中的人。这句话要留在正文里。";
+    expect(stripAdoptBlocks(reply)).toContain("被命运选中的人");
+  });
+});
+
+describe("detectCardKind —— 是人就是角色，是物品就是物品，是地区就是地区（2026-12-02 用户令）", () => {
+  it("人称/人字指纹 → character；器物量词 → item；地名尾字/方位 → world", () => {
+    expect(detectCardKind("他是天命主角，出身望族，性格冷峻。", "明暗双轨")).toBe("character");
+    expect(detectCardKind("一把下界合金重锤，锤头刻着旧王的名字，挥动时带风雷。", "王锤")).toBe("item");
+    expect(detectCardKind("位于旧大陆中部，是所有生灵的出生地，四周有高墙。", "出生点")).toBe("world");
+    expect(detectCardKind("冥界，下界基岩之下，永远黑暗。", "冥界")).toBe("world");
+    // 判不出 → undefined（面板归「其他」，不硬猜）
+    expect(detectCardKind("情节分三幕推进，每幕各有一条暗线。", "三幕结构")).toBeUndefined();
+  });
+});
+
+describe("stripAdoptBlocks 收尾：剥卡后不剩空引用骨架", () => {
+  it("剥掉卡块后孤立的 > 行也清掉；有文字的正常引用保留", () => {
+    const reply = "> \n> \n> 「结构」：每一次都三幕推进。\n> kind=\"world\"\n> \n正文第一行。\n> 这是一句有用的引用，要留。";
+    const out = stripAdoptBlocks(reply);
+    expect(out).not.toMatch(/^\s*>\s*$/m);
+    expect(out).toContain("正文第一行");
+    expect(out).toContain("有用的引用");
   });
 });

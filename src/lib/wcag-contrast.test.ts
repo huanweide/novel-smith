@@ -37,10 +37,11 @@ const VARIANT_TOKEN = "muted-on-surface-3";
 
 describe("虚空玻璃主题 · WCAG AA 对比度永久回归", () => {
   it("能从 globals.css 解析出全部十六套主题（防止解析逻辑被改坏却静默通过）", () => {
-    expect(THEMES).toHaveLength(10);
+    expect(THEMES).toHaveLength(11); // 2026-12-02 起含小说探讨页的 .explore-night（墨金书房）
     expect(THEMES.map((t) => t.selector).sort()).toEqual(
       [
         ":root",
+        ".explore-night",
         ".light",
         ".reader-theme-night",
         ".reader-theme-sepia",

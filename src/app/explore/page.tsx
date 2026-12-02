@@ -5,7 +5,6 @@ import Link from "next/link";
 import { BuildConfigPanel } from "@/components/explore/BuildConfigPanel";
 import { AdoptedContentPanel } from "@/components/explore/AdoptedContentPanel";
 import { ChatPanel } from "@/components/explore/ChatPanel";
-import { OutlinePanel } from "@/components/explore/OutlinePanel";
 import { StepProgress } from "@/components/explore/StepProgress";
 import { Icon } from "@/components/ui/icons";
 import type {
@@ -16,6 +15,7 @@ import type {
   AdoptCard,
 } from "@/core/explore/types";
 import { DEFAULT_BUILD_CONFIG, EXPLORE_STEPS, STEP_LABELS, STEP_DESCRIPTIONS, STEP_PROMPTS, EXPLORE_SNAPSHOT_KIND, EXPLORE_SNAPSHOT_VERSION } from "@/core/explore/types";
+import { stripAdoptBlocks, detectCardKind } from "@/core/explore/adopt";
 import { STEP_LUCIDE } from "@/components/explore/step-icons";
 import type { ExploreSnapshot } from "@/core/explore/types";
 import { toastError, toastCreated, toastSubtle } from "@/components/ui/toast";
@@ -44,7 +44,8 @@ export default function ExplorePage() {
   ]);
   const [adopted, setAdopted] = useState<AdoptedItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState<"chat" | "outline">("chat");
+  // 单入口（2026-12-02 用户令「前端也无 2 个入口，这就是小说模式讨论」）：
+  // 「自由讨论 / 大纲」双模式切换删除——粘贴长设定/大纲直接进讨论，解析器一样抽取。
   const [creating, setCreating] = useState(false);
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
   const [showConfig, setShowConfig] = useState(true);
@@ -72,19 +73,7 @@ export default function ExplorePage() {
   const [buildModalOpen, setBuildModalOpen] = useState(false);
   const [buildPrompt, setBuildPrompt] = useState("");
   const [generatePreview, setGeneratePreview] = useState<AdoptedItem[]>([]);
-  const [outlineText, setOutlineText] = useState("");
-  const [enrichPrompt, setEnrichPrompt] = useState("");
-  const [outlineResult, setOutlineResult] = useState<{
-    characters: any[];
-    loreEntries: any[];
-    plotOutline: string;
-  } | null>(null);
-  const [outlineLoading, setOutlineLoading] = useState(false);
-  const [outlineProgress, setOutlineProgress] = useState<{
-    phase: string;
-    current?: number;
-    total?: number;
-  } | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   // ── localStorage 持久化 ──
   const lastSavedRef = useRef<string>("");
@@ -99,8 +88,7 @@ export default function ExplorePage() {
         if (state.config) setConfig(state.config);
         if (state.createdProjectId)
           setCreatedProjectId(state.createdProjectId);
-        // 旧版本存过 mode: "cards"（抽卡已融合进自由讨论），消毒为合法值
-        if (state.mode === "chat" || state.mode === "outline") setMode(state.mode);
+        // 旧版本存过 mode: "cards"/"outline"（双模式已并成一个讨论），直接忽略
         if (state.currentStep) setCurrentStep(state.currentStep);
       }
     } catch {
@@ -148,7 +136,6 @@ export default function ExplorePage() {
           adopted,
           config,
           createdProjectId,
-          mode,
           currentStep,
         });
         if (payload !== lastSavedRef.current) {
@@ -160,12 +147,11 @@ export default function ExplorePage() {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [messages, adopted, config, createdProjectId, mode, currentStep]);
+  }, [messages, adopted, config, createdProjectId, currentStep]);
 
   // ── ref 防抖 guard ──
   const loadingRef = useRef(false);
   const creatingRef = useRef(false);
-  const outlineLoadingRef = useRef(false);
 
   // ─── 发送消息（流式：边写边看，随时能停） ──────────────
   //
@@ -311,7 +297,8 @@ export default function ExplorePage() {
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== mid) return m;
-            const text = (m.content + tail).replace(/\n{3,}/g, "\n\n").trim();
+            // 卡归卡、正文归正文：机器标记块（ADOPT/引用体 kind=）不挂在气泡里恶心人
+            const text = stripAdoptBlocks((m.content + tail).replace(/\n{3,}/g, "\n\n"));
             return {
               ...m,
               content: text || (errorText ? `出错了：${errorText}` : note === "已停止" ? "（已停止）" : "……"),
@@ -353,26 +340,16 @@ export default function ExplorePage() {
     [runChat],
   );
 
-  // 模式切换：切出时给一句提示，避免"点了没反应"的困惑
-  const handleModeChange = useCallback(
-    (m: "chat" | "outline") => {
-      if (m === mode) return;
-      setMode(m);
-      toastSubtle(
-        m === "outline"
-          ? "已切换到大纲模式：粘贴整篇大纲，AI 自动抽取角色与设定"
-          : "已切换到自由讨论：直接聊，聊出设定会变成可收下的卡",
-      );
-    },
-    [mode],
-  );
+  // 模式切换（双入口）已删：探讨页只有一个讨论，粘贴长设定/大纲一样抽取
 
   // ─── 采纳卡片 ──────────────────────────────────────
 
   const handleAdoptCard = useCallback(
     async (card: AdoptCard) => {
-      if (adopted.some((a) => a.title === card.title && a.content === card.content))
-        return;
+      // 防重复采纳（真机：同一张「情缘线」在已采纳列表里出现两张——
+      // 双击/流式重渲染窗口内两次都通过了 state 闭包里的旧 adopted 判断）
+      if (adoptedRef.current.some((a) => a.title === card.title && a.content === card.content)) return;
+      if (adoptStatus[card.id] === "writing") return;
 
       const itemId = `adopt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       setAdoptStatus((prev) => ({ ...prev, [card.id]: "writing" }));
@@ -383,6 +360,9 @@ export default function ExplorePage() {
         title: card.title,
         content: card.content,
         timestamp: Date.now(),
+        // 类型口径（2026-12-02 用户令「是人就是角色，是物品就是物品，是地区就是地区」）：
+        // 模型打的标优先；没打标用启发式兜底，右栏分区与筛选都靠它
+        kind: card.kind ?? detectCardKind(card.content, card.title),
       };
 
       try {
@@ -434,155 +414,55 @@ export default function ExplorePage() {
     [adopted, config, createdProjectId, handleStepChange],
   );
 
-  // ─── 大纲模式 ──────────────────────────────────────
+  // ─── 一键构筑结果确认落库（大纲模式删除后，确认台移到右侧「待确认」区） ──
 
-  const handleOutlineSubmit = useCallback(async () => {
-    if (!outlineText.trim() || outlineLoadingRef.current) return;
-    outlineLoadingRef.current = true;
-    setOutlineLoading(true);
-    setOutlineResult(null);
-    setOutlineProgress({ phase: "starting" });
-
-    try {
-      const res = await fetch("/api/explore/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "outline",
-          message: outlineText,
-          enrichPrompt,
-          config,
-          stream: true,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        const failure = describeHttpError(res.status, errData);
-        toastError(failure.description, failure.title);
-        setOutlineProgress(null);
-        return;
-      }
-
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("无法读取响应流");
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let eventType = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (line.startsWith("event: ")) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith("data: ")) {
-            try {
-              const data = JSON.parse(line.slice(6));
-              if (eventType === "progress") setOutlineProgress(data);
-              else if (eventType === "done") {
-                setOutlineResult(data);
-                setOutlineProgress(null);
-                setMessages((prev) => [
-                  ...prev,
-                  {
-                    role: "agent",
-                    content:
-                      data.reply || "大纲已整理完成。请确认后写入项目。",
-                  },
-                ]);
-              } else if (eventType === "error") {
-                throw new Error(data.error || "处理失败");
-              }
-            } catch (parseErr: any) {
-              if (parseErr.message && !parseErr.message.includes("JSON"))
-                throw parseErr;
-            }
-          }
-        }
-      }
-    } catch (err: any) {
-      const failure = describeStreamError(err);
-      if (failure) toastError(failure.description, failure.title);
-      setOutlineProgress(null);
-    } finally {
-      outlineLoadingRef.current = false;
-      setOutlineLoading(false);
-    }
-  }, [outlineText, enrichPrompt, config]);
-
-  // ─── 确认写入项目 ──────────────────────────────────
-
-  const handleOutlineConfirm = useCallback(async () => {
-    if (!outlineResult || creatingRef.current) return;
+  const handleConfirmPending = useCallback(async () => {
+    if (!generatePreview.length || creatingRef.current) return;
     creatingRef.current = true;
-    setCreating(true);
+    setConfirming(true);
 
     try {
-      let pid = createdProjectId;
-
-      if (!pid) {
-        // 首次确认：建项目骨架 + 批量写入三卡（一次请求，不再逐条 HTTP）
+      const all = [...adopted, ...generatePreview];
+      if (!createdProjectId) {
+        // 首次确认：建项目骨架 + 批量写入全部设定（已采纳 + 待确认一次落库）
         const res = await fetch("/api/explore/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ config, adopted, mode: "direct", outline: outlineResult, rawOutlineText: outlineText }),
+          body: JSON.stringify({ config, adopted: all, mode: "direct" }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "创建失败");
-        pid = data.projectId;
-        setCreatedProjectId(pid);
+        setCreatedProjectId(data.projectId);
       } else {
-        // 已有项目：批量追加（求同存异 upsert，结构化直写，不再二次解析）
+        // 已有项目：把待确认项 upsert 追加
         const res = await fetch("/api/explore/adopt-batch", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: pid, ...outlineResult }),
+          body: JSON.stringify({
+            projectId: createdProjectId,
+            characters: generatePreview
+              .filter((p) => p.kind === "character" || p.step === ("protagonist" as ExploreStep))
+              .map((p) => ({ name: p.title, background: p.content })),
+            loreEntries: generatePreview
+              .filter((p) => (p.kind ?? "world") !== "character" && p.step !== ("protagonist" as ExploreStep))
+              .map((p) => ({ title: p.title, content: p.content, kind: p.kind })),
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "写入失败");
       }
 
-      // 追加到已采纳列表（右侧面板展示，便于核对写入了什么）
-      const newItems: AdoptedItem[] = [];
-      const ts = Date.now();
-      (outlineResult.characters || []).forEach((c: any, i: number) => {
-        newItems.push({
-          id: `ol_char_${ts}_${i}`,
-          step: c.role === "protagonist" ? ("protagonist" as ExploreStep) : ("free_talk" as ExploreStep),
-          title: c.name,
-          content: c.background || "",
-          timestamp: ts,
-        });
-      });
-      (outlineResult.loreEntries || []).forEach((l: any, i: number) => {
-        newItems.push({
-          id: `ol_lore_${ts}_${i}`,
-          step: "worldview" as ExploreStep,
-          title: l.title,
-          content: l.content || "",
-          timestamp: ts,
-        });
-      });
-      setAdopted((prev) => [...prev, ...newItems]);
-
-      // AI 构筑的「待确认」项已随 outlineResult 落库，清空待确认区
+      // 待确认项转正
+      setAdopted((prev) => [...prev, ...generatePreview]);
       setGeneratePreview([]);
-
       toastCreated(config.novelName || "小说项目", "项目");
     } catch (err: any) {
       toastError(err?.message || "写入失败");
     } finally {
       creatingRef.current = false;
-      setCreating(false);
+      setConfirming(false);
     }
-  }, [outlineResult, config, createdProjectId, adopted, outlineText]);
+  }, [generatePreview, adopted, config, createdProjectId]);
 
   // ─── 一键AI构建 ────────────────────────────────────
 
@@ -629,19 +509,12 @@ export default function ExplorePage() {
           });
         });
         setGeneratePreview(preview);
-        // ③ 切到 outline 模式完整预览 + 确认写入
-        setOutlineResult({
-          characters: data.characters || [],
-          loreEntries: data.loreEntries || [],
-          plotOutline: data.plotOutline || "",
-        });
-        setOutlineProgress(null);
-        setMode("outline");
+        // ② 右侧「AI 构筑结果 · 待确认」区就是确认台：核对 → 点「确认写入项目」
         setMessages((prev) => [
           ...prev,
           {
             role: "agent",
-            content: data.reply || `已按${direction?.trim() ? `「${direction.trim().slice(0, 30)}」方向` : "你的配置"}生成 ${preview.length} 项设定，请在右侧「待确认」核对，满意后点「确认写入项目」。`,
+            content: data.reply || `已按${direction?.trim() ? `「${direction.trim().slice(0, 30)}」方向` : "你的配置"}生成 ${preview.length} 项设定，已在右侧「AI 构筑结果 · 待确认」摆好——核对后点「确认写入项目」。`,
           },
         ]);
       } else {
@@ -703,8 +576,6 @@ export default function ExplorePage() {
       }
       // 导入的是「开局探讨结果」：尚未创建产物，重置创建相关的临时态
       setCreatedProjectId(null);
-      setOutlineResult(null);
-      setOutlineProgress(null);
       setGeneratePreview([]);
       lastSavedRef.current = "";
       toastSubtle(`已导入探讨结果：${Array.isArray(snap.adopted) ? snap.adopted.length : 0} 项设定 · ${Array.isArray(snap.messages) ? snap.messages.length : 0} 条对话`);
@@ -753,22 +624,20 @@ export default function ExplorePage() {
     (item: AdoptedItem) => {
       const prompt = `我想深入探讨这个已经采纳的设定：\n【${STEP_LABELS[item.step]}】${item.title}\n${item.content}\n\n请从以下角度帮我展开、打磨它，让它更扎实、更有戏剧张力：\n1. 这个设定的内在逻辑与潜在矛盾\n2. 它和当前世界观/其他已采纳设定的咬合点\n3. 能衍生出的具体情节钩子或冲突\n4. 如果打磨出值得采纳的新子设定，请在末尾用 <ADOPT title="...">...</ADOPT> 块输出。`;
 
-      // 切回对话模式并定位到该步骤，让用户直接看到这次深挖
-      if (mode !== "chat") setMode("chat");
+      // 切到该步骤，让用户直接看到这次深挖
       setCurrentStep(item.step);
       void runChat(prompt, `深入探讨：${item.title}`, { step: item.step });
     },
-    [mode, runChat],
+    [runChat],
   );
 
-  // 点击引导条的示例提问：先切回对话模式，确保用户看得到这次发送（大纲模式下消息会发到后台却看不见）
+  // 点击引导条的示例提问：直接发送（单入口后没有「发到后台却看不见」的坑了）
   const handleGuideSend = useCallback((text: string) => {
-    if (mode !== "chat") setMode("chat");
     handleSend(text);
-  }, [mode, handleSend]);
+  }, [handleSend]);
 
   return (
-    <div className="h-screen flex flex-col bg-[var(--nv-void)] text-[var(--nv-text-secondary)] animate-in fade-in overflow-hidden">
+    <div className="explore-night h-screen flex flex-col bg-[var(--nv-void)] text-[var(--nv-text-secondary)] animate-in fade-in overflow-hidden">
       {/* ── 步骤切换大字过渡（全屏居中闪现 1.75s） ── */}
       {stepFlash && (
         <div key={stepFlash.seq} className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center">
@@ -795,38 +664,19 @@ export default function ExplorePage() {
               <Icon name="arrowLeft" size={18} />
             </Link>
             <div className="flex items-center gap-2.5">
-              <Icon name="target" size={20} className="text-[var(--nv-primary)]" />
-              <h1 className="text-base font-bold text-[var(--nv-text-primary)]">探讨模式</h1>
+              <Icon name="target" size={20} className="text-[var(--nv-creative)]" />
+              <h1 className="text-base font-bold text-[var(--nv-text-primary)]">小说探讨</h1>
             </div>
-            <span className="hidden text-[10px] text-[var(--nv-text-tertiary)] sm:inline">
-              跟 AI 聊着就把小说世界建好了
+            <span
+              className="rounded-full border px-2 py-0.5 text-[9.5px] tracking-wider"
+              style={{ borderColor: "rgba(217,164,65,.35)", color: "var(--nv-creative)" }}
+              title="这就是小说模式的讨论——聊出设定、收卡、生成项目，一条路"
+            >
+              小说模式讨论
             </span>
-          </div>
-          {/* 全局模式切换 */}
-          <div className="mr-2 flex items-center gap-0.5 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-0.5">
-            {(["chat", "outline"] as const).map((m) => {
-              const active = mode === m;
-              const labels: Record<string, React.ReactNode> = { chat: <span className="flex items-center gap-1"><Icon name="message" size={12} /> 自由讨论</span>, outline: <span className="flex items-center gap-1"><Icon name="clipboard" size={12} /> 大纲</span> };
-              const titles: Record<string, string> = { chat: "自由讨论：聊天式构建，聊出设定就给你可收下的卡", outline: "大纲模式：粘贴整篇大纲，一键抽取角色与设定" };
-              return (
-                <button
-                  key={m}
-                  onClick={() => handleModeChange(m)}
-                  title={titles[m]}
-                  className={`rounded-lg px-2.5 py-1 text-[10px] font-medium transition-all duration-200 active:scale-95 ${
-                  active
-                    ? m === "chat"
-                      ? "bg-[var(--nv-creative)]/20 text-[var(--nv-creative)] shadow-[0_0_12px_var(--nv-creative-soft)]"
-                      : "bg-[var(--nv-primary-soft)] text-[var(--nv-primary)] shadow-sm"
-                    : m === "chat"
-                      ? "text-[var(--nv-creative)]/70 hover:text-[var(--nv-creative)] hover:bg-[var(--nv-creative)]/10"
-                      : "text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-primary)] hover:bg-[var(--nv-surface-3)]"
-                }`}
-                >
-                  {labels[m]}
-                </button>
-              );
-            })}
+            <span className="hidden text-[10px] text-[var(--nv-text-tertiary)] sm:inline">
+              聊着把书开出来——粘贴长设定/大纲也一样抽取
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -906,8 +756,6 @@ export default function ExplorePage() {
                 setMessages([messages[0]]);
                 setCreatedProjectId(null);
                 setCurrentStep("opening");
-                setOutlineResult(null);
-                setOutlineProgress(null);
                 lastSavedRef.current = "";
                 localStorage.removeItem("explore_state");
               }}
@@ -928,7 +776,7 @@ export default function ExplorePage() {
           </div>
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
             <p className="font-medium text-[var(--nv-text-primary)]">怎么聊最省力</p>
-            <p className="text-[11px]">聊出能用的设定时，AI 会在底下附几张<strong>候选卡</strong>（通常 3 张）——点一张就采纳并自动推进到下一步；不满意点「换一批」重摇。也可以直接打字说你的想法，说到位了让它出卡。顶部「自由讨论 / 大纲」切换：已有完整大纲的话，用大纲模式粘贴进去一键抽取全部设定。</p>
+            <p className="text-[11px]">聊出能用的设定时，AI 会在底下附几张<strong>候选卡</strong>——点一张就采纳并自动推进到下一步；不满意点「换一批」重摇。也可以直接打字说你的想法，粘贴长设定或整篇大纲也一样，说到位了让它出卡。</p>
           </div>
           <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
             <p className="font-medium text-[var(--nv-text-primary)]">懒人快捷路径</p>
@@ -950,9 +798,7 @@ export default function ExplorePage() {
       </div>
 
       {/* ── 构思步骤引导：让新手清楚每一步该聊什么 ── */}
-      {mode !== "outline" && (
-        <StepGuide step={currentStep} aiConfigured={aiConfigured} onSend={handleGuideSend} />
-      )}
+      <StepGuide step={currentStep} aiConfigured={aiConfigured} onSend={handleGuideSend} />
 
       {/* ── 三栏布局 ── */}
       <div className="flex-1 flex min-h-0">
@@ -973,38 +819,19 @@ export default function ExplorePage() {
 
         {/* 中栏 */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0" inert={leftDrawerOpen || rightDrawerOpen}>
-          {mode === "outline" ? (
-            <OutlinePanel
-              outlineText={outlineText}
-              enrichPrompt={enrichPrompt}
-              outlineResult={outlineResult}
-              outlineProgress={outlineProgress}
-              outlineLoading={outlineLoading}
-              creating={creating}
-              onTextChange={setOutlineText}
-              onEnrichPromptChange={setEnrichPrompt}
-              onSubmit={handleOutlineSubmit}
-              onConfirm={handleOutlineConfirm}
-            />
-          ) : (
-            <>
-              <ChatPanel
-                messages={messages}
-                loading={loading}
-                streaming={streaming}
-                mode={mode}
-                currentStep={currentStep}
-                adoptStatus={adoptStatus}
-                aiConfigured={aiConfigured}
-                onSend={handleSend}
-                onStop={handleStop}
-                onStepChange={handleStepChange}
-                onModeChange={handleModeChange}
-                onAdoptCard={handleAdoptCard}
-                onReroll={handleReroll}
-              />
-            </>
-          )}
+          <ChatPanel
+            messages={messages}
+            loading={loading}
+            streaming={streaming}
+            currentStep={currentStep}
+            adoptStatus={adoptStatus}
+            aiConfigured={aiConfigured}
+            onSend={handleSend}
+            onStop={handleStop}
+            onStepChange={handleStepChange}
+            onAdoptCard={handleAdoptCard}
+            onReroll={handleReroll}
+          />
         </main>
 
         {/* 右栏：已采纳 */}
@@ -1034,8 +861,10 @@ export default function ExplorePage() {
             }
             onDeepDive={handleDeepDive}
             creating={creating}
+            confirming={confirming}
             createdProjectId={createdProjectId}
             onCreateProject={handleCreateProject}
+            onConfirmPending={handleConfirmPending}
           />
         </aside>
         {/* 窄屏抽屉遮罩 */}

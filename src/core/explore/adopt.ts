@@ -179,9 +179,35 @@ export function createAdoptStripper() {
 /** 去掉所有 ADOPT 块与残留标记，得到干净的对话文本 */
 export function stripAdoptBlocks(reply: string): string {
   const s = createAdoptStripper();
-  const head = s.push(String(reply || ""));
-  const tail = s.flush();
-  return (head + tail).replace(/\n{3,}/g, "\n\n").trim();
+  let text = (s.push(String(reply || "")) + s.flush()).replace(/\n{3,}/g, "\n\n");
+  // 引用体卡块（2026-12-02 第二形态）：标题行「名」：… 且块内出现 kind= 行（机器指纹）。
+  // 原版只剥 ADOPT 标记，模型把卡写成 > 「名」：… > kind="character" 时标记会挂进气泡。
+  const lines = text.split(/\r?\n/);
+  const TITLE_RE = /^\s*(?:>|&gt;|[-·*])?\s*「([^」]+)」\s*[：:]\s*(.*)$/;
+  const KIND_RE = /^\s*(?:>|&gt;)?\s*kind\s*=\s*["']?\w+/i;
+  const drop = new Set<number>();
+  for (let i = 0; i < lines.length; i += 1) {
+    if (drop.has(i) || !TITLE_RE.test(lines[i])) continue;
+    let kindAt = -1;
+    let blankRun = 0;
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (KIND_RE.test(lines[j])) { kindAt = j; break; }
+      if (TITLE_RE.test(lines[j])) break;
+      const t = lines[j].trim();
+      if (!t) {
+        blankRun += 1;
+        if (blankRun >= 2) break;
+      } else blankRun = 0;
+    }
+    if (kindAt >= 0) for (let k = i; k <= kindAt; k += 1) drop.add(k);
+  }
+  if (drop.size) text = lines.filter((_, idx) => !drop.has(idx)).join("\n");
+  // 卡块剥掉后常剩下孤立的空引用骨架行（> / &gt;）——一并清掉，正常引用（有文字）不动
+  text = text
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*(?:>|&gt;)+\s*$/.test(l))
+    .join("\n");
+  return text.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /**
@@ -489,4 +515,31 @@ export function collectCards(reply: string, step: ExploreStep): AdoptCard[] {
 /** 回复里有没有「机器标记残留」（诊断用：区分「模型没给卡」和「解析丢了」） */
 export function hasAdoptMarkup(text: string): boolean {
   return /<\s*\/?\s*ADOPT\b/i.test(String(text || ""));
+}
+
+/**
+ * 无 kind 时的启发式判型（2026-12-02 用户令口径：讨论的是人=角色、物品=物品、地区=地区）。
+ * 只兜「旧卡没带 kind」的底；模型打的标（ADOPT kind= / kind= 行）永远优先。
+ * 判不出返回 undefined——面板归「其他」，不硬猜。
+ */
+export function detectCardKind(text: string, title = ""): AdoptCard["kind"] | undefined {
+  const body = String(text || "");
+  const s = `${title}\n${body}`.slice(0, 360);
+  // 主语行 = 标题 + 正文首个非空行（卡的结构常常是「标题行 + 他是…」）
+  const head = `${title} ${body.split(/\n/).find((l) => l.trim()) || ""}`.slice(0, 120);
+  // 角色：人称/人字指纹当主语
+  if (/他|她|主角|此人|出身|从小|曾是|身份是|性格|年龄|少女|少年|老者|男人|女人|扮演/.test(head)) {
+    return "character";
+  }
+  // 物品：量词 + 器物字
+  if (/一把|一枚|一柄|一件|一张|一颗|一块|一卷|一册|一封|一枚/.test(s) || /刀|剑|戟|枪|弓|弩|盾|甲|盔|袍|戒指|手环|符箓|符纸|丹药|秘籍|残页|令牌|印章|钥匙|面具|鞘翅|下界合金|重锤|TNT|卷轴|典|琴|棋|镜|灯|炉|鼎|盒|匣|壶|瓶|玉佩|珠子/.test(head)) {
+    return "item";
+  }
+  // 地区：地名尾字（title 自身就是一个短地名）/ 方位语境
+  const PLACE_TAIL = /[界域州城县村镇乡岛山谷湖海原林洞府宫关巷街坊荒渊峡峰岭漠窟台阁楼殿院桥渡港湾洲国郡京都]$/u;
+  const bareTitle = String(title || "").replace(/[」』”''].*$/, "").trim();
+  if (PLACE_TAIL.test(bareTitle) || PLACE_TAIL.test(head.replace(/[」』”''].*$/, "")) || /位于|地处|以东|以西|以南|以北|深处|边境|交界|入口在|通往/.test(s)) {
+    return "world";
+  }
+  return undefined;
 }

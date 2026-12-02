@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AdoptedItem } from "@/core/explore/types";
-import { STEP_LABELS } from "@/core/explore/types";
-import { STEP_LUCIDE } from "@/components/explore/step-icons";
 import { Icon } from "@/components/ui/icons";
 import { toastError } from "@/components/ui/toast";
+import { detectCardKind } from "@/core/explore/adopt";
+
+type ItemKind = NonNullable<AdoptedItem["kind"]>;
 
 interface Props {
   adopted: AdoptedItem[];
@@ -19,9 +20,21 @@ interface Props {
   onEditPending?: (id: string, patch: Partial<Pick<AdoptedItem, "title" | "content">>) => void;
   onDeepDive?: (item: AdoptedItem) => void;
   creating: boolean;
+  /** 待确认项落库进行中（确认按钮的禁用态） */
+  confirming?: boolean;
   createdProjectId: string | null;
   onCreateProject: (mode: "direct" | "ai_refine") => void;
+  /** 待确认区「确认写入项目」：一键构筑的结果核对无误后落库 */
+  onConfirmPending?: () => void;
 }
+
+/** 类型分区口径（2026-12-02 用户令：是人就是角色，是物品就是物品，是地区就是地区——不许错乱） */
+const KIND_GROUPS: Array<{ key: ItemKind | "other"; label: string; icon: "user" | "item" | "map" | "gitBranch" }> = [
+  { key: "character", label: "角色", icon: "user" },
+  { key: "item", label: "物品", icon: "item" },
+  { key: "world", label: "地区·世界", icon: "map" },
+  { key: "other", label: "其他", icon: "gitBranch" },
+];
 
 export function AdoptedContentPanel({
   adopted,
@@ -32,12 +45,15 @@ export function AdoptedContentPanel({
   onEditPending,
   onDeepDive,
   creating,
+  confirming = false,
   createdProjectId,
   onCreateProject,
+  onConfirmPending,
 }: Props) {
   const router = useRouter();
   // 以这本书为前传开一局（derive）：书落库之后再拿它当世界的底
   const [creatingGame, setCreatingGame] = useState(false);
+  const [filter, setFilter] = useState<"all" | ItemKind | "other">("all");
   const startGameMode = async () => {
     if (!createdProjectId || creatingGame) return;
     setCreatingGame(true);
@@ -55,18 +71,36 @@ export function AdoptedContentPanel({
       setCreatingGame(false);
     }
   };
-  const grouped: Record<string, AdoptedItem[]> = {};
-  for (const item of adopted) {
-    if (!grouped[item.step]) grouped[item.step] = [];
-    grouped[item.step].push(item);
-  }
+
+  // 按 kind 分组（旧数据没 kind 的用启发式补判一次，不再错挂进步骤分区）
+  const kindOf = (item: AdoptedItem): ItemKind | "other" => item.kind ?? detectCardKind(item.content, item.title) ?? "other";
+  const grouped = useMemo(() => {
+    const g: Record<string, AdoptedItem[]> = {};
+    for (const item of adopted) {
+      const k = kindOf(item);
+      if (!g[k]) g[k] = [];
+      g[k].push(item);
+    }
+    return g;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adopted]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const item of adopted) {
+      const k = kindOf(item);
+      c[k] = (c[k] || 0) + 1;
+    }
+    return c;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adopted]);
+  const shown = filter === "all" ? grouped : grouped[filter] ? { [filter]: grouped[filter] } : {};
 
   const total = adopted.length + pendingItems.length;
 
   return (
     <div className="p-4 flex flex-col h-full">
       {/* 头部 */}
-      <div className="flex items-center gap-2 mb-4">
+      <div className="flex items-center gap-2 mb-3">
         <span className="w-1 h-3.5 rounded-full bg-success/60" />
         <h3 className="text-xs font-semibold text-[var(--nv-text-secondary)] tracking-wider uppercase">
           已导入设定
@@ -78,8 +112,39 @@ export function AdoptedContentPanel({
         )}
       </div>
 
+      {/* 类型筛选：全是卡，是什么一目了然（角色/物品/地区·世界/其他） */}
+      {adopted.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-3">
+          <button
+            onClick={() => setFilter("all")}
+            className={`rounded-full border px-2 py-0.5 text-[9.5px] transition-colors ${
+              filter === "all"
+                ? "border-[var(--nv-creative)]/50 bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]"
+                : "border-[var(--nv-border-2)] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-secondary)]"
+            }`}
+          >
+            全部 {adopted.length}
+          </button>
+          {KIND_GROUPS.map((g) =>
+            counts[g.key] ? (
+              <button
+                key={g.key}
+                onClick={() => setFilter(g.key)}
+                className={`rounded-full border px-2 py-0.5 text-[9.5px] transition-colors ${
+                  filter === g.key
+                    ? "border-[var(--nv-creative)]/50 bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]"
+                    : "border-[var(--nv-border-2)] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-secondary)]"
+                }`}
+              >
+                {g.label} {counts[g.key]}
+              </button>
+            ) : null,
+          )}
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-1">
-        {/* ── AI 一键构筑待确认区 ── */}
+        {/* ── AI 一键构筑待确认区（确认台移到这里：大纲模式已并进讨论） ── */}
         {pendingItems.length > 0 && (
           <div className="rounded-xl border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/[0.06] p-3 space-y-2 animate-in fade-in duration-300">
             <div className="flex items-center gap-2">
@@ -90,7 +155,7 @@ export function AdoptedContentPanel({
               <span className="text-[10px] text-[var(--nv-text-muted)] ml-auto">{pendingItems.length} 项</span>
             </div>
             <p className="text-[10px] text-[var(--nv-text-tertiary)] leading-relaxed">
-              已按你的方向生成全部设定。核对无误后，在中间「确认写入项目」落库；可逐条编辑或移除。
+              已按你的方向生成全部设定。核对无误后点下方「确认写入项目」落库；可逐条编辑或移除。
             </p>
             <div className="space-y-1.5 pt-1">
               {pendingItems.map((item) => (
@@ -102,10 +167,24 @@ export function AdoptedContentPanel({
                 />
               ))}
             </div>
+            {onConfirmPending && (
+              <button
+                onClick={onConfirmPending}
+                disabled={confirming}
+                className="w-full py-2 rounded-lg text-[11px] font-semibold btn-creative disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                title="把待确认的设定写入项目（首次会连项目一起创建）"
+              >
+                {confirming ? (
+                  <span className="flex items-center gap-1"><Icon name="loader" size={11} className="animate-spin" /> 写入中…</span>
+                ) : (
+                  <span className="flex items-center gap-1"><Icon name="check" size={12} /> 确认写入项目</span>
+                )}
+              </button>
+            )}
           </div>
         )}
 
-        {/* ── 已采纳列表 ── */}
+        {/* ── 已采纳列表：按类型分区（角色 / 物品 / 地区·世界 / 其他） ── */}
         {adopted.length === 0 && pendingItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <div className="w-12 h-12 rounded-2xl bg-[var(--nv-surface-2)] border border-[var(--nv-border-2)] flex items-center justify-center mb-3">
@@ -118,28 +197,31 @@ export function AdoptedContentPanel({
           </div>
         ) : (
           <>
-            {Object.entries(grouped).map(([step, items]) => (
-              <div key={step}>
-                <div className="text-[10px] text-[var(--nv-text-muted)] font-medium mb-1.5 flex items-center gap-1.5">
-                  <Icon name={STEP_LUCIDE[step as keyof typeof STEP_LUCIDE]} size={12} className="shrink-0" />
-                  <span>{STEP_LABELS[step as keyof typeof STEP_LABELS]}</span>
-                  <span className="text-[var(--nv-text-primary)]">· {items.length}</span>
+            {Object.entries(shown).map(([k, items]) => {
+              const g = KIND_GROUPS.find((x) => x.key === k);
+              return (
+                <div key={k}>
+                  <div className="text-[10px] text-[var(--nv-text-muted)] font-medium mb-1.5 flex items-center gap-1.5">
+                    <Icon name={(g?.icon || "gitBranch") as "user"} size={12} className="shrink-0 text-[var(--nv-creative)]/80" />
+                    <span>{g?.label || "其他"}</span>
+                    <span className="text-[var(--nv-text-primary)]">· {items.length}</span>
+                  </div>
+                  {items.map((item) => (
+                    <AdoptedItemCard
+                      key={item.id}
+                      item={item}
+                      onRemove={() => onRemove(item.id)}
+                      onDeepDive={onDeepDive}
+                      onEdit={onEditItem ? (patch) => onEditItem(item.id, patch) : undefined}
+                    />
+                  ))}
                 </div>
-                {items.map((item) => (
-                  <AdoptedItemCard
-                    key={item.id}
-                    item={item}
-                    onRemove={() => onRemove(item.id)}
-                    onDeepDive={onDeepDive}
-                    onEdit={onEditItem ? (patch) => onEditItem(item.id, patch) : undefined}
-                  />
-                ))}
-              </div>
-            ))}
+              );
+            })}
             {adopted.length > 0 && (
               <div className="text-[10px] text-[var(--nv-text-muted)] pt-3 border-t border-[var(--nv-border-2)] flex items-center gap-1.5">
                 <span className="w-1 h-1 rounded-full bg-[var(--nv-surface-2)]" />
-                共 {adopted.length} 条已采纳 · {Object.keys(grouped).length} 个步骤
+                共 {adopted.length} 条已采纳{pendingItems.length ? ` · ${pendingItems.length} 条待确认` : ""}
               </div>
             )}
           </>
@@ -266,8 +348,12 @@ function AdoptedItemCard({
   return (
     <div className="mb-1.5 p-3 rounded-xl bg-[var(--nv-surface-2)] border border-[var(--nv-border-2)] hover:border-[var(--nv-primary)]/30 transition-all duration-200 group relative">
       <div className="flex items-start justify-between gap-2">
-        <span className="text-[11px] font-medium text-[var(--nv-text-secondary)] leading-tight">
+        <span className="min-w-0 flex-1 text-[11px] font-medium text-[var(--nv-text-secondary)] leading-tight">
           {item.title}
+        </span>
+        {/* 是什么卡：角标跟着类型走（人=角色/物=物品/地=地区），不看分区也能认 */}
+        <span className="shrink-0 rounded-full border border-[var(--nv-border-2)] px-1.5 py-0.5 text-[8.5px] text-[var(--nv-text-muted)]">
+          {item.kind === "character" ? "角色" : item.kind === "item" ? "物品" : item.kind === "world" ? "地区" : "设定"}
         </span>
         <div className="flex items-center gap-1 shrink-0">
           {onDeepDive && (

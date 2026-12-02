@@ -12,7 +12,8 @@ interface Props {
   loading: boolean;
   /** 正在流式接收（与 loading 同步，单独传是为了区分「等首个字」和「正在打字」） */
   streaming?: boolean;
-  mode: "chat" | "outline";
+  /** 兼容字段（2026-12-02 双入口删除后恒为 chat；游戏设置页仍传 "chat"） */
+  mode?: "chat" | "outline";
   currentStep: ExploreStep;
   adoptStatus: Record<string, string>;
   aiConfigured: boolean | null;
@@ -20,7 +21,8 @@ interface Props {
   /** 中断这次生成（真正停上游，不是只停界面） */
   onStop?: () => void;
   onStepChange: (step: ExploreStep) => void;
-  onModeChange: (mode: "chat" | "outline") => void;
+  /** 双模式切换删除后不再使用；保留签名兼容游戏设置页的旧调用 */
+  onModeChange?: (mode: "chat" | "outline") => void;
   onAdoptCard: (card: AdoptCard) => void;
   /** 换一批候选卡（重 roll），可带一句提示词 */
   onReroll: (hint?: string) => void;
@@ -29,7 +31,7 @@ interface Props {
   prompts?: Record<ExploreStep, string[]>;
   /** 草稿各页各存各的，别把小说的草稿带进游戏 */
   draftKey?: string;
-  /** 游戏世界的设定没有大纲模式，藏掉切换按钮 */
+  /** 兼容字段：模式切换 UI 已整体删除 */
   hideModeSwitch?: boolean;
   /** 用户气泡文字色：paper 皮肤主色是墨绿，必须显式反白（CSS 变量会被构建优化掉） */
   userBubbleColor?: string;
@@ -42,20 +44,17 @@ export function ChatPanel({
   messages,
   loading,
   streaming = false,
-  mode,
   currentStep,
   adoptStatus,
   aiConfigured,
   onSend,
   onStop,
   onStepChange,
-  onModeChange,
   onAdoptCard,
   onReroll,
   labels,
   prompts,
   draftKey = DRAFT_KEY,
-  hideModeSwitch = false,
   userBubbleColor,
 }: Props) {
   const L = labels ?? STEP_LABELS;
@@ -198,9 +197,7 @@ export function ChatPanel({
             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--nv-creative)]" />
           </span>
           <span className="text-[11px] text-[var(--nv-text-tertiary)] truncate">
-            {mode === "outline"
-              ? "大纲模式 · 粘贴整篇大纲，AI 自动抽取角色与设定"
-              : `正在聊 · ${L[currentStep]} · 说一句就够，AI 会接着往下推，需要时给你几张能直接收下的卡`}
+            {`正在聊 · ${L[currentStep]} · 说一句就够，AI 会接着往下推，需要时给你几张能直接收下的卡`}
           </span>
         </div>
       )}
@@ -456,39 +453,13 @@ export function ChatPanel({
               placeholder={
                 aiConfigured === false
                   ? "AI 未配置，去设置页填 Key 后开始对话…"
-                  : mode === "outline"
-                    ? "粘贴你的大纲，AI 帮你抽取设定…"
-                    : "把你的想法写出来——一个画面、一句台词、一条规矩都行（Enter 发送 · Shift+Enter 换行）"
+                  : "把你的想法写出来——一个画面、一句台词、一条规矩都行；粘贴长设定/大纲也一样（Enter 发送 · Shift+Enter 换行）"
               }
               className="flex-1 min-w-0 resize-none bg-transparent py-0.5 text-sm leading-relaxed text-[var(--nv-text-secondary)] placeholder:text-[var(--nv-text-muted)] focus:outline-none disabled:opacity-40"
             />
           </div>
           <div className="flex items-center gap-2 px-3 pb-2 pt-1">
-            {/* 模式切换：游戏世界的设定没有「粘大纲一键抽取」这条路，藏掉避免按了没反应 */}
-            {!hideModeSwitch && <div className="flex items-center gap-0.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-0.5">
-              {(["chat", "outline"] as const).map((m) => {
-                const active = mode === m;
-                const labels: Record<string, React.ReactNode> = {
-                  chat: <Icon name="message" size={12} />,
-                  outline: <Icon name="clipboard" size={12} />,
-                };
-                const titles = { chat: "自由讨论", outline: "大纲" };
-                return (
-                  <button
-                    key={m}
-                    onClick={() => onModeChange(m)}
-                    title={titles[m]}
-                    className={`text-xs px-2 py-1 rounded-md font-medium transition-all duration-200 ${
-                      active
-                        ? "bg-[var(--nv-surface-3)] text-[var(--nv-text-secondary)] shadow-sm"
-                        : "text-[var(--nv-text-muted)] hover:text-[var(--nv-text-primary)] hover:bg-[var(--nv-surface-3)]"
-                    } active:scale-95`}
-                  >
-                    {labels[m]}
-                  </button>
-                );
-              })}
-            </div>}
+            {/* 单入口（2026-12-02）：chat/outline 双切换整组删除——探讨只有一个入口 */}
             <span className="hidden sm:inline text-[9px] text-[var(--nv-text-muted)]">
               {draft.length > 0 ? `${draft.length} 字` : "Enter 发送 · Shift+Enter 换行"}
             </span>

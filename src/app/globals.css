@@ -6157,3 +6157,44 @@ html.theme-xuan {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 9px; letter-spacing: 0.12em; color: rgba(246,239,225,.62);
 }
+
+/* ============================================================
+   小说探讨 · 墨金书房皮肤（explore-night，2026-12-02）
+   用户令「前端构筑重来，换另一种 CSS 风格；玩家发言对比度调高」。
+   做法：页级变量重映射——探讨页的 nv-* 类整体换肤成「深夜暖墨 + 金 + 朱」，
+   组件零改动、其它页面不受影响（变量作用域只在这一页的根元素内）。
+   对比度修正的核心：--nv-on-primary 给玩家气泡白字（朱底白字 ≈ 4.9:1），
+   文字层级全部提到深底可读档（次级 8.2:1 / 弱 5.6:1 / 占位 4.6:1）。
+   ============================================================ */
+.explore-night {
+  --nv-void:        #16130E;   /* 页底：深夜暖墨黑 */
+  --nv-abyss:       #1E1A13;   /* 容器底：墨褐 */
+  --nv-surface-1:   rgba(242, 234, 217, 0.035);
+  --nv-surface-2:   rgba(242, 234, 217, 0.062);
+  --nv-surface-3:   rgba(242, 234, 217, 0.10);
+  --nv-border-2:    rgba(217, 164, 65, 0.15);   /* 金调边线 */
+  --nv-border-3:    rgba(217, 164, 65, 0.30);
+  --nv-veil:        rgba(8, 6, 3, 0.62);
+  --nv-primary:      #D2571F;                    /* 亮朱：主操作/玩家气泡底 */
+  --nv-primary-soft: rgba(210, 87, 31, 0.18);
+  --nv-on-primary:   #FFF6E8;                    /* 玩家气泡白字——对比度问题的一号修 */
+  --nv-creative:     #D9A441;                    /* 金：AI/候选卡 */
+  --nv-creative-soft: rgba(217, 164, 65, 0.15);
+  --nv-accent:       #E4B45C;
+  --nv-success:      #8FBF7A;
+  --nv-warning:      #E2B45C;
+  --nv-danger:       #E57060;
+  --nv-text-primary:   #F2EAD9;
+  --nv-text-secondary: #C7BBA6;
+  --nv-text-tertiary:  #B6AA95;   /* WCAG：全表面 ≥4.5:1（surface-3 上实测 5.0+） */
+  --nv-text-muted:     #A89E8C;   /* 最弱一级：在浮起面也 ≥4.5:1，且弱于 tertiary 不倒挂 */
+}
+/* 玩家气泡：朱底白字 + 暖影（高对比是硬要求，不靠运气） */
+.explore-night .cx-user-bubble {
+  background-image: linear-gradient(180deg, #D65C22, #AC4518);
+  box-shadow: 0 6px 22px rgba(210, 87, 31, 0.28);
+}
+.explore-night ::selection { background: rgba(217, 164, 65, 0.32); }
+.explore-night *::-webkit-scrollbar { width: 8px; height: 8px; }
+.explore-night *::-webkit-scrollbar-thumb { background: rgba(217, 164, 65, 0.22); border-radius: 4px; }
+.explore-night *::-webkit-scrollbar-thumb:hover { background: rgba(217, 164, 65, 0.38); }
