@@ -31,6 +31,7 @@ import { NameGlyph, Figure } from "@/components/game/NameGlyph";
 import { checkActionInput, shouldSendOnKey } from "@/core/game/action-input";
 import { SagaMapPanel } from "@/components/game/saga/SagaMapPanel";
 import { ChapterRecapCard, type ChapterRecapData } from "@/components/game/saga/ChapterRecapCard";
+import { ImportWizard } from "@/components/editor/ImportWizard";
 import { ChapterExportCompare } from "@/components/game/saga/ChapterExportCompare";
 import { Button } from "@/components/ui/button";
 import { LoadingDots } from "@/components/ui/States";
@@ -299,6 +300,8 @@ function SagaDetailInner() {
   const router = useRouter();
 
   const [saga, setSaga] = useState<SagaDetail | null>(null);
+  // 统一导入入口（2026-12-02）：与小说工作区同一个 ImportWizard，导入后同步进本游戏本。
+  const [showImport, setShowImport] = useState(false);
   const [notFound, setNotFound] = useState(false);
   // 轻量游戏循环状态
   const [activeChapter, setActiveChapter] = useState<SagaChapter | null>(null);
@@ -2269,6 +2272,45 @@ function SagaDetailInner() {
           >
             <Icon name="map" size={13} /> 地图
           </button>
+          {/* 统一导入入口（2026-12-02）：与小说工作区同一个检测弹窗，导入后把新角色/设定同步进本游戏本 */}
+          {saga?.projectId && (
+            <>
+              <button
+                onClick={() => setShowImport(true)}
+                className="zm-topctl"
+                title="导入书稿：切章并检测角色、世界观；新增的角色与设定会同步进这个游戏本，已有内容不覆盖"
+              >
+                <Icon name="download" size={13} /> 导入
+              </button>
+              {showImport && (
+                <ImportWizard
+                  projectId={saga.projectId}
+                  existingNames={[
+                    ...(saga.hotspotNames ?? []),
+                    ...(saga.loreEntries ?? []).map((l) => l.title),
+                  ]}
+                  onClose={() => setShowImport(false)}
+                  onImported={async () => {
+                    setShowImport(false);
+                    try {
+                      const r = await fetch(`/api/game/saga/${sagaId}/sync-import`, { method: "POST" });
+                      const d = await r.json().catch(() => ({}));
+                      if (!r.ok) {
+                        toastError(d.error || "同步到游戏本失败");
+                      } else {
+                        toastSuccess(
+                          `已同步：角色 ${d.addedCharacters ?? 0} · 设定 ${d.addedLore ?? 0} · 世界卡 ${d.addedWorldCards ?? 0}`,
+                        );
+                        await load();
+                      }
+                    } catch {
+                      toastError("同步到游戏本失败（网络错误）");
+                    }
+                  }}
+                />
+              )}
+            </>
+          )}
           <div className="min-w-0">
             {/* 用户反馈：原 text-lg 粗黑太大太丑——书名收成一行小楷（书脊口径），信息行缩到 10px */}
             {editingTitle ? (

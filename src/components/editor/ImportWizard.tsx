@@ -7,6 +7,7 @@ import { Icon, type IconName } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/Modal";
 import { confirmDialog } from "@/components/ui/toast";
 import { describeStreamError, describeHttpError } from "@/lib/stream-error";
+import { detectImportKind, buildImportChecklist } from "@/lib/import/golden-flow";
 import type { CharacterRole } from "@/core/types";
 import { CHARACTER_ROLE_LABEL } from "@/lib/character-parse";
 
@@ -80,16 +81,21 @@ export function ImportWizard({
   onClose,
   onImported,
   initialMode = "auto",
+  existingNames = [],
 }: {
   projectId: string;
   onClose: () => void;
   onImported: () => void;
   initialMode?: "auto" | "settings" | "quick";
+  /** 已有角色/设定名：用于展示「补充而非覆盖」的检测摘要（小说与游戏模式共用） */
+  existingNames?: string[];
 }) {
   const [step, setStep] = useState<Step>("input");
   const [rawText, setRawText] = useState("");
   const [volumeMode, setVolumeMode] = useState(true);
   const [importMode, setImportMode] = useState<"auto" | "settings" | "quick">(initialMode);
+  // 黄金逻辑：文本变化时自动判定导入类型；用户手动点过之后不再抢他的选择。
+  const [modeTouched, setModeTouched] = useState(false);
   const [result, setResult] = useState<ParseResult | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -113,6 +119,17 @@ export function ImportWizard({
   const [isSettings, setIsSettings] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 自动识别只做一次默认选择：书稿→自动检测，设定文本→设定三卡，编号人名→快速直写。
+  useEffect(() => {
+    if (modeTouched || !rawText.trim()) return;
+    const kind = detectImportKind(rawText);
+    setImportMode(kind === "roster" ? "quick" : kind === "settings" ? "settings" : "auto");
+  }, [rawText, modeTouched]);
+
+  const checklist = rawText.trim().length >= 30
+    ? buildImportChecklist(rawText, existingNames)
+    : null;
 
   // ─── 文件拖放 ──────────────────────────────────────────
 
@@ -576,39 +593,41 @@ export function ImportWizard({
                 粘贴小说文本或拖入 .txt/.md/.epub/.docx 文件。EPUB/DOCX 会自动解压提取正文，再用 AI 抽取角色、世界观和文风。
               </p>
 
-              {/* 导入模式 */}
+              {/* 导入类型：三路收敛为一行，默认由黄金逻辑按文本自动判定 */}
               <div>
-                <label className="text-sm text-[var(--nv-text-tertiary)] mb-2 block">导入类型</label>
-                <div className="flex gap-2">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm text-[var(--nv-text-tertiary)]">导入类型</label>
+                  <span className="text-[11px] text-[var(--nv-text-muted)]">
+                    {modeTouched ? "已手动选择" : "按文本自动识别，可手动改"}
+                  </span>
+                </div>
+                <div className="flex gap-1.5">
                   {[
-                    { key: "auto", icon: "bot", label: "自动检测", desc: "智能识别" },
-                    { key: "settings", icon: "clipboard", label: "设定文本", desc: "角色/世界观/风格" },
-                    { key: "quick", icon: "zap", label: "快速导入", desc: "识别名字→直写DB" },
+                    { key: "auto", icon: "bot", label: "书稿 · 智能识别", title: "切章 + 检测角色/世界观/文风，写入章节与三卡" },
+                    { key: "settings", icon: "clipboard", label: "设定 · 三卡", title: "只抽角色/世界观/风格，不建章节" },
+                    { key: "quick", icon: "zap", label: "清单 · 直写", title: "识别「1.人名」清单，正则直写数据库" },
                   ].map((opt) => (
                     <button
                       key={opt.key}
-                      onClick={() => setImportMode(opt.key as typeof importMode)}
-                      className={`flex-1 py-2.5 px-3 rounded-xl text-sm font-medium transition-all ${
+                      onClick={() => { setModeTouched(true); setImportMode(opt.key as typeof importMode); }}
+                      title={opt.title}
+                      className={`flex-1 py-1.5 px-2 rounded-lg text-xs transition-all ${
                         importMode === opt.key
-                          ? "bg-[var(--nv-primary)] text-[var(--nv-text-primary)] border-2 border-[var(--nv-primary)] shadow-lg"
-                          : "bg-[var(--nv-surface-2)] text-[var(--nv-text-tertiary)] border-2 border-[var(--nv-border-2)] hover:border-[var(--nv-border-3)]"
+                          ? "bg-[var(--nv-primary)] text-[var(--nv-text-primary)] border border-[var(--nv-primary)]"
+                          : "bg-[var(--nv-surface-2)] text-[var(--nv-text-tertiary)] border border-[var(--nv-border-2)] hover:border-[var(--nv-border-3)]"
                       }`}
                     >
-                      <div className="flex items-center gap-1.5"><Icon name={opt.icon as IconName} size={15} className="inline-block align-text-bottom" /> {opt.label}</div>
-                      <div className="text-xs opacity-70 mt-0.5">{opt.desc}</div>
+                      <Icon name={opt.icon as IconName} size={12} className="inline-block align-text-bottom mr-1" />{opt.label}
                     </button>
                   ))}
                 </div>
-                {importMode === "settings" && (
-                  <p className="text-xs text-warning mt-2">
-                    <Icon name="zap" size={15} className="inline-block align-text-bottom shrink-0" /> 设定模式：不限角色/词条数量上限，穷尽提取文本中的全部设定。不创建章节节点，仅导入三卡。
-                                                        </p>
-                )}
-                {importMode === "quick" && (
-                  <p className="text-xs text-success mt-2">
-                    <Icon name="zap" size={15} className="inline-block align-text-bottom shrink-0" /> 快速导入：正则匹配"1.人名"格式→原文全抄进 quickImportContent→直接写DB。不用AI、毫秒级解析、一次搞定。
-                                                        </p>
-                )}
+                <p className="text-[11px] text-[var(--nv-text-muted)] mt-1.5">
+                  {importMode === "settings"
+                    ? "仅导入三卡，不创建章节；不限角色与词条数量。"
+                    : importMode === "quick"
+                      ? "按「1.人名」格式直写，不调 AI、毫秒级。"
+                      : "切章并检测角色、世界观与文风；已有内容只补空白，不覆盖。"}
+                </p>
               </div>
 
               {/* 分卷开关（仅自动检测模式显示，叙事结构选项） */}
@@ -661,6 +680,13 @@ export function ImportWizard({
 第二章 不速之客
 正文内容...`}
               />
+
+              {checklist && (
+                <div className="text-xs text-[var(--nv-text-tertiary)] rounded-lg bg-[var(--nv-surface-2)] px-3 py-2">
+                  检测到：{checklist.chapterCount} 处章节标记 · {checklist.rosterCount} 位编号人物
+                  {checklist.namedExisting > 0 ? ` · ${checklist.namedExisting} 位已存在（只补空白，不覆盖）` : ""}
+                </div>
+              )}
 
               <div className="flex justify-between items-center">
                 <span className="text-xs text-[var(--nv-text-muted)]">

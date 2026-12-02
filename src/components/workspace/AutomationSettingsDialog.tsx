@@ -160,8 +160,8 @@ export function AutomationSettingsDialog({
   };
 
   return (
-    <Modal open onClose={onClose} bare panelClassName="max-w-lg max-h-[90vh] flex flex-col overflow-hidden" labelledBy="automation-settings-title">
-      <div className="flex flex-col">
+    <Modal open onClose={onClose} bare panelClassName="w-[calc(100vw-2rem)] max-w-lg max-h-[90vh] flex flex-col overflow-hidden" labelledBy="automation-settings-title">
+      <div className="flex h-full min-h-0 flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--nv-border-2)] shrink-0">
           <div>
             <h2 id="automation-settings-title" className="flex items-center gap-2 text-lg font-semibold text-[var(--nv-text-primary)]">
@@ -179,7 +179,7 @@ export function AutomationSettingsDialog({
               {/* 一键追评所有未填表章节（v1.2.0） */}
               <div className="rounded-xl border border-[var(--nv-creative)]/40 bg-[var(--nv-creative-soft)]/30 px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-[var(--nv-text-primary)]">一键追评所有未填表章节</div>
                     <div className="text-xs text-[var(--nv-text-tertiary)] mt-0.5">从第一章到最新一章，把还没填表的章节全部自动填上（已填的自动跳过）</div>
                   </div>
@@ -192,29 +192,29 @@ export function AutomationSettingsDialog({
 
               {/* 总开关 */}
               <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--nv-text-primary)]">生成后自动填表</div>
                   <div className="text-xs text-[var(--nv-text-tertiary)] mt-0.5">每章写完后自动抽取事实，回填结构化表格（创意工坊数据库），并持续注入永久上下文。开启后，发现的新角色/世界实体会默认同意写入结构化表（v2.56.0 起默认关闭，避免每章自动填表产生脏卡）</div>
                 </div>
-                <Switch checked={autoFillEnabled} onCheckedChange={setAutoFillEnabled} size="sm" />
+                <Switch checked={autoFillEnabled} onCheckedChange={setAutoFillEnabled} size="sm" className="shrink-0" />
               </div>
 
               {/* 自动确认（智能审阅） */}
               <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--nv-text-primary)]">自动确认（智能审阅）</div>
                   <div className="text-xs text-[var(--nv-text-tertiary)] mt-0.5">合格章生成后由系统自动定稿，你从审批者降级为异常处理者；关闭则逐章人工确认（默认开启）</div>
                 </div>
-                <Switch checked={autoConfirmEnabled} onCheckedChange={setAutoConfirmEnabled} size="sm" />
+                <Switch checked={autoConfirmEnabled} onCheckedChange={setAutoConfirmEnabled} size="sm" className="shrink-0" />
               </div>
 
               {/* 自动交付全书 */}
               <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] px-4 py-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--nv-text-primary)]">自动交付全书</div>
                   <div className="text-xs text-[var(--nv-text-tertiary)] mt-0.5">全书章节全部定稿后自动完成整本交付，无需手动点「确认整本交付」（默认开启）</div>
                 </div>
-                <Switch checked={autoDeliverEnabled} onCheckedChange={setAutoDeliverEnabled} size="sm" />
+                <Switch checked={autoDeliverEnabled} onCheckedChange={setAutoDeliverEnabled} size="sm" className="shrink-0" />
               </div>
 
               {/* 频率 */}
@@ -229,11 +229,11 @@ export function AutomationSettingsDialog({
 
               {/* 跳过最近章 */}
               <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] px-4 py-3">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--nv-text-primary)]">跳过最近一章</div>
                   <div className="text-xs text-[var(--nv-text-tertiary)] mt-0.5">默认开启：用户常对最新章重生成（re-roll）改写，跳过可避免把临时稿写入表格</div>
                 </div>
-                <Switch checked={skipLatestChapter} onCheckedChange={setSkipLatestChapter} size="sm" />
+                <Switch checked={skipLatestChapter} onCheckedChange={setSkipLatestChapter} size="sm" className="shrink-0" />
               </div>
 
               {/* 上下文楼层 */}
