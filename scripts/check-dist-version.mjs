@@ -6,10 +6,12 @@
  * 发布出一个文件名版本与实际不符的包，在 dist 末尾加一道外部判据门禁。
  *
  * 判据（Oracle Gate，纯文件检查，不靠自判）：
- *   1) release/ 下必须存在 nsis 安装包（-setup.exe）；只出安装版，
- *      因为 electron-updater 的 latest.yml 只服务安装版，便携版无法自动更新。
- *   2) 每个安装包文件名必须包含 package.json.version
- *   3) 必须存在 latest.yml（electron-updater 的版本清单）
+ *   1) release/ 下必须存在 nsis 安装包（-setup.exe）——自动更新主链路，
+ *      electron-updater 的 latest.yml 只服务安装版。
+ *   2) release/ 下必须存在便携 zip（-portable.zip）——2026-12-02 用户令：
+ *      解压即用的免安装版，与安装版并存发布。
+ *   3) 每个产物文件名必须包含 package.json.version
+ *   4) 必须存在 latest.yml（electron-updater 的版本清单），且 path 指向安装版而非 zip
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -30,15 +32,20 @@ if (!existsSync(releaseDir)) {
 }
 
 const files = readdirSync(releaseDir);
-// 只认 nsis 安装包：portable / zip 没有固定安装目录，无法被 electron-updater 更新，
-// 发布到 GitHub Releases 会让用户下到一份永远收不到自动更新的版本。
+// 双产物（2026-12-02 起）：setup.exe（自动更新主链路）+ portable.zip（解压即用，不自动更新）。
 const installers = files.filter((f) => /^NovelSmith-.*-setup\.exe$/i.test(f));
-const portableLeftovers = files.filter((f) => /^NovelSmith-.*(-portable\.exe|\.zip)$/i.test(f));
+const portableZips = files.filter((f) => /^NovelSmith-.*-portable\.zip$/i.test(f));
 const latestYml = files.filter((f) => /^latest.*\.yml$/i.test(f));
 
 const errors = [];
 if (installers.length === 0) {
   errors.push(`未找到 nsis 安装包（期望 NovelSmith-<version>-setup.exe），release 内容：${files.join(", ")}`);
+}
+if (portableZips.length === 0) {
+  errors.push(`未找到便携 zip（期望 NovelSmith-<version>-portable.zip），release 内容：${files.join(", ")}`);
+}
+if (portableZips.length > 0 && !portableZips.some((f) => f.includes(version))) {
+  errors.push(`release/ 的便携 zip 都不含当前版本 v${version}（现有：${portableZips.join(", ")}），可能版本漂移`);
 }
 // 判据只认「本次版本」：必须存在一个含当前版本的安装包。
 // 历史版本的安装包（本地 release/ 常留着上几个版本的产物）不算漂移——那是残留，
@@ -54,6 +61,15 @@ if (staleInstallers.length > 0) {
 }
 if (latestYml.length === 0) {
   errors.push("未生成 latest.yml（自动更新版本清单缺失）");
+} else {
+  // latest.yml 的更新地址必须指向安装版——若被 zip 抢占，安装版用户的自动更新会下载到
+  // 便携 zip 并解压失败（zip 没有安装目录，electron-updater 无法处理）。
+  const ymlText = readFileSync(join(releaseDir, latestYml[0]), "utf8");
+  const pathMatch = ymlText.match(/^path:\s*(.+)$/m);
+  const path_ = pathMatch ? pathMatch[1].trim() : "";
+  if (!/-setup\.exe$/i.test(path_)) {
+    errors.push(`latest.yml 的 path 没指向安装版（现为 "${path_}"，自动更新会被 zip 抢占）`);
+  }
 }
 
 if (errors.length > 0) {
@@ -63,11 +79,11 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `[check-dist-version] OK：version=v${version}，当前版本安装包 ${matched.length} 个，latest.yml 已生成`,
+  `[check-dist-version] OK：version=v${version}，安装包 ${matched.length} 个，便携 zip ${portableZips.length} 个，latest.yml 指向安装版`,
 );
 console.log("  安装包：" + matched.join(", "));
-if (portableLeftovers.length > 0) {
-  console.warn("[check-dist-version] 注意：release/ 里仍有便携版残留产物，禁止上传到 GitHub Releases：");
-  console.warn("  " + portableLeftovers.join(", "));
+console.log("  便携 zip：" + portableZips.join(", "));
+if (portableZips.length > 0) {
+  console.log("  提醒：便携 zip 收不到自动更新，上传 Release 时需在说明里注明「更新请重新下载」");
 }
 process.exit(0);

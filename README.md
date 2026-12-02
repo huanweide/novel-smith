@@ -220,9 +220,10 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 > 不想装 Node、不想敲命令？直接下桌面版，双击就开。
 
 - **下载地址**：[GitHub Releases · 最新版](https://github.com/huanweide/novel-smith/releases/latest)
-- 只提供一个包：`NovelSmith-<版本>-setup.exe`（NSIS 安装包）。双击安装后自动建桌面 / 开始菜单快捷方式。
-- **为什么不提供便携版**：便携版没有固定安装目录，electron-updater 无法替换它的文件，装了就永远收不到自动更新。为保证每位下载者都能持续更新，Release 只发安装包 + `latest.yml`。
-- **自动更新**：每次启动自动检查新版，后台下载，退出或重启时静默安装；设置页与托盘菜单都可手动触发。更新源是 GitHub Releases 上的 `latest.yml`，不要删除它。
+- 两个包任选：
+  - `NovelSmith-<版本>-setup.exe`（安装版）—— 双击安装，自动建桌面 / 开始菜单快捷方式，**装完自动更新**（推荐）。
+  - `NovelSmith-<版本>-portable.zip`（便携版）—— **解压即用、免安装**，可以放 U 盘随身带；代价是收不到自动更新，想升级时下载新 zip 覆盖即可。
+- **自动更新（仅安装版）**：每次启动自动检查新版，后台下载，退出或重启时静默安装；设置页与托盘菜单都可手动触发。更新源是 GitHub Releases 上的 `latest.yml`，不要删除它。
 - **首次运行被 Windows SmartScreen 拦？** 这是正常的「未代码签名」提示，不是病毒，点「仍要运行」即可。
 - **双击没反应？** 多数是上一次没真正退出，进程还占着单实例锁：任务管理器结束所有 `Novel Smith` 进程再双击；日志在 `%TEMP%\ns-app.log`；端口被占可用环境变量 `NS_PORT` 换端口。
 - 数据落在本地单一 SQLite 文件，备份 = 复制那个文件。
@@ -483,9 +484,8 @@ npm start              # 启动生产服务器
 
 个人开源项目，欢迎一切形式的参与。**想动手先看 [CONTRIBUTING.md](CONTRIBUTING.md)**——里面有从零起站、目录结构、三道门禁到「怎么提一个好 Issue」的完整路径。
 
-1. **点 Star** —— 最简单也最有用的支持。
-2. **开 Issue** —— Bug / 新功能 / 文档错，用 Issue 模板提（附版本号 + 复现步骤）。想聊想法、晒作品去 **Discussions**。
-3. **提 PR** —— 改前先 `./scripts/git-snapshot.sh create "说明"` 拍快照，改完跑三道门禁（`npx tsc --noEmit` / `npm test` / `npm run build`）。
+- **开 Issue** —— Bug / 新功能 / 文档错，用 Issue 模板提（附版本号 + 复现步骤）。想聊想法、晒作品去 **Discussions**。
+- **提 PR** —— 改前先 `./scripts/git-snapshot.sh create "说明"` 拍快照，改完跑三道门禁（`npx tsc --noEmit` / `npm test` / `npm run build`）。
 
 > 预设是社区共建的最好素材——你打磨出的文风 / 世界观 / 角色卡，可以导出 `.preset.json` 分享，或写进 Issue，我们很乐意把它变成内置示范预设。
 
@@ -517,31 +517,6 @@ npx prisma studio      # 数据库面板 (localhost:5555)
 - **不是笔记软件的双向链接套壳** —— 世界书和角色卡是为「写长篇」设计的结构化档案（15 类、自动分类、自动填表）。
 - **不是联网服务** —— 没有账号体系；桌面版自动更新是唯一「联网检查」的行为，且只查 GitHub Releases。
 - **要不要好电脑？** 不用——它只是个 Next.js 网页应用，重活（文字生成）在你的 LLM 服务商那边。4 核 8G 的旧笔记本照样跑。
-
----
-
----
-
-## 同一作者的其他工具
-
-**顺手点个 Star，帮同族工具被更多人看见：**
-
-**字幕 / 视频全家桶**（解决「把视频变成文字」的不同环节）：
-
-- 🎬 [bili-subtitle-universal](https://github.com/huanweide/bili-subtitle-universal) · 全网视频字幕提取 + 无字幕 AI 听写
-- 🎓 [zhihuishu-helper](https://github.com/huanweide/zhihuishu-helper) · 智慧树网课自动播放 / 断点续播 / AI 答题
-- 🔴 [live-subtitle](https://github.com/huanweide/live-subtitle) · 直播实时字幕
-- ✂️ [video-brief](https://github.com/huanweide/video-brief) · 视频内容速览
-
-**代码健康全家桶**（18 轴零依赖 CLI）：
-
-- 🩺 [family-showcase](https://github.com/huanweide/huanweide) · 所有 doctor 工具的总览枢纽
-
-**命令行利器**：
-
-- 🔧 [idiot-index](https://github.com/huanweide/idiot-index) · [recall-cli](https://github.com/huanweide/recall-cli) · [forge-safeguard](https://github.com/huanweide/forge-safeguard-20260812)
-
-**全部仓库**：<https://github.com/huanweide?tab=repositories>
 
 ---
 
