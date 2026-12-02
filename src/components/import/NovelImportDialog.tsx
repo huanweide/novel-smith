@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/icons";
 import { toastError, toastSuccess } from "@/components/ui/toast";
 import { describeHttpError, describeStreamError } from "@/lib/stream-error";
 import { ImportAssetsPanel } from "@/components/import/ImportAssetsPanel";
+import { startRefine } from "@/lib/import/refine-client";
 
 /**
  * 导入小说对话框（Import Novel · M2）
@@ -159,6 +160,10 @@ export function NovelImportDialog({
         setErr(json.extractWarnings.join("\n"));
       }
       if (json.assets) setSeeded(json.assets as SeededInfo);
+
+      // 后台 AI 精修（进度条在角色卡界面显示，不阻塞跳转）：
+      // 规则提炼已秒级出候选卡，LLM 只补剧情线 + Top-N 主角档案
+      startRefine(projectId, json.sourceKey ?? undefined);
 
       // 有草稿时不直接跳走：先让作者看一眼要审什么，再决定去哪
       const hasDrafts = (json.assets?.charactersCreated ?? 0) + (json.assets?.loreCreated ?? 0) > 0;

@@ -16,6 +16,7 @@ import type { CharacterRole } from "@/core/types";
 import { CHARACTER_ROLE_OPTIONS } from "@/lib/character-parse";
 import { filterCharacters } from "@/lib/character-filter";
 import { MergePendingPanel } from "./MergePendingPanel";
+import { useRefineProgress } from "@/lib/import/refine-client";
 
 export function CharacterList({
   characters = [],
@@ -42,6 +43,35 @@ export function CharacterList({
 }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expanding, setExpanding] = useState(false);
+  const refine = useRefineProgress();
+  // 后台精修完成 → 自动刷新列表（精修补齐了 role/background/relationships）
+  useEffect(() => {
+    const on = () => onExpanded();
+    window.addEventListener("nf-refine-done", on);
+    return () => window.removeEventListener("nf-refine-done", on);
+  }, [onExpanded]);
+  const [reviewingAll, setReviewingAll] = useState(false);
+  const handleReviewAll = useCallback(async () => {
+    setReviewingAll(true);
+    try {
+      const res = await fetch("/api/import/review-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.ok === false) {
+        toastError(json.error ?? "一键审核失败");
+        return;
+      }
+      toastSuccess(json.message ?? "已全部通过");
+      onExpanded();
+    } catch {
+      toastError("一键审核失败");
+    } finally {
+      setReviewingAll(false);
+    }
+  }, [projectId, onExpanded]);
   const [expandProgress, setExpandProgress] = useState<Array<{ name: string; status: string; error?: string }>>([]);
   const [expandDone, setExpandDone] = useState(0);
   const [expandTotal, setExpandTotal] = useState(0);
@@ -437,6 +467,30 @@ export function CharacterList({
         onTag={setTagFilter}
         onRemoveTag={handleRemoveTag}
       />
+
+      {/* 批②：导入后 AI 精修进度（模块级单例，跳页不断流） */}
+      {refine.running && (
+        <div className="mb-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-3" role="status" aria-live="polite">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="text-xs font-medium text-[var(--nv-text-primary)] truncate">AI 后台精修 · {refine.message || "处理中…"}</span>
+            <span className="text-[10px] text-[var(--nv-text-muted)] shrink-0">{refine.pct}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-[var(--nv-surface-3)] overflow-hidden">
+            <div className="h-full rounded-full bg-[var(--nv-accent)] transition-all duration-500" style={{ width: `${refine.pct}%` }} />
+          </div>
+        </div>
+      )}
+
+      {/* 批③：导入后待审卡一键放行 */}
+      <div className="mb-2 flex justify-end">
+        <button
+          onClick={handleReviewAll}
+          disabled={reviewingAll}
+          className="rounded-md border border-[var(--nv-border-2)] px-3 py-1 text-xs text-[var(--nv-text-secondary)] hover:text-[var(--nv-text-primary)] hover:border-[var(--nv-accent)] disabled:opacity-50"
+        >
+          {reviewingAll ? "审核中…" : "一键审核通过待审项"}
+        </button>
+      </div>
 
       <CharacterToolbar
         filtered={filtered}

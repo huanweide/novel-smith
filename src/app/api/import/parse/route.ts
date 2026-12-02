@@ -46,7 +46,9 @@ function normChar(c: Record<string, unknown>): Record<string, unknown> {
     hiddenMotives: Array.isArray(c.hiddenMotives) ? c.hiddenMotives.filter((a: unknown) => typeof a === "string") : [],
     relationships: Array.isArray(c.relationships) ? c.relationships : [],
     dialogueStyle, timeline, arcProgress: String(c.arcProgress || ""), currentStatus: String(c.currentStatus || "alive"),
-    tags: Array.isArray(c.tags) ? c.tags.filter((t: unknown) => typeof t === "string") : ["📥导入"],
+    // 标签收敛（2026-12-02 用户令）：导入时不再采用 LLM 自由生成的 tags（每次都不一样，
+    // 导致标签乱）。统一固定为导入标记；真正的分类走 role 枚举（精修管线落库）。
+    tags: ["📥导入"],
   };
 }
 

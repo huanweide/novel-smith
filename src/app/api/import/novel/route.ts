@@ -20,6 +20,7 @@ import { badRequest } from "@/lib/validators";
 import { parseToNovel } from "@/lib/import/parsers";
 import { checkHealth } from "@/lib/import/types";
 import { commitImport } from "@/lib/import/commit";
+import { normalizeProse } from "@/lib/import/normalize-prose";
 import { extractAssets, summarizeAssets, type ExtractedAssets } from "@/lib/import/extract-assets";
 import { seedAssets } from "@/lib/import/seed-assets";
 
@@ -39,6 +40,8 @@ export async function POST(request: Request) {
     // M3：是否顺带提炼前史资产（角色卡/世界书/伏笔草稿）
     const extractFlag = String(form.get("extractAssets") ?? "");
     const wantExtract = mode === "commit" && extractFlag === "1";
+    // 智能排版（默认开）：硬换行重接 + 段首缩进统一 + 空白折叠，纯本地零 LLM
+    const wantNormalize = String(form.get("normalize") ?? "1") !== "0";
 
     if (!projectId) return badRequest("缺少 projectId", "projectId");
 
@@ -78,6 +81,22 @@ export async function POST(request: Request) {
     }
 
     const health = checkHealth(novel);
+
+    // ─── 智能排版：切章后、落库/预览前统一规范化 ───
+    let normalizeStats: { rejoinedLines: number; collapsedBlanks: number } | null = null;
+    if (wantNormalize) {
+      let rejoined = 0;
+      let collapsed = 0;
+      for (const ch of novel.chapters) {
+        if (!ch.content) continue;
+        const r = normalizeProse(ch.content);
+        ch.content = r.text;
+        ch.wordCount = r.text.length;
+        rejoined += r.rejoinedLines;
+        collapsed += r.collapsedBlanks;
+      }
+      normalizeStats = { rejoinedLines: rejoined, collapsedBlanks: collapsed };
+    }
 
     // ─── preview：只报告，不写库 ───
     if (mode !== "commit") {
@@ -144,6 +163,7 @@ export async function POST(request: Request) {
       continueAnchorId: result.lastChapterNodeId,
       assets,
       extractPreview,
+      normalizeStats,
       ...(extractWarnings.length > 0 ? { extractWarnings } : {}),
     });
   } catch (err) {
