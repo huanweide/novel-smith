@@ -70,12 +70,12 @@ win:
   # - nsis：electron-updater 的 latest.yml 只服务安装版，装完自动更新（主链路不动）。
   # - zip：解压即用、免安装、可放 U 盘；代价是收不到自动更新，更新需重新下载覆盖。
   #   上传 Release 时必须在说明里注明这一点，避免便携用户误以为会自动更新。
+  # 注意：zip target 没有根级配置节（electron-builder 26 schema 校验不认顶层 zip:），
+  # 产物名沿用 win.artifactName → NovelSmith-<版本>.zip。
   target: [nsis, zip]
   icon: assets/icon.ico
   # 文件名用无空格 slug，保证 latest.yml 记录的更新地址与实际文件一致（否则自动更新会下载 404）
   artifactName: NovelSmith-${version}.${ext}
-zip:
-  artifactName: NovelSmith-${version}-portable.${ext}
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

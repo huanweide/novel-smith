@@ -32,9 +32,10 @@ if (!existsSync(releaseDir)) {
 }
 
 const files = readdirSync(releaseDir);
-// 双产物（2026-12-02 起）：setup.exe（自动更新主链路）+ portable.zip（解压即用，不自动更新）。
+// 双产物（2026-12-02 起）：setup.exe（自动更新主链路）+ NovelSmith-<版本>.zip（解压即用，不自动更新）。
+// zip 文件名沿用 win.artifactName（zip target 无独立配置节）。
 const installers = files.filter((f) => /^NovelSmith-.*-setup\.exe$/i.test(f));
-const portableZips = files.filter((f) => /^NovelSmith-.*-portable\.zip$/i.test(f));
+const portableZips = files.filter((f) => /^NovelSmith-.*\.zip$/i.test(f));
 const latestYml = files.filter((f) => /^latest.*\.yml$/i.test(f));
 
 const errors = [];
@@ -42,7 +43,7 @@ if (installers.length === 0) {
   errors.push(`未找到 nsis 安装包（期望 NovelSmith-<version>-setup.exe），release 内容：${files.join(", ")}`);
 }
 if (portableZips.length === 0) {
-  errors.push(`未找到便携 zip（期望 NovelSmith-<version>-portable.zip），release 内容：${files.join(", ")}`);
+  errors.push(`未找到便携 zip（期望 NovelSmith-<version>.zip），release 内容：${files.join(", ")}`);
 }
 if (portableZips.length > 0 && !portableZips.some((f) => f.includes(version))) {
   errors.push(`release/ 的便携 zip 都不含当前版本 v${version}（现有：${portableZips.join(", ")}），可能版本漂移`);
