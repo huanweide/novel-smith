@@ -814,7 +814,7 @@ export default function ExplorePage() {
             role={leftDrawerOpen ? "dialog" : undefined}
             aria-modal={leftDrawerOpen ? "true" : undefined}
             aria-labelledby={leftDrawerOpen ? leftDrawerTitleId : undefined}
-            className={`w-80 shrink-0 overflow-y-auto border-r border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/60 backdrop-blur-sm fixed inset-y-0 left-0 z-40 max-w-[85vw] h-full transition-transform duration-200 ${leftDrawerOpen ? "translate-x-0" : "-translate-x-full"} lg:static lg:z-auto lg:h-full lg:shrink-0 lg:w-80 lg:translate-x-0 lg:transition-none`}
+            className={`w-80 shrink-0 overflow-y-auto border-r border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/60 backdrop-blur-sm fixed inset-y-0 left-0 z-40 max-w-[85vw] h-full transition-[translate] duration-200 ${leftDrawerOpen ? "translate-x-0" : "-translate-x-full"} lg:static lg:z-auto lg:h-full lg:shrink-0 lg:w-80 lg:translate-x-0 lg:transition-none`}
           >
             <h2 id={leftDrawerTitleId} className="sr-only">构建配置</h2>
             <BuildConfigPanel config={config} onChange={setConfig} />
@@ -845,7 +845,7 @@ export default function ExplorePage() {
           role={rightDrawerOpen ? "dialog" : undefined}
           aria-modal={rightDrawerOpen ? "true" : undefined}
           aria-labelledby={rightDrawerOpen ? rightDrawerTitleId : undefined}
-          className={`w-72 shrink-0 overflow-y-auto border-l border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/60 backdrop-blur-sm fixed inset-y-0 right-0 z-40 max-w-[85vw] h-full transition-transform duration-200 ${rightDrawerOpen ? "translate-x-0" : "translate-x-full"} lg:static lg:z-auto lg:h-full lg:shrink-0 lg:w-72 lg:translate-x-0 lg:transition-none`}
+          className={`w-72 shrink-0 overflow-y-auto border-l border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/60 backdrop-blur-sm fixed inset-y-0 right-0 z-40 max-w-[85vw] h-full transition-[translate] duration-200 ${rightDrawerOpen ? "translate-x-0" : "translate-x-full"} lg:static lg:z-auto lg:h-full lg:shrink-0 lg:w-72 lg:translate-x-0 lg:transition-none`}
         >
           <h2 id={rightDrawerTitleId} className="sr-only">已采纳</h2>
           <AdoptedContentPanel
@@ -947,7 +947,7 @@ function StepGuide({ step, aiConfigured, onSend }: { step: ExploreStep; aiConfig
         <Icon
           name="chevronDown"
           size={14}
-          className={`text-[var(--nv-text-muted)] shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`text-[var(--nv-text-muted)] shrink-0 transition-[translate] duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
       {/* 展开态：完整说明 + 可一键发送的示例提问 */}

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { ThemeToggle, THEMES, applyTheme, type ThemeId } from "@/components/ui/ThemeToggle";
+import { Switch } from "@/components/ui/switch";
 import { loadCustomBannedWords, saveCustomBannedWords, DEFAULT_BANNED_WORDS } from "@/lib/banned-words";
 import { useShortcutHelp } from "@/components/ShortcutProvider";
 
@@ -587,55 +588,28 @@ export default function SettingsPage() {
           <p className="text-xs text-[var(--nv-text-muted)] mt-2">
             切换提供商或点「检索模型」会自动拉取该服务商的可用模型列表（需已填 Key）。也可直接手动输入模型 ID。
           </p>
-          {/* 思考模式开关：GLM/Qwen3 等混合推理模型默认先思考再输出，首字可达 2 分钟；关闭后秒级出字 */}
-          <label className="flex items-center gap-3 mt-4 cursor-pointer select-none group">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={disableThinking}
-              onClick={() => setDisableThinking((v) => !v)}
-              className={`relative w-11 h-6 rounded-full transition-colors duration-200 shrink-0 ${
-                disableThinking ? "bg-[var(--nv-primary)]" : "bg-[var(--nv-border-2)]"
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                  disableThinking ? "translate-x-5" : ""
-                }`}
-              />
-            </button>
+          {/* 思考模式开关：GLM/Qwen3 等混合推理模型默认先思考再输出，首字可达 2 分钟；关闭后秒级出字。
+              统一复用 Switch 组件——这里手写过 absolute+translate，Tailwind v4 下过渡属性错配（动画失效）。 */}
+          <div className="flex items-center gap-3 mt-4 select-none group">
+            <Switch checked={disableThinking} onCheckedChange={setDisableThinking} size="md" />
             <span className="text-sm text-[var(--nv-text-secondary)] group-hover:text-[var(--nv-text-primary)] transition-colors">
               关闭思考模式（速度优先）
             </span>
             <span className="text-xs text-[var(--nv-text-muted)]">
               GLM / Qwen3 等模型默认先「思考」再写（首字可达 2 分钟）；开启后直接输出，首字秒级。填表/审校等结构化任务建议保持开启。
             </span>
-          </label>
+          </div>
 
-          {/* 流式输出开关：开=逐字上屏；关=一次性出文 */}
-          <label className="flex items-center gap-3 mt-4 cursor-pointer select-none group">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={streaming}
-              onClick={() => setStreaming((v) => !v)}
-              className={`relative w-11 h-6 rounded-full transition-colors duration-200 shrink-0 ${
-                streaming ? "bg-[var(--nv-primary)]" : "bg-[var(--nv-border-2)]"
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                  streaming ? "translate-x-5" : ""
-                }`}
-              />
-            </button>
+          {/* 流式输出开关：开=逐字上屏；关=一次性出文（同上，统一复用 Switch） */}
+          <div className="flex items-center gap-3 mt-4 select-none group">
+            <Switch checked={streaming} onCheckedChange={setStreaming} size="md" />
             <span className="text-sm text-[var(--nv-text-secondary)] group-hover:text-[var(--nv-text-primary)] transition-colors">
               流式输出（逐字上屏）
             </span>
             <span className="text-xs text-[var(--nv-text-muted)]">
               开：写正文时边生成边显示，实时看到进度。关：一次性出文——生成中只显示进度状态，完成后整章一次性出现。对生成速度与结果没有影响，纯显示偏好。
             </span>
-          </label>
+          </div>
 
           {/* ── 分工模型：写稿 / 审稿 / 摘要各用各的（留空=跟随默认模型） ── */}
           <div className="mt-5 pt-4 border-t border-[var(--nv-border-2)]">
@@ -914,8 +888,10 @@ export default function SettingsPage() {
                   {agentOperate ? "墨灵可查询并修改项目数据" : "墨灵仅查信息，不改数据，响应更快"}
                 </span>
               </span>
-              <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${agentOperate ? "bg-[var(--nv-success)]" : "bg-[var(--nv-surface-3)]"}`}>
-                <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-[var(--nv-text-primary)] transition-all ${agentOperate ? "left-[18px]" : "left-0.5"}`} />
+              {/* 外层本身是 button，不能嵌套 Switch 的 button——手写但用同一套 flex 定界正解：
+                  轨道 w-9(36px) − padding4 − 滑块 w-4(16px) = 位移 16px，过渡属性跟 v4 的 translate 对齐。 */}
+              <span className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-[2px] transition-colors ${agentOperate ? "bg-[var(--nv-success)]" : "bg-[var(--nv-surface-3)]"}`}>
+                <span className={`block h-4 w-4 shrink-0 rounded-full bg-[var(--nv-text-primary)] transition-[translate] duration-200 ${agentOperate ? "translate-x-[16px]" : "translate-x-0"}`} />
               </span>
             </button>
           </div>

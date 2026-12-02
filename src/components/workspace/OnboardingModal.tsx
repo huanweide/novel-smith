@@ -96,7 +96,7 @@ export function OnboardingModal() {
       <ModalFooter>
         <Button onClick={dismiss} className="w-full">
           开始创作
-          <span className="ml-1 inline-block transition-transform duration-200 group-hover/button:translate-x-1">→</span>
+          <span className="ml-1 inline-block transition-[translate] duration-200 group-hover/button:translate-x-1">→</span>
         </Button>
       </ModalFooter>
     </Modal>

@@ -343,7 +343,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 <span className="block">成稿 —— 一致性审查，导出 EPUB / DOCX</span>
               </span>
               <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-primary)]">
-                开始写 <Icon name="arrowRight" size={12} className="transition-transform group-hover:translate-x-0.5" />
+                开始写 <Icon name="arrowRight" size={12} className="transition-[translate] group-hover:translate-x-0.5" />
               </span>
             </Link>
 
@@ -375,7 +375,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 </span>
                 <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-creative)]">
                   {sagaPulse ? "接着玩" : "现在就进去"}
-                  <Icon name="arrowRight" size={12} className="transition-transform group-hover:translate-x-0.5" />
+                  <Icon name="arrowRight" size={12} className="transition-[translate] group-hover:translate-x-0.5" />
                 </span>
               </Link>
             </div>
@@ -733,7 +733,7 @@ function GenreWall({ onPick, loadingId }: { onPick: (genre: string) => void; loa
               <div className="text-sm font-semibold text-[var(--nv-text-primary)]">{g.name}</div>
               <div className="text-[11px] text-[var(--nv-text-tertiary)] mt-0.5 leading-snug line-clamp-2">{g.desc}</div>
               <div className="mt-3 text-[11px] text-accent-label opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1">
-                {picking ? "开局中…" : <>以此开局 <span className="transition-transform duration-200 group-hover:translate-x-1">→</span></>}
+                {picking ? "开局中…" : <>以此开局 <span className="transition-[translate] duration-200 group-hover:translate-x-1">→</span></>}
               </div>
             </button>
           );
@@ -1006,7 +1006,7 @@ function ProjectCard({ project, onDelete, deletingId, onRenamed, index = 0 }: { 
                   href={`/workspace/${project.id}`}
                   className="text-xs text-primary hover:text-primary font-medium inline-flex items-center gap-1 transition-colors"
                 >
-                  进入工作台 <span className="transition-transform duration-200 group-hover:translate-x-1">→</span>
+                  进入工作台 <span className="transition-[translate] duration-200 group-hover:translate-x-1">→</span>
                 </Link>
               </div>
       </div>
@@ -1021,7 +1021,7 @@ function NewBookCard() {
       href="/explore"
       className="nf-book3d nf-newbook group flex h-full min-h-[240px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--nv-border-3)] text-[var(--nv-text-tertiary)] transition-all hover:border-primary/50 hover:text-[var(--nv-text-primary)]"
     >
-      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-2xl font-light text-[var(--nv-text-secondary)] transition-transform duration-200 group-hover:scale-110 group-hover:border-primary/40 group-hover:bg-[var(--nv-primary-soft)] group-hover:text-primary">
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-2xl font-light text-[var(--nv-text-secondary)] transition-[translate] duration-200 group-hover:scale-110 group-hover:border-primary/40 group-hover:bg-[var(--nv-primary-soft)] group-hover:text-primary">
         +
       </span>
       <span className="text-sm font-medium">新建小说</span>
@@ -1038,7 +1038,7 @@ function ImportBookCard({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       className="nf-book3d nf-newbook group flex h-full min-h-[240px] w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--nv-border-3)] text-[var(--nv-text-tertiary)] transition-all hover:border-[var(--nv-accent)]/50 hover:text-[var(--nv-text-primary)]"
     >
-      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-accent)] transition-transform duration-200 group-hover:scale-110 group-hover:border-[var(--nv-accent)]/40 group-hover:bg-[var(--nv-accent-soft)]">
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-accent)] transition-[translate] duration-200 group-hover:scale-110 group-hover:border-[var(--nv-accent)]/40 group-hover:bg-[var(--nv-accent-soft)]">
         <Icon name="upload" size={20} />
       </span>
       <span className="text-sm font-medium">导入小说</span>
@@ -1078,7 +1078,7 @@ function FeatureCard({
       <h3 className={`font-semibold text-foreground mb-1 ${featured ? "text-xl" : ""}`}>{title}</h3>
       <p className="text-sm text-[var(--nv-text-tertiary)] leading-relaxed flex-1 mb-3">{desc}</p>
       <span className="text-xs text-primary group-hover:text-primary font-medium inline-flex items-center gap-1">
-        {cta} <Icon name="arrowRight" size={12} className="transition-transform duration-200 group-hover:translate-x-1" />
+        {cta} <Icon name="arrowRight" size={12} className="transition-[translate] duration-200 group-hover:translate-x-1" />
       </span>
     </>
   );

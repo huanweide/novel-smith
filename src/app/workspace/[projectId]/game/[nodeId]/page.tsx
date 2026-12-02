@@ -323,7 +323,7 @@ export default function GamePage() {
           role={leftDrawerOpen ? "dialog" : undefined}
           aria-modal={leftDrawerOpen ? "true" : undefined}
           aria-labelledby={leftDrawerOpen ? leftDrawerTitleId : undefined}
-          className={`flex w-52 shrink-0 flex-col border-r border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] fixed inset-y-0 left-0 z-40 max-w-[85vw] h-full transition-transform duration-200 ${leftDrawerOpen ? "translate-x-0" : "-translate-x-full"} lg:static lg:z-auto lg:h-auto lg:shrink-0 lg:w-52 lg:translate-x-0 lg:transition-none`}
+          className={`flex w-52 shrink-0 flex-col border-r border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] fixed inset-y-0 left-0 z-40 max-w-[85vw] h-full transition-[translate] duration-200 ${leftDrawerOpen ? "translate-x-0" : "-translate-x-full"} lg:static lg:z-auto lg:h-auto lg:shrink-0 lg:w-52 lg:translate-x-0 lg:transition-none`}
         >
           <h2 id={leftDrawerTitleId} className="sr-only">游戏侧栏</h2>
           <div className="flex border-b border-[var(--nv-border-2)]">
@@ -687,7 +687,7 @@ export default function GamePage() {
           role={rightDrawerOpen ? "dialog" : undefined}
           aria-modal={rightDrawerOpen ? "true" : undefined}
           aria-labelledby={rightDrawerOpen ? rightDrawerTitleId : undefined}
-          className={`flex w-64 shrink-0 flex-col border-l border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] fixed inset-y-0 right-0 z-40 max-w-[85vw] h-full transition-transform duration-200 ${rightDrawerOpen ? "translate-x-0" : "translate-x-full"} lg:static lg:z-auto lg:h-auto lg:shrink-0 lg:w-64 lg:translate-x-0 lg:transition-none`}
+          className={`flex w-64 shrink-0 flex-col border-l border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] fixed inset-y-0 right-0 z-40 max-w-[85vw] h-full transition-[translate] duration-200 ${rightDrawerOpen ? "translate-x-0" : "translate-x-full"} lg:static lg:z-auto lg:h-auto lg:shrink-0 lg:w-64 lg:translate-x-0 lg:transition-none`}
         >
           <h2 id={rightDrawerTitleId} className="sr-only">游戏信息面板</h2>
           <div className="flex border-b border-[var(--nv-border-2)]">
