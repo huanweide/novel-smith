@@ -3,7 +3,7 @@
 [![License](https://img.shields.io/github/license/huanweide/novel-smith)](LICENSE)
 [![CI](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml)
 [![Stars](https://img.shields.io/github/stars/huanweide/novel-smith)](https://github.com/huanweide/novel-smith/stargazers)
-[![在线预览站 · 完整功能](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E9%A2%84%E8%A7%88%E7%AB%99-%E5%AE%8C%E6%95%B4%E5%8A%9F%E8%83%BD-22c55e)](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)
+[![在线体验站 · 界面可玩](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C%E7%AB%99-%E7%95%8C%E9%9D%A2%E5%8F%AF%E7%8E%A9-22c55e)](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/novel-smith/pulls)
 
 <!-- /badges -->
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ 在线预览站（完整功能 · 免安装）</b></a>
+  <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ 在线体验站（界面可玩 · 免安装 · AI 需自填 Key）</b></a>
   &nbsp;·&nbsp;
   <a href="#快速开始"><b>🚀 一行命令本地跑起来</b></a>
   &nbsp;·&nbsp;
@@ -88,7 +88,7 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 - **八档主题** → 全端统一切换，配色过对比度守卫；
 - **一键导出** → TXT / Markdown / HTML / EPUB / DOCX。
 
-先不装、不配 Key，**打开[在线预览站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**直接体验完整功能；要保存自己的私密稿件，按「免费云端部署」三分钟给自己发一个专属实例，或一行命令本地跑。
+先不装，**打开[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**看界面和完整流程：建项目、导设定、跑本地规则都能操作；**AI 生成正文需要你在「设置」里填自己的 API Key**。这是共用演示实例，数据不保证长期保存——要留住私密稿件，按「免费云端部署」自建实例，或一行命令本地跑。
 
 **全程你的文字归你**：本地跑一个字节不出本机；云端部署时数据在你自己的 Turso 库里。
 
@@ -100,7 +100,7 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 
 ## 界面一览
 
-真实运行截图，不是概念图。**[在线预览站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**里可以直接玩到同样的界面。
+真实运行截图，不是概念图。**[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**里可以直接玩到同样的界面（AI 生成需自填 Key）。
 
 ### 门口先分岔：写成一本书，还是走进一个世界
 
@@ -194,7 +194,7 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
   Round 6  一键导出     → TXT / Markdown / HTML / EPUB / DOCX
 ```
 
-**生成正文、拆书、角色与世界书管理要写数据库文件**：本地跑写你电脑上的 SQLite；云端部署写你自己的 Turso 库（见「免费云端部署」）。[在线预览站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)是共用演示实例，体验用，别把私密稿件留在那。
+**生成正文、拆书、角色与世界书管理要写数据库文件**：本地跑写你电脑上的 SQLite；云端部署写你自己的 Turso 库（见「免费云端部署」）。[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)是共用演示实例：可建项目、可走流程，但 AI 生成需自填 Key，数据也不保证保存——别把私密稿件留在那。
 
 ### 哪些功能不需要 API Key
 
@@ -423,7 +423,7 @@ export const PARAGRAPH_RULES = [/* ...既有规则, */ detectNegativeParallel] a
 ## 路线图
 
 - [x] 本地 SQLite 单文件架构（零配置、无需 Docker）
-- [x] 在线预览站零门槛试用（完整功能，免安装）
+- [x] 在线体验站零门槛试用（免安装；AI 生成需自填 Key）
 - [x] 分层记忆引擎 + 事件分级衰减
 - [x] 自动填表管线 + 世界书 15 类分类器
 - [x] 批量写作两段流（先章纲后正文）

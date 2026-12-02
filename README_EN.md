@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ Live demo (full features · no install)</b></a>
+  <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ Live demo (UI walkthrough · no install · bring your own API key for AI)</b></a>
   &nbsp;·&nbsp;
   <a href="#quick-start"><b>🚀 One command to run locally</b></a>
   &nbsp;·&nbsp;
@@ -110,7 +110,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 **Maybe hold off if:**
 
 - You just want one prompt to spit out an entire novel (that isn't realistic, and we deliberately don't do it);
-- You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) for the full experience; to keep your own private drafts, run locally or deploy your own instance (below);
+- You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) to explore the UI and workflow (create projects, import settings, run local checks); **AI generation needs your own API key in Settings**, and the shared demo instance does not guarantee data persistence — to keep private drafts, run locally or deploy your own instance (below);
 - You only write one-off short copy, social posts, or similar throwaway text.
 
 **Current version: v3.2.0** · zero-config local SQLite · 17 built-in starter presets · 176 API routes · 4602 tests · 8 themes · MIT licensed
