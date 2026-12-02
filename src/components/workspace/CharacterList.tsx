@@ -16,7 +16,7 @@ import type { CharacterRole } from "@/core/types";
 import { CHARACTER_ROLE_OPTIONS } from "@/lib/character-parse";
 import { filterCharacters } from "@/lib/character-filter";
 import { MergePendingPanel } from "./MergePendingPanel";
-import { useRefineProgress } from "@/lib/import/refine-client";
+import { useRefineProgress, startRefine } from "@/lib/import/refine-client";
 
 export function CharacterList({
   characters = [],
@@ -481,8 +481,16 @@ export function CharacterList({
         </div>
       )}
 
-      {/* 批③：导入后待审卡一键放行 */}
-      <div className="mb-2 flex justify-end">
+      {/* 批③：导入后待审卡一键放行 + 再次填表（幂等补空） */}
+      <div className="mb-2 flex justify-end gap-2">
+        <button
+          onClick={() => startRefine(projectId)}
+          disabled={refine.running}
+          className="rounded-md border border-[var(--nv-border-2)] px-3 py-1 text-xs text-[var(--nv-text-secondary)] hover:text-[var(--nv-text-primary)] hover:border-[var(--nv-accent)] disabled:opacity-50"
+          title="从导入原文里再次提取角色性格、剧情与世界设定；已有内容不会被覆盖"
+        >
+          {refine.running ? "后台补充中…" : "AI 补充档案"}
+        </button>
         <button
           onClick={handleReviewAll}
           disabled={reviewingAll}

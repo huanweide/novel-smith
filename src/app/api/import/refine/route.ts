@@ -21,6 +21,11 @@ import { prisma } from "@/lib/prisma";
 import { badRequest } from "@/lib/validators";
 import { getSettings, recordLlmCall } from "@/lib/llm";
 import { parseAIJson } from "@/lib/json-parser";
+import {
+  gatherCharacterEvidence,
+  gatherPlotEvidence,
+  gatherWorldEvidence,
+} from "@/lib/import/evidence";
 
 export const maxDuration = 300;
 
@@ -134,7 +139,7 @@ export async function POST(request: Request) {
               `2) volumes：剧情分卷 [{title, summary≤80字}]，2-4 卷\n` +
               `3) hooks：当前悬而未决的钩子（≤3 条，每条 ≤30 字）\n` +
               `4) protagonist：主角名字\n` +
-              `不臆造采样里没有的设定。\n\n${plotSample(chapters)}`,
+              `不臆造采样里没有的设定。\n\n${gatherPlotEvidence(chapters)}`,
             "import_refine_plot",
           )) as typeof plot;
         } catch (err) {
@@ -178,21 +183,26 @@ export async function POST(request: Request) {
           done += 1;
           const pct = 40 + Math.round((done / Math.min(REFINE_MAX, ordered.length)) * 55);
           send({ type: "progress", stage: "refine", message: `精修角色 ${done}/${Math.min(REFINE_MAX, ordered.length)}：${card.name}`, pct });
-          const ctx = gatherContext(chapters, card.name);
-          if (ctx.length < 100) continue; // 采样里几乎没戏份的不精修
+          const ctx = gatherCharacterEvidence(chapters, card.name);
+          if (ctx.length < 100) continue; // 证据不足的不精修（宁缺勿编）
           try {
             const r = (await callLLM(
-              `根据以下小说原文片段，为角色「${card.name}」补齐档案。只输出 JSON：\n` +
+              `你是小说人物分析师。只根据原文证据写角色档案——每一条都必须能在片段里找到依据。\n` +
+                `为「${card.name}」补齐档案，只输出 JSON：\n` +
                 `{"role":"protagonist|antagonist|supporting|mentor|love_interest|catalyst|comic_relief|background 之一",` +
-                `"background":"80-150字身世","storyLine":"60-100字剧情起落弧","personality":{"dominant":"…","drive":"…","contradiction":"…"},` +
-                `"relationships":[{"name":"…","relation":"…","note":"≤30字"}]}\n` +
-                `禁止臆造原文没有的设定；原文没有的字段给空字符串。\n\n${ctx}`,
+                `"background":"80-150字身世（只写原文坐实的）","storyLine":"60-100字剧情起落弧（按原文先后顺序）",` +
+                `"personality":{"dominant":"主导性格+原文行为例证","drive":"真正想要什么+原文依据","contradiction":"性格矛盾/口是心非+原文依据"},` +
+                `"dialogueStyle":{"description":"说话方式（用词/句式/语气）","examples":["原文里他/她的1-2句原话"]},` +
+                `"relationships":[{"name":"…","relation":"…","note":"原文里两人互动的具体事件"}]}\n` +
+                `铁律：①心理性格必须从行为/对话/他人评价推断，不许贴「善良勇敢」这类空标签；\n` +
+                `②每条都带原文具体事件，没证据的字段给空字符串；③注意「他/她」代称指的可能是本角色。\n\n${ctx}`,
               "import_refine_char",
             )) as {
               role?: string;
               background?: string;
               storyLine?: string;
               personality?: { dominant?: string; drive?: string; contradiction?: string };
+              dialogueStyle?: { description?: string; examples?: string[] };
               relationships?: { name: string; relation: string; note?: string }[];
             };
             const role = ROLE_ENUM.includes((r.role ?? "") as (typeof ROLE_ENUM)[number]) ? r.role! : "supporting";
@@ -207,17 +217,28 @@ export async function POST(request: Request) {
               where: { id: card.id },
               data: {
                 role,
-                background: r.background || card.background,
-                storyLine: r.storyLine || card.storyLine,
-                personality: r.personality?.dominant
+                // 幂等（「再次填表」可重复跑）：只补空白，不覆盖已有内容
+                background: card.background || r.background || "",
+                storyLine: card.storyLine || r.storyLine || "",
+                dialogueStyle: r.dialogueStyle?.description
                   ? {
-                      dominant: r.personality.dominant ?? "",
-                      drive: r.personality.drive ?? "",
-                      contradiction: r.personality.contradiction ?? "",
-                      habits: [],
-                      socialMask: "",
+                      description: r.dialogueStyle.description,
+                      examples: (r.dialogueStyle.examples ?? []).slice(0, 3),
                     }
-                  : (card.personality as never),
+                  : (card.dialogueStyle as never),
+                personality: (() => {
+                  const prev = card.personality as Record<string, unknown> | null;
+                  if (prev && (prev.dominant || prev.drive || prev.contradiction)) return prev as never;
+                  return r.personality?.dominant
+                    ? {
+                        dominant: r.personality.dominant ?? "",
+                        drive: r.personality.drive ?? "",
+                        contradiction: r.personality.contradiction ?? "",
+                        habits: [],
+                        socialMask: "",
+                      } as never
+                    : (card.personality as never);
+                })(),
                 relationships: mergedRel as never,
                 tags: [role] as string[], // 标签收敛：固定枚举派生，不再自由生成
               },
@@ -228,13 +249,64 @@ export async function POST(request: Request) {
           }
         }
 
+        // ── 5. 世界卡精修（1 次调用）：规则草稿 → 原文坐实的具体设定 ──
+        send({ type: "progress", stage: "world", message: "精修世界卡设定…", pct: 94 });
+        const worldEvidence = gatherWorldEvidence(chapters);
+        let worldRefined = 0;
+        if (worldEvidence.length > 200) {
+          try {
+            const w = (await callLLM(
+              `你是小说世界观分析师。只从原文片段提炼真实设定，每条必须能在片段里找到依据。\n` +
+                `输出 JSON：{"entries":[{"title":"设定名","category":"geography|faction|power|organization|culture|item","keys":["触发词1","触发词2"],` +
+                `"content":"60-140字具体内容：这个设定是什么、怎么运转、原文里的具体表现"}]}\n` +
+                `最多 8 条，只写原文明确存在的设定；不写空泛的「这个世界很神奇」；没有就给空数组。\n\n${worldEvidence}`,
+              "import_refine_world",
+            )) as {
+              entries?: { title: string; category: string; keys?: string[]; content: string }[];
+            };
+            const drafts = await prisma.lorebookEntry.findMany({
+              where: { projectId, content: { contains: "导入原文自动识别" } },
+              select: { id: true, title: true, keys: true },
+            });
+            for (const e of (w.entries ?? []).slice(0, 8)) {
+              if (!e.title || !e.content) continue;
+              // 匹配已有草稿（同名/同触发词）→ 就地补内容；没有才新建
+              const draft = drafts.find(
+                (d) =>
+                  d.title === e.title ||
+                  (Array.isArray(d.keys) && (d.keys as string[]).some((k) => (e.keys ?? []).includes(k))),
+              );
+              if (draft) {
+                await prisma.lorebookEntry.update({
+                  where: { id: draft.id },
+                  data: { content: e.content, category: e.category, keys: e.keys ?? [] },
+                });
+              } else {
+                await prisma.lorebookEntry.create({
+                  data: {
+                    projectId,
+                    title: e.title,
+                    category: e.category,
+                    keys: e.keys ?? [e.title],
+                    content: e.content,
+                  },
+                });
+              }
+              worldRefined += 1;
+            }
+          } catch (err) {
+            send({ type: "progress", stage: "world", message: `世界卡精修失败（规则草稿保留）：${err instanceof Error ? err.message : String(err)}`, pct: 96 });
+          }
+        }
+
         send({
           type: "done",
           ok: true,
           chapters: chapters.length,
           plotOk: Boolean(plot.mainline),
           refined,
-          message: `精修完成：剧情线 ${plot.mainline ? "1" : "0"} 条，角色 ${refined.length}/${cards.length}`,
+          worldRefined,
+          message: `精修完成：剧情线 ${plot.mainline ? "1" : "0"} 条，角色 ${refined.length}/${cards.length}，世界卡 ${worldRefined} 条`,
         });
         controller.close();
       } catch (err) {
