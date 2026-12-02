@@ -359,7 +359,8 @@ describe("接线：引擎、路由、界面", () => {
   });
 
   it("关键物品才自动画，且跟总开关走", () => {
-    expect(engine).toContain("judged.vital && session.sagaId && (await autoAvatarEnabled())");
+    // 2026-12-02 翻面：物品自动画有自己的一把钥匙（autoItemImage），不再跟角色共用 autoAvatar
+    expect(engine).toContain("judged.vital && session.sagaId && (await autoItemImageEnabled())");
     expect(engine).toContain("generateItemImage({ sagaId: session.sagaId, cardId: up.card.id })");
   });
 

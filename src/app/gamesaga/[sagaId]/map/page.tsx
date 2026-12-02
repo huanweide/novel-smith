@@ -107,6 +107,7 @@ export default function SagaMapPage() {
       open
       onClose={() => router.push(backHref)}
       sessionId={sessionId}
+      sagaId={sagaId}
       currentPlace=""
       onGoto={(name, hint) => {
         // 目的地填回游戏页的输入框：正文回合的机器（掷骰/演算）在那一页，

@@ -66,6 +66,9 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
   const [sagaPulse, setSagaPulse] = useState<{
     count: number; title: string; chapter: number; playAs: string | null;
   } | null>(null);
+  // 游戏模式书架（2026-12-02 用户令「我的作品内应该分小说和游戏模式」）：
+  // 同一次 fetch 把整份列表留下来，作品区下面单独一格书架，不再只藏在游戏门里
+  const [sagaShelf, setSagaShelf] = useState<Array<{ id: string; title: string; chapterCount?: number; playAsName?: string | null; updatedAt?: string }>>([]);
   useEffect(() => {
     let alive = true;
     fetch("/api/game/saga", { cache: "no-store" })
@@ -73,6 +76,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
       .then((d) => {
         if (!alive) return;
         const list: any[] = Array.isArray(d?.sagas) ? d.sagas : [];
+        setSagaShelf(list.map((g) => ({ id: g.id, title: g.title || "未命名世界", chapterCount: g.chapterCount, playAsName: g.playAsName || null, updatedAt: g.updatedAt })));
         if (!list.length) { setSagaPulse(null); return; }
         const top = list[0];
         setSagaPulse({
@@ -507,6 +511,40 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 </div>
               ))}
             </div>
+            {/* ── 游戏模式书架：游戏本也是作品，跟小说并排摆出来 ── */}
+            {sagaShelf.length > 0 && (
+              <div className="mt-10">
+                <div className="mb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-1 h-4 rounded-full bg-[var(--nv-creative)]/70" />
+                    <h2 className="text-sm font-semibold tracking-[0.18em] text-[var(--nv-text-secondary)]">游戏模式</h2>
+                    <span className="text-[10px] text-[var(--nv-text-muted)]">走进去就是玩——世界、正文、地图都在里面</span>
+                  </div>
+                  <Link href="/gamesaga" className="text-[11px] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-creative)] transition-colors inline-flex items-center gap-1">
+                    全部世界 <Icon name="arrowRight" size={11} />
+                  </Link>
+                </div>
+                <div ref={staggerRef} className="home-stagger grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {sagaShelf.map((g) => (
+                    <Link
+                      key={g.id}
+                      href={`/gamesaga/${g.id}`}
+                      data-stagger-item
+                      className="home-stagger-item group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--zm-paper)] p-5 transition-colors hover:border-[var(--nv-creative)]/50"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon name="gamepad" size={14} className="text-[var(--nv-creative)]" />
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--nv-text-primary)]">{g.title}</span>
+                        <span className="font-mono text-[10px] text-[var(--nv-text-muted)]">{g.chapterCount || 0} 章</span>
+                      </span>
+                      <span className="mt-2 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                        {g.playAsName ? `你扮演${g.playAsName}` : "还没落角色"} · 点开接着玩
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </main>

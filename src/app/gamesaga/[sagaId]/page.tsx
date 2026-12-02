@@ -371,6 +371,17 @@ function SagaDetailInner() {
     setCustomInput(gotoText);
     toastInfo("目的地已填进输入框——要不要补一句怎么去？回车出发");
     window.history.replaceState(null, "", window.location.pathname);
+    // 视线跟着去输入栏（2026-12-02 用户令：地图点「前往」回来不许停在页面开头）：
+    // 等正文区渲染稳定再定位，聚焦不滚动（scrollIntoView 已把输入框带到中央）
+    setTimeout(() => {
+      const el = [...document.querySelectorAll("textarea, input")].find(
+        (x) => ((x as HTMLInputElement).placeholder || "").includes("决定下一步")
+      ) as HTMLInputElement | HTMLTextAreaElement | undefined;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus({ preventScroll: true });
+      }
+    }, 700);
   }, []);
   /**
    * 出发前写的「开场方式」（2026-11-27）。
@@ -1250,10 +1261,15 @@ function SagaDetailInner() {
           worldBeat: done.worldBeat,
           timeLine: done.timeLine,
         }]);
-        // 生成完毕：只做一件事——把这一轮的开头带到视野顶端。
-        // 生成途中一律不跟随，玩家想往上翻就往上翻，读完再说。
+        // 生成完毕：这一轮的开头如果在视野里（玩家正跟着流式读），就**不动**——
+        // 生成途中一直在跟随底部，正文落地时玩家已经读到那儿了，再跳一次就是「瞬移」；
+        // 只有这一轮整段都不在视野（玩家中途翻走了）才把开头带回眼前，而且是平滑的。
         setTimeout(() => {
-          document.getElementById(`turn-${newRound}`)?.scrollIntoView({ block: "start" });
+          const el = document.getElementById(`turn-${newRound}`);
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          const inView = r.top < window.innerHeight && r.bottom > 0;
+          if (!inView) el.scrollIntoView({ behavior: "smooth", block: "start" });
         }, 80);
         load();
       });
@@ -1305,6 +1321,50 @@ function SagaDetailInner() {
       setStatus("playing");
     } catch (e: any) {
       toastError(e.message || "回退失败");
+      setStatus("playing");
+    }
+  };
+
+  // ── 重掷上一轮（2026-12-02 用户令「执行一轮后可撤回，也可重roll」）：
+  // 撤回掉这一轮，再把玩家原话原样重发——同一行动要一个不一样的走向。
+  // 走的是同一套行动机器（该掷骰还掷骰），不另起第二条生成路。
+  const rerollLastRound = async () => {
+    if (!sessionId || round <= 1 || status !== "playing") return;
+    const last = turns[turns.length - 1];
+    const redoText = (last?.playerAction || "").trim();
+    if (!redoText) {
+      toastInfo("这一轮没存到你的原话，重掷不了");
+      return;
+    }
+    if (
+      !(await confirmDialog({
+        title: `重掷第 ${round} 轮？`,
+        description: `撤回这一轮，然后用你的原话「${redoText.slice(0, 24)}${redoText.length > 24 ? "…" : ""}」重新推演——世界会给出一个不一样的走向，物品与关系变动一并重来。`,
+        confirmText: "重掷",
+        cancelText: "保留",
+        danger: true,
+      }))
+    )
+      return;
+    setStatus("generating");
+    try {
+      const res = await fetch(`/api/game/state?sessionId=${encodeURIComponent(sessionId)}&round=${round}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "回退失败");
+      const sm = data.summary;
+      setRound(sm.currentRound || 0);
+      setTotalWords(sm.totalWords || 0);
+      setPlotProgress(sm.plotProgress || 0);
+      setClock(normalizeClock(sm.clock));
+      setPlaces(normalizePlaces(sm.places));
+      setItems((sm.items || []) as GItem[]);
+      setEntities((sm.entities || []) as GEntity[]);
+      setTurns((prev) => prev.filter((t) => t.round <= (sm.currentRound || 0)));
+      setStreamed("");
+      setStatus("playing");
+      void act("custom", redoText);
+    } catch (e: any) {
+      toastError(e.message || "重掷失败");
       setStatus("playing");
     }
   };
@@ -3000,6 +3060,14 @@ function SagaDetailInner() {
                             回退一轮
                           </Button>
                           <Button
+                            onClick={rerollLastRound}
+                            disabled={round <= 1 || endingChapter}
+                            className="btn-ghost h-7 rounded-lg px-3 text-xs"
+                            title="重掷本轮：撤回这一轮，用你的原话重新推演一次（同一行动，不一样的走向）"
+                          >
+                            重掷
+                          </Button>
+                          <Button
                             onClick={endChapter}
                             disabled={endingChapter}
                             className="btn-primary flex h-7 items-center gap-1 rounded-lg px-3 text-xs disabled:cursor-wait"
@@ -3315,14 +3383,26 @@ function SagaDetailInner() {
                       : QUICK_ACTIONS.map((action) => (
                           <button
                             key={action.type}
-                            onClick={() =>
+                            onClick={() => {
+                              // 使用物品（2026-12-02 用户令）：不该「点了就凭空用」——
+                              // 打开行囊让玩家挑；身上没东西就明说，摸了半天啥也没有
+                              if (action.type === "use_item") {
+                                if (myItemsList.length === 0) {
+                                  toastInfo("身上翻了半天——啥也没有");
+                                  return;
+                                }
+                                setShowPushDrawer(false);
+                                setShowRightDrawer(true);
+                                setRightTab("backpack");
+                                return;
+                              }
                               act(
                                 action.type,
                                 action.label,
                                 undefined,
                                 "inspectChannel" in action ? { inspectChannel: action.inspectChannel } : undefined
-                              )
-                            }
+                              );
+                            }}
                             disabled={status !== "playing"}
                             title={action.desc}
                             className="group flex flex-1 flex-col items-center gap-0.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] py-1.5 text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-creative-soft)] hover:bg-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)] disabled:cursor-not-allowed disabled:opacity-40"

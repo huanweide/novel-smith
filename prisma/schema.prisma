@@ -712,6 +712,11 @@ model AppSettings {
   // 地图地点场景图（2026-12-02）：全屏地图上给地点画场景图。
   // 关掉＝地图不出现「画一张图」按钮、生成接口直接拒绝（409）——已画的图仍能看。
   placeImage      Boolean  @default(true)
+  // 自动生图按类开关（2026-12-02 用户令「任何地点/物品/角色，LLM 有默认外貌先推演出来」）：
+  // 开哪类，正文里那类东西一冒出来就按档案自动画（消耗额度，默认全关由玩家开）。
+  // 角色 = autoAvatar（上面那把，2026-11-29 起默认开）；这里补 地图 / 物品 两把。
+  autoPlaceImage  Boolean  @default(false)
+  autoItemImage   Boolean  @default(false)
   updatedAt       DateTime @updatedAt
 }
 

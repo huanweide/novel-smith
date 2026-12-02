@@ -35,15 +35,17 @@ interface GameSheet {
 
 export const maxDuration = 60;
 
-export async function POST(_req: Request, { params }: Params) {
+export async function POST(req: Request, { params }: Params) {
   const { sagaId } = await params;
   try {
-    const body = await _req.json().catch(() => ({}));
+    const body = await req.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return NextResponse.json({ error: "缺少角色名" }, { status: 400 });
 
     // 玩家自定义填充要求（2026-11-26）：例如「他说话要更冲」「按反派写」
     const custom = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 600) : "";
+    // 方向提示（2026-12-02 用户令「补全要有提示词输入态」）：短句方向，可空＝按世界推演
+    const hint = typeof body.hint === "string" ? body.hint.trim().slice(0, 120) : "";
 
     const saga = await prisma.gameSaga.findUnique({
       where: { id: sagaId },
@@ -89,7 +91,7 @@ export async function POST(_req: Request, { params }: Params) {
       } catch { /* 项目上下文拿不到不影响补全 */ }
     }
 
-    const prompt = buildPrompt(name, sheet, synopsis, globalPrompt, empty, custom);
+    const prompt = buildPrompt(name, sheet, synopsis, globalPrompt, empty, custom, hint);
 
     const config = await getEffectiveConfig();
     const model = (config as any)?.writerModel || (config as any)?.model;
@@ -161,6 +163,7 @@ function buildPrompt(
   globalPrompt: string,
   empty: string[],
   custom = "",
+  hint = "",
 ): string {
   const fieldDesc: Record<string, string> = {
     role: "身份/职业（如：落魄书生、江湖游医、没落世家次子）",
@@ -203,7 +206,7 @@ ${custom ? `\n【玩家要求（优先满足，但不能编造与已有信息冲
   "appearance": "...", "personality": "...", "background": "...", "abilities": ["...","..."],
   "relations": [{"name":"...","relation":"...","kind":"kin|close|other"}], "notes": "..."
 }
-只输出需要补全的字段；长文本控制在 3-4 句，不堆砌套话；列表 1-6 项即可。内容必须原创、合理、贴合世界观。
+只输出需要补全的字段；长文本控制在 3-4 句，不堆砌套话；列表 1-6 项即可。内容必须原创、合理、贴合世界观。${hint ? "\n玩家给了方向（优先照做，不翻转）：" + hint : ""}
 
 【硬约束】
 1. **不许抄【世界上下文】里的原句**。context 是用来对齐世界观的，不是素材库；

@@ -378,3 +378,15 @@ export async function placeImageEnabled(): Promise<boolean> {
   const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { placeImage: true } });
   return s?.placeImage !== false;
 }
+
+/** 自动生图 · 地图类（默认关：画图烧额度，玩家自己决定哪类要自动）。判据同 autoAvatar 的 !== false。 */
+export async function autoPlaceImageEnabled(): Promise<boolean> {
+  const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { autoPlaceImage: true } });
+  return s?.autoPlaceImage === true;
+}
+
+/** 自动生图 · 物品类（默认关）。 */
+export async function autoItemImageEnabled(): Promise<boolean> {
+  const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { autoItemImage: true } });
+  return s?.autoItemImage === true;
+}

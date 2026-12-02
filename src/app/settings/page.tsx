@@ -66,6 +66,9 @@ export default function SettingsPage() {
   const [autoAvatar, setAutoAvatar] = useState(true);
   /** 地图地点场景图（2026-12-02）：全屏地图上画地点图；关掉＝地图只显名字块 */
   const [placeImage, setPlaceImage] = useState(true);
+  /** 自动生图按类开关（默认关）：正文里那类东西冒出来就按档案自动画 */
+  const [autoPlaceImage, setAutoPlaceImage] = useState(false);
+  const [autoItemImage, setAutoItemImage] = useState(false);
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
   const [bannedSaved, setBannedSaved] = useState(false);
@@ -137,6 +140,8 @@ export default function SettingsPage() {
         // 缺字段按「开」——老库/老响应不该把默认开悄悄降级成关
         setAutoAvatar(s.autoAvatar !== false);
         setPlaceImage(s.placeImage !== false);
+        setAutoPlaceImage(s.autoPlaceImage === true);
+        setAutoItemImage(s.autoItemImage === true);
         // 生图 Key 不回显（后端只给掩码）；已有就提示一句
         setImageApiKey("");
         setHasExistingKey(!!s.hasKey);
@@ -275,6 +280,8 @@ export default function SettingsPage() {
           imageModel,
           autoAvatar,
           placeImage,
+          autoPlaceImage,
+          autoItemImage,
         }),
       });
       if (res.ok) {
@@ -692,6 +699,24 @@ export default function SettingsPage() {
                 <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
                   新建角色卡、正文里出现新角色时，按档案自动画一张立绘（会消耗生图额度）。
                   小说角色卡与游戏本共用这一个开关；关掉后仍可在角色卡上手动生成。
+                </span>
+              </label>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">自动 · 地图</span>
+              <label className="flex min-w-0 flex-1 items-start gap-2 text-xs">
+                <input type="checkbox" className="mt-[3px] shrink-0" checked={autoPlaceImage} onChange={(e) => setAutoPlaceImage(e.target.checked)} aria-label="自动给地点画图" />
+                <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
+                  正文里冒出新地点、玩家走到新地方时，按地图语义自动画一张（每轮最多 2 张，消耗额度）。
+                </span>
+              </label>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">自动 · 物品</span>
+              <label className="flex min-w-0 flex-1 items-start gap-2 text-xs">
+                <input type="checkbox" className="mt-[3px] shrink-0" checked={autoItemImage} onChange={(e) => setAutoItemImage(e.target.checked)} aria-label="自动给物品画图" />
+                <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
+                  物品卡外貌被正文改写、关键物品到手时自动画一张（消耗额度）。
                 </span>
               </label>
             </div>

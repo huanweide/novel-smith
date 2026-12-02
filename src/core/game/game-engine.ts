@@ -64,7 +64,7 @@ import { unseenHiddenPicks } from "./item-visibility";
 import {
   buildBatchPrompt, emptyFields, indexBatch, mergeFilled, peopleFromNarrative, pickFilled,
 } from "./sheet-autofill";
-import { autoAvatarEnabled, generateAvatarFor, generateItemImage } from "./avatar-service";
+import { autoAvatarEnabled, autoItemImageEnabled, autoPlaceImageEnabled, generateAvatarFor, generateItemImage, generatePlaceImage } from "./avatar-service";
 /**
  * 物品词条（2026-11-30）：关键物品由 LLM 自行预设外观，同一件东西改名就地覆盖。
  * 判据全在 `item-cards.ts`：代码只挡指代/泛称/消耗品，其余交给模型。
@@ -2623,6 +2623,29 @@ async function* runLockedTurn(
     }),
   ]);
 
+  // 地点自动生图（2026-12-02 用户令「任何地点 LLM 有默认外貌先推演出来」）：
+  // 开关在设置里（autoPlaceImage，默认关——画图烧额度，由玩家按类决定）。
+  // 这一轮「动身去了」和「新冒出来的」地方各画一张，一次最多 2 张、串行防 429；
+  // 失败就算了——玩家随时可以在地图上手动画。
+  void (async () => {
+    try {
+      if (!(await autoPlaceImageEnabled()) || !session.sagaId) return;
+      const targets = Array.from(
+        new Set(
+          [
+            travel?.to || "",
+            ...acceptedNewEntities.filter((e) => e.type === "location" && e.name).map((e) => String(e.name).trim()),
+          ].filter(Boolean)
+        )
+      ).slice(0, 2);
+      for (const name of targets) {
+        await generatePlaceImage({ sessionId: session.id, name }).catch(() => null);
+      }
+    } catch {
+      /* 自动画地点图失败不影响任何东西 */
+    }
+  })();
+
   // R9 跨章：游戏本同步存一份因果到 saga.causality，下一章开局继承
   // （章节会话各自独立，不同步就等于每章因果清零）。
   //
@@ -2797,7 +2820,7 @@ async function* runLockedTurn(
            * 开关走 `AppSettings.autoAvatar`——用户要的是"可设置默认生图"，
            * 和角色卡共用一个总闸，别让玩家在两处分别关。
            */
-          if (judged.vital && session.sagaId && (await autoAvatarEnabled())) {
+          if (judged.vital && session.sagaId && (await autoItemImageEnabled())) {
             void generateItemImage({ sagaId: session.sagaId, cardId: up.card.id }).catch(() => {});
           }
         } catch {

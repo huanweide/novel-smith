@@ -149,6 +149,9 @@ export async function GET(_req: Request, { params }: Params) {
       playAsName,
       // 叙事视点：first 第二人称亲历 | third 第三人称小说镜头 | god 群像上帝/GM
       narrativeMode: (saga as any).narrativeMode || "first",
+      // 群像制开关（2026-12-02 真机：GET 白名单漏了这个字段——PATCH 明明成功、
+      // load() 拉回来永远是 undefined，按钮点了永远「群像」两个字的空响应）
+      ensemble: !!(saga as any).ensemble,
       // 暗线账本：仅上帝/GM 视角对玩家公开真相；其他视角永远只见表层（空数组）
       secretLedger: ((saga as any).narrativeMode || "first") === "god"
         ? (() => { try { return JSON.parse(saga.secretLedger || "[]"); } catch { return []; } })()

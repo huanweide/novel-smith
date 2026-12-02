@@ -53,6 +53,8 @@ interface Props {
   open: boolean;
   onClose: () => void;
   sessionId: string;
+  /** 独立页回链用（画图中心挂在哪本游戏本下） */
+  sagaId?: string;
   /** 后端权威当前位置 */
   currentPlace: string;
   /** 点「前往」→ 发正文判定（真的走一趟） */
@@ -61,7 +63,7 @@ interface Props {
   round: number;
 }
 
-export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, round }: Props) {
+export function SagaMapFull({ open, onClose, sessionId, sagaId, currentPlace, onGoto, round }: Props) {
   const [data, setData] = useState<MapData | null>(null);
   const [focusId, setFocusId] = useState(""); // ""＝世界根层
   const [lodDepth, setLodDepth] = useState(1);
@@ -160,7 +162,7 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
     if (!data) return [];
     const lite: Record<string, MapNodeLite> = {};
     for (const [name, n] of Object.entries(data.nodes)) {
-      lite[name] = { name, parent: n.parent, depth: n.depth, children: n.children };
+      lite[name] = { name, parent: n.parent, depth: n.depth, children: n.children, tierLabel: n.tierLabel };
     }
     return layoutMap({ nodes: lite, roots: data.roots, focusId, lodDepth, pages });
   }, [data, focusId, lodDepth, pages]);
@@ -291,7 +293,20 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
   const backdropImg = focusNode && focusNode.avatarVersion > 0 ? focusNode.avatarVersion : 0;
 
   return (
-    <div className="fixed inset-0 z-[80] flex flex-col" style={{ background: "#F2EAD9" }}>
+    <div className="fixed inset-0 z-[80] flex flex-col items-center overflow-auto" style={{ background: "#E7DCC4" }}>
+      {/* 收敛（2026-12-02 用户令「不要这么大，要示范页那种面积」）：
+          地图是一张中等卡片居中放，四周留纸——不再整屏糊脸 */}
+      <div
+        className="flex min-h-0 flex-col"
+        style={{
+          width: "min(96vw, 820px)",
+          height: "min(92vh, 680px)",
+          margin: "auto",
+          background: "#F2EAD9",
+          border: "1px solid rgba(126,104,72,.4)",
+          boxShadow: "0 18px 60px rgba(60,45,25,.22)",
+        }}
+      >
       {/* ── 顶栏：面包屑 + 所在 + 关闭 ── */}
       <header className="flex shrink-0 flex-col border-b" style={{ borderColor: "rgba(126,104,72,.3)", background: "rgba(242,234,217,.97)" }}>
         <div className="flex items-center gap-3 px-5" style={{ height: 46 }}>
@@ -325,6 +340,16 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
             <span className="shrink-0 font-serif text-[12px]" style={{ color: "#4A4238" }} title={data.address}>
               身在 <b style={{ color: "#9B3A2C" }}>{current}</b>
             </span>
+          )}
+          {sagaId && (
+          <a
+            href={`/gamesaga/${sagaId}/images`}
+            className="shrink-0 border px-3 py-1 text-[12px]"
+            style={{ borderColor: "rgba(155,58,44,.4)", color: "#9B3A2C" }}
+            title="画图中心：地点/角色/物品批量补图、重画"
+          >
+            画图中心
+          </a>
           )}
           <button
             onClick={onClose}
@@ -385,6 +410,19 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
               </div>
             )}
             {tiles.map((t) => {
+              // 分区头部横带（门牌）：不点、不当格子，只标这一区是什么
+              if (t.kind === "zone") {
+                return (
+                  <div
+                    key={`zone-${t.name}-${t.y}`}
+                    className="nvmap-zoneband"
+                    style={{ left: t.x, top: t.y, width: t.w, height: t.h }}
+                  >
+                    <span className="nvmap-zoneband-name">{t.name}</span>
+                    <span className="nvmap-zoneband-count">{t.count} 处</span>
+                  </div>
+                );
+              }
               const node = data?.nodes[t.name];
               if (!node) return null;
               const here = isHere(t.name);
@@ -600,6 +638,7 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
           {msg}
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -31,7 +31,7 @@
  * 数据：GET/PATCH /api/game/saga/[sagaId]/characters；背包来自当前会话 items（owner 匹配）。
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { toastError, toastSubtle } from "@/components/ui/toast";
 import { CharacterSheetView } from "./CharacterSheetView";
@@ -302,14 +302,14 @@ export function CharacterSheetPanel({
    * 玩家再改。**只补空白，不覆盖已经写下的。**
    */
   const [autofilling, setAutofilling] = useState(false);
-  const autofill = async () => {
+  const autofill = async (hint?: string) => {
     if (!name || autofilling) return;
     setAutofilling(true);
     try {
       const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/autofill`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, ...(hint?.trim() ? { hint: hint.trim() } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "补全失败");
@@ -331,6 +331,33 @@ export function CharacterSheetPanel({
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarPrompt, setAvatarPrompt] = useState("");
   const [promptOpen, setPromptOpen] = useState(false);
+  /**
+   * 补全设定的确认态（2026-12-02 用户令「不知道要补哪里→智能检测；要确认态+提示词」）：
+   * 与后端同一张字段清单，缺哪几样摆出来给人看——补的是设定，按钮写清楚。
+   */
+  const AF_FIELDS: Array<{ key: string; label: string }> = [
+    { key: "role", label: "身份" },
+    { key: "title", label: "称谓" },
+    { key: "age", label: "年龄" },
+    { key: "faction", label: "势力" },
+    { key: "realm", label: "境界" },
+    { key: "appearance", label: "外貌" },
+    { key: "personality", label: "性格" },
+    { key: "background", label: "来历" },
+    { key: "notes", label: "备注" },
+  ];
+  const afFieldsRef = useRef(AF_FIELDS);
+  const missingFields = useMemo(() => {
+    const sh = (sheet || {}) as Record<string, unknown>;
+    return afFieldsRef.current
+      .filter((f) => {
+        const v = sh[f.key];
+        return !v || (typeof v === "string" && !v.trim());
+      })
+      .map((f) => f.label);
+  }, [sheet]);
+  const [afOpen, setAfOpen] = useState(false);
+  const [afHint, setAfHint] = useState("");
   const drawAvatar = async () => {
     if (!name || avatarBusy) return;
     setAvatarBusy(true);
@@ -352,6 +379,9 @@ export function CharacterSheetPanel({
         [name]: { ...(prev[name] || { name }), avatarVersion: data.avatarVersion },
       }));
       toastSubtle("画好了");
+      // 画完顺手把「写一句」面板弹出来（2026-12-02 用户令：写一句不该是并排的
+      // 第二个莫名按钮，而是画完之后想调整时的那一步——不满意就写一句再重 roll）
+      setPromptOpen(true);
     } catch (e: any) {
       toastError(e.message || "画不出来");
     } finally {
@@ -608,7 +638,8 @@ export function CharacterSheetPanel({
               </span>
             </button>
 
-            {/* 画他时想加的一句：收起来，需要时才出现 */}
+            {/* 画一张：点下去先弹提示词（可空＝按档案默认画）——写一句是画完之后
+                想调整时的那一步，不再并排两个莫名按钮（2026-12-02 用户令） */}
             <div className="mt-1 flex items-center gap-1">
               <button
                 onClick={() => void drawAvatar()}
@@ -617,33 +648,69 @@ export function CharacterSheetPanel({
               >
                 {avatarBusy ? "画着…" : sheet?.avatarVersion ? "重 roll" : "画一张"}
               </button>
-              <button
-                onClick={() => setPromptOpen((v) => !v)}
-                className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${promptOpen ? "border-[var(--nv-creative)]/50 text-[var(--nv-creative)]" : "border-[var(--nv-border-2)] text-[var(--nv-text-muted)] hover:text-[var(--nv-text-secondary)]"}`}
-                title="写一句画面提示"
-              >
-                写一句
-              </button>
             </div>
             {promptOpen && (
-              <input
-                value={avatarPrompt}
-                onChange={(e) => setAvatarPrompt(e.target.value)}
-                placeholder="雪夜，青衫，半张脸在灯影里"
-                className="mt-1 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
-              />
+              <div className="mt-1 flex items-center gap-1">
+                <input
+                  value={avatarPrompt}
+                  onChange={(e) => setAvatarPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !avatarBusy && name) void drawAvatar();
+                  }}
+                  placeholder="写一句画面提示（可空，回车就画）：雪夜，青衫，半张脸在灯影里"
+                  className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                />
+                <button
+                  onClick={() => void drawAvatar()}
+                  disabled={avatarBusy || !name}
+                  className="shrink-0 rounded border border-[var(--nv-creative)]/50 px-1.5 py-0.5 text-[10px] text-[var(--nv-creative)] disabled:opacity-50"
+                >
+                  {avatarBusy ? "画着…" : sheet?.avatarVersion ? "按这句重画" : "就按这句画"}
+                </button>
+              </div>
             )}
 
             {/* 势力 · 境界 · 身份 · 年龄 全部挪进右栏「属性 → 名牒」：
                 左栏只认人（脸 / 名录 / 世界开关），不再重复一遍身份。 */}
 
             <button
-              onClick={autofill}
+              onClick={() => setAfOpen((v) => !v)}
               disabled={autofilling}
               className="mt-2 w-full rounded-lg border border-dashed border-[var(--nv-border-2)] py-1 text-[10px] text-[var(--nv-text-muted)] hover:border-[var(--nv-creative)]/45 hover:text-[var(--nv-text-secondary)] disabled:opacity-50"
             >
-              {autofilling ? "正在补全设定…" : "补全设定"}
+              {autofilling
+                ? "正在补全设定…"
+                : missingFields.length
+                  ? `补全设定（缺 ${missingFields.length} 样：${missingFields.slice(0, 3).join("、")}${missingFields.length > 3 ? "…" : ""}）`
+                  : "补全设定（设定已齐）"}
             </button>
+            {afOpen && (
+              <div className="mt-1 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 px-2 py-1.5">
+                <p className="text-[9.5px] leading-snug text-[var(--nv-text-tertiary)]">
+                  {missingFields.length
+                    ? `智能检测：缺 ${missingFields.join("、")}——只补空白，已填的不动。`
+                    : "设定已齐。没有空白项就不动这张卡。"}
+                </p>
+                <div className="mt-1 flex items-center gap-1">
+                  <input
+                    value={afHint}
+                    onChange={(e) => setAfHint(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !autofilling && name) void autofill(afHint);
+                    }}
+                    placeholder="想往哪个方向补？可空：冷峻刀客，出身将门"
+                    className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                  />
+                  <button
+                    onClick={() => void autofill(afHint)}
+                    disabled={autofilling || !name}
+                    className="shrink-0 rounded border border-[var(--nv-creative)]/50 px-1.5 py-0.5 text-[10px] text-[var(--nv-creative)] disabled:opacity-50"
+                  >
+                    {autofilling ? "补着…" : "确认补全"}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* ── 名录（2026-11-29 平移小说侧 CharacterList）──────────────
                 小说那一栏做对的四件事：能搜、能按定位筛、按组看、行里带身份。

@@ -6134,3 +6134,26 @@ html.theme-xuan {
 .nvmap-kid:hover { border-color: rgba(155, 58, 44, 0.65); color: #9B3A2C; }
 .nvmap-kid.here { border-color: rgba(155, 58, 44, 0.75); color: #9B3A2C; background: rgba(155, 58, 44, 0.08); }
 .nvmap-kid.sel { background: #9B3A2C; border-color: #9B3A2C; color: #FBF5E8; }
+
+/* ── 地图分区横带（2026-12-02 用户令「要有分区分块」）── */
+.nvmap-zoneband {
+  position: absolute; z-index: 1;
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 0 12px; overflow: hidden;
+  background: linear-gradient(to right, rgba(31,27,21,.92), rgba(31,27,21,.78) 70%, rgba(31,27,21,.55));
+  border-top: 1px solid rgba(31,27,21,.9);
+  pointer-events: none;
+}
+.nvmap-zoneband::before {
+  content: ""; width: 3px; align-self: stretch; margin: 3px 0 3px 0;
+  background: #9B3A2C; flex: none;
+}
+.nvmap-zoneband-name {
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.14em;
+  color: #F6EFE1; line-height: 26px;
+}
+.nvmap-zoneband-count {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 9px; letter-spacing: 0.12em; color: rgba(246,239,225,.62);
+}

@@ -34,6 +34,9 @@ export async function GET() {
       autoAvatar: settings.autoAvatar !== false,
       // 地图地点场景图（2026-12-02）：关掉＝地图不出现画图按钮、接口 409
       placeImage: settings.placeImage !== false,
+      // 自动生图按类开关（默认关）：开哪类，正文里那类东西冒出来就按档案自动画
+      autoPlaceImage: settings.autoPlaceImage === true,
+      autoItemImage: settings.autoItemImage === true,
       hasKey: !!settings.llmApiKey,
       hasImageKey: !!settings.imageApiKey || !!settings.llmApiKey,
     });
@@ -46,7 +49,7 @@ export async function PUT(request: Request) {
   try {
     const body = await request.json();
     const { llmProvider, llmApiKey, llmModel, llmBaseUrl, disableThinking, writerModel, reviewerModel, summarizeModel, streaming,
-      imageBaseUrl, imageApiKey, imageModel, autoAvatar, placeImage } = body;
+      imageBaseUrl, imageApiKey, imageModel, autoAvatar, placeImage, autoPlaceImage, autoItemImage } = body;
 
     const data: Record<string, string | boolean> = {};
     if (typeof llmProvider === "string") data.llmProvider = llmProvider;
@@ -67,6 +70,8 @@ export async function PUT(request: Request) {
     if (typeof autoAvatar === "boolean") data.autoAvatar = autoAvatar;
     // 地图地点生图：显式布尔才写，缺省不动库里的值（与 autoAvatar 同规矩）
     if (typeof placeImage === "boolean") data.placeImage = placeImage;
+    if (typeof autoPlaceImage === "boolean") data.autoPlaceImage = autoPlaceImage;
+    if (typeof autoItemImage === "boolean") data.autoItemImage = autoItemImage;
     // 预设 provider（非 custom/local）的 Base URL 由代码固定（PROVIDER_BASE_URLS），
     // 忽略前端可能误传的残留 baseUrl，避免污染后续生成请求（根因：残留 URL 致生成打到错误地址）。
     if (typeof data.llmProvider === "string" && ["siliconflow", "deepseek", "openai", "groq"].includes(data.llmProvider)) {

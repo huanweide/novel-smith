@@ -406,10 +406,80 @@ export function parseOptionSections(reply: string, step: ExploreStep): AdoptCard
   }));
 }
 
-/** 一张回复里能拿到的卡：先认标记，再认「编号小标题」，最后才整段兜底 */
+/**
+ * 兜底第二式（2026-12-02 真机）：模型不写 <ADOPT> 标记，把卡写成引用体——
+ *   > 「凡尘女子·未命名」：天命值低到几乎不可见的普通女子，……
+ *   > kind="character"
+ * 一行标题、几行内容、一行 kind 收尾。标记解析认不到，卡就在正文里挂着不出卡。
+ * 判据：行首（可带 > / - 引用符）「名字」：开头，往收集到 kind="…" 行为止；
+ * 没写 kind 就收到下一个「名字」行或文末，kind 缺省 world。
+ */
+export function parseQuotedCards(reply: string, step: ExploreStep): AdoptCard[] {
+  const text = String(reply || "");
+  const lines = text.split(/\r?\n/);
+  const cards: AdoptCard[] = [];
+  const seen = new Set<string>();
+  let cur: { title: string; body: string[]; kind?: string } | null = null;
+
+  const flush = () => {
+    if (!cur) return;
+    const content = capContent(collapse(cur.body.join(" ").replace(MARKUP_NOISE_RE, " ").replace(/^\s*kind\s*=.*$/i, "")));
+    const KINDS: Array<AdoptCard["kind"]> = ["character", "item", "world"];
+    const kind = cur.kind && KINDS.includes(cur.kind as AdoptCard["kind"]) ? (cur.kind as AdoptCard["kind"]) : undefined;
+    if (content.length >= MIN_CONTENT && cur.title) {
+      const key = `${cur.title}::${content}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        cards.push({
+          id: `card_${Date.now()}_${cards.length}_${Math.random().toString(36).slice(2, 7)}`,
+          title: cur.title.slice(0, 60),
+          content,
+          step,
+          ...(kind ? { kind } : {}),
+        });
+      }
+    }
+    cur = null;
+  };
+
+  const TITLE_RE = /^\s*(?:>|&gt;|[-·*])?\s*「([^」]+)」\s*[：:]\s*(.*)$/;
+  const KIND_RE = /^\s*(?:>|&gt;)?\s*kind\s*=\s*["']?(\w+)/i;
+
+  for (const raw of lines) {
+    const kindM = KIND_RE.exec(raw);
+    if (kindM && cur) {
+      cur.kind = kindM[1].toLowerCase();
+      flush();
+      continue;
+    }
+    const titleM = TITLE_RE.exec(raw);
+    if (titleM) {
+      flush();
+      cur = { title: titleM[1].trim(), body: [titleM[2] || ""] };
+      continue;
+    }
+    if (cur) {
+      // 正文行；下一个标题行/kind 行/长空白段会收口
+      const t = raw.replace(/^\s*(?:>|&gt;|[-·*])?\s*/, "").trim();
+      if (!t) {
+        // 空行：卡内允许一个空行，连续空行收口
+        if (cur.body.length && !cur.body[cur.body.length - 1].trim()) flush();
+        else cur.body.push("");
+        continue;
+      }
+      cur.body.push(t);
+    }
+  }
+  flush();
+  return cards.slice(0, 6);
+}
+
+/** 一张回复里能拿到的卡：先认标记，再认「引用体卡」，再认「编号小标题」，最后才整段兜底 */
 export function collectCards(reply: string, step: ExploreStep): AdoptCard[] {
   const marked = parseAdoptCards(reply, step);
   if (marked.length) return marked;
+  const quoted = parseQuotedCards(reply, step);
+  if (quoted.length) return quoted;
   const sections = parseOptionSections(reply, step);
   if (sections.length) return sections;
   const fb = fallbackCard(reply, step);

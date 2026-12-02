@@ -48,7 +48,7 @@ describe("layoutMap", () => {
     for (let i = 0; i < 6; i += 1) {
       nodes[`界${i}`] = { name: `界${i}`, parent: "", depth: 0, children: [] };
     }
-    const tiles = layoutMap({ nodes, roots: Object.keys(nodes), focusId: "", lodDepth: 1 });
+    const tiles = layoutMap({ nodes, roots: Object.keys(nodes), focusId: "", lodDepth: 1 }).filter((t) => t.kind !== "zone");
     expect(tiles).toHaveLength(6);
     const w = new Set(tiles.map((t) => t.w));
     const h = new Set(tiles.map((t) => t.h));
@@ -65,9 +65,9 @@ describe("layoutMap", () => {
       nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: [] };
     }
     const roots = Object.keys(nodes);
-    const p0 = layoutMap({ nodes, roots, focusId: "", lodDepth: 1, pages: { "p:world": 0 } });
+    const p0 = layoutMap({ nodes, roots, focusId: "", lodDepth: 1, pages: { "p:world": 0 } }).filter((t) => t.kind !== "zone");
     expect(p0).toHaveLength(MAP_PAGE);
-    const p2 = layoutMap({ nodes, roots, focusId: "", lodDepth: 1, pages: { "p:world": 2 } });
+    const p2 = layoutMap({ nodes, roots, focusId: "", lodDepth: 1, pages: { "p:world": 2 } }).filter((t) => t.kind !== "zone");
     expect(p2).toHaveLength(5); // 23 = 9+9+5
     // 两页的块一样大
     expect(p0[0].w).toBe(p2[0].w);
@@ -79,36 +79,58 @@ describe("layoutMap", () => {
     const nodes = makeTree();
     const tiles = layoutMap({ nodes, roots: ["东荒"], focusId: "东荒", lodDepth: 3 });
     // 东荒的下一层只有天神州——布局只出这一层，不把孙层摊进来
-    expect(tiles.map((t) => t.name)).toEqual(["天神州"]);
+    // （分区横带也在 tiles 里，地点块要按 kind 过滤）
+    expect(tiles.filter((t) => t.kind !== "zone").map((t) => t.name)).toEqual(["天神州"]);
   });
 
-  it("满页 9 个走 3×3（不浪费格子且长宽比最贴画布），不是 4-4-1", () => {
+  it("满页 9 个走区内 3 列（行列取整不浪费格子），末行不满居中", () => {
     const nodes: Record<string, MapNodeLite> = {};
     for (let i = 0; i < 9; i += 1) {
-      nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: [] };
+      nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: [], tierLabel: "处" };
     }
     const tiles = layoutMap({ nodes, roots: Object.keys(nodes), focusId: "", lodDepth: 1 });
-    // 3 列：第一行三块 x 相同间隔，第三行起 y 是 2 倍行距（9 个恰好填满，无孤行）
-    const xs = new Set(tiles.map((t) => t.x));
-    const ys = new Set(tiles.map((t) => t.y));
+    const places = tiles.filter((t) => t.kind !== "zone");
+    // 3 列：第一行三块 x 相同间隔（9 个恰好填满，无孤行）
+    const xs = new Set(places.map((t) => t.x));
+    const ys = new Set(places.map((t) => t.y));
     expect(xs.size).toBe(3);
     expect(ys.size).toBe(3);
-    // 块够大（3×3 分 1600×800）：宽 ≥ 500 —— 示范页定版的大格子
-    expect(tiles[0].w).toBeGreaterThanOrEqual(500);
+    // 收敛后的格子（1000 宽 3 列）：宽 ≥ 300
+    expect(places[0].w).toBeGreaterThanOrEqual(300);
+  });
+
+  it("分区分块：混层级的层按层级归区，每区一条门牌横带（2026-12-02 用户令）", () => {
+    const nodes: Record<string, MapNodeLite> = {
+      下界: { name: "下界", parent: "", depth: 0, children: [], tierLabel: "界" },
+      冥界: { name: "冥界", parent: "", depth: 0, children: [], tierLabel: "界" },
+      墓地: { name: "墓地", parent: "", depth: 0, children: [], tierLabel: "处" },
+      断桥: { name: "断桥", parent: "", depth: 0, children: [], tierLabel: "处" },
+    };
+    const tiles = layoutMap({ nodes, roots: Object.keys(nodes), focusId: "", lodDepth: 1 });
+    const bands = tiles.filter((t) => t.kind === "zone");
+    expect(bands.map((b) => b.name)).toEqual(["界", "处"]);
+    expect(bands[0].count).toBe(2);
+    // 界区两块排在横带正下方，且在处区之上（原序）
+    const xiajie = tiles.find((t) => t.kind === "place" && t.name === "下界")!;
+    const mudi = tiles.find((t) => t.kind === "place" && t.name === "墓地")!;
+    expect(xiajie.y).toBeLessThan(mudi.y);
+    expect(xiajie.w).toBeGreaterThan((xiajie.w + mudi.w) / 2 - 1); // 同区同宽
   });
 
   it("嵌套预览：容器块格子塞得下 → 摆出前几个孩子；塞不下 → 不塞", () => {
     const nodes: Record<string, MapNodeLite> = {};
     for (let i = 0; i < 9; i += 1) {
       const kids = [`城${i}甲`, `城${i}乙`, `城${i}丙`, `城${i}丁`];
-      for (const k of kids) nodes[k] = { name: k, parent: `处${i}`, depth: 1, children: [] };
-      nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: kids };
+      for (const k of kids) nodes[k] = { name: k, parent: `处${i}`, depth: 1, children: [], tierLabel: "处" };
+      nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: kids, tierLabel: "处" };
     }
-    const tiles = layoutMap({ nodes, roots: Object.keys(nodes).filter((n) => n.startsWith("处")), focusId: "", lodDepth: 2 });
-    // 3×3 的格子（≥320×230）塞得下 → 每个容器块带前 6 个孩子的名牌
-    expect(tiles[0].kids).toEqual(["城0甲", "城0乙", "城0丙", "城0丁"]);
+    const roots = Object.keys(nodes).filter((n) => n.startsWith("处"));
+    const tiles = layoutMap({ nodes, roots, focusId: "", lodDepth: 2 });
+    const placeTiles = tiles.filter((t) => t.kind !== "zone");
+    // 3 列的格子塞得下 → 每个容器块带前 6 个孩子的名牌
+    expect(placeTiles[0].kids).toEqual(["城0甲", "城0乙", "城0丙", "城0丁"]);
     // 焦点进到下一层：城块是叶子，格子虽大但没孩子 → 不塞
-    const leafTiles = layoutMap({ nodes, roots: [], focusId: "处0", lodDepth: 2 });
+    const leafTiles = layoutMap({ nodes, roots: [], focusId: "处0", lodDepth: 2 }).filter((t) => t.kind !== "zone");
     expect(leafTiles[0].kids).toBeUndefined();
   });
 });
@@ -129,7 +151,7 @@ describe("focusTransform", () => {
 
   it("块中心落到舞台中心（平移 t = W/2 − cx·s，base 恰好约掉）", () => {
     // 块放在画布中部：不触发贴边分支，纯看「中心对准」
-    const rect = { x: 500, y: 200, w: 600, h: 400 };
+    const rect = { x: 200, y: 120, w: 600, h: 400 };
     const { tx, ty, s } = focusTransform(rect, stage.w, stage.h, fit.s, 0.92);
     // 世界坐标块中心，经 world 变换再乘 fit 缩放 + fit 平移 → 舞台中心
     const cx = (rect.x + rect.w / 2) * s + tx;
@@ -142,7 +164,7 @@ describe("focusTransform", () => {
 
   it("视野比画布大时居中：整画布完整可见（视野 ≥ 画布 → 拿整张画布填，不偏向任何一侧）", () => {
     // 块贴着右缘且块高≈画布高：s 受高度限制，视野比画布宽 → 居中
-    const rect = { x: MAP_W - 400, y: 0, w: 400, h: 800 };
+    const rect = { x: MAP_W - 360, y: 0, w: 360, h: MAP_H };
     const { tx, ty, s } = focusTransform(rect, stage.w, stage.h, fit.s, 0.92);
     const viewLeft = -tx / s;           // 屏幕 x=0 对应的世界坐标
     const viewRight = (stage.w / fit.s - tx) / s;
