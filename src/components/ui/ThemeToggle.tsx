@@ -18,11 +18,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "@/components/ui/icons";
 
-type ThemeId =
-  | "theme-xuan"   // 宣纸朱墨（浅色，默认 · 2026-11-27）
-  | "theme-dusk"   // 柔和深夜（深色主力）
-  | "theme-paper"  // 暖白纸稿（浅色，旧默认 · 保留可切）
-  | "theme-dracula"; // 德古拉（深色 · 强个性）
+export type ThemeId =
+  | "theme-xuan"       // 宣纸朱墨（浅色，默认 · 2026-11-27）
+  | "theme-dusk"       // 柔和深夜（深色主力）
+  | "theme-paper"      // 暖白纸稿（浅色，旧默认 · 保留可切）
+  | "theme-dracula"    // 德古拉（深色 · 强个性）
+  // ── 主题画廊扩容（2026-12-02，四档 → 八档）──
+  | "theme-inkgold"    // 墨金书房（暖墨黑 + 金 + 朱 · 与探讨页同一血统）
+  | "theme-nord"       // 北境极夜（Nord：霜蓝极光 · 冷灰蓝）
+  | "theme-tokyo"      // 东京夜（Tokyo Night：霓虹蓝紫 · 深夜都市）
+  | "theme-catppuccin"; // 猫布丁（Catppuccin Mocha：柔和马卡龙）
 
 type Group = "dark" | "light";
 
@@ -38,17 +43,21 @@ interface ThemeDef {
   meta: string;
 }
 
-const THEMES: ThemeDef[] = [
+export const THEMES: ThemeDef[] = [
   { id: "theme-xuan", name: "宣纸朱墨", desc: "暖纸 · 宋体正文 · 零圆角（默认）", icon: "sun", group: "light", swatch: "#F2EAD9", meta: "#F2EAD9" },
   { id: "theme-paper", name: "暖白纸稿", desc: "暖米底 · 玻璃卡片", icon: "sun", group: "light", swatch: "#F3EEE3", meta: "#F3EEE3" },
   { id: "theme-dusk", name: "柔和深夜", desc: "深炭灰 · 零发光", icon: "moon", group: "dark", swatch: "#15171D", meta: "#15171D" },
   { id: "theme-dracula", name: "德古拉", desc: "暗紫霓虹 · 强个性", icon: "moon", group: "dark", swatch: "#282A36", meta: "#282A36" },
+  { id: "theme-inkgold", name: "墨金书房", desc: "暖墨黑 + 金 + 朱 · 探讨页同血统", icon: "moon", group: "dark", swatch: "#16130E", meta: "#16130E" },
+  { id: "theme-nord", name: "北境极夜", desc: "Nord · 霜蓝极光 · 冷灰蓝", icon: "moon", group: "dark", swatch: "#2E3440", meta: "#2E3440" },
+  { id: "theme-tokyo", name: "东京夜", desc: "Tokyo Night · 霓虹蓝紫 · 深夜都市", icon: "moon", group: "dark", swatch: "#1A1B26", meta: "#1A1B26" },
+  { id: "theme-catppuccin", name: "猫布丁", desc: "Catppuccin Mocha · 柔和马卡龙", icon: "moon", group: "dark", swatch: "#1E1E2E", meta: "#1E1E2E" },
 ];
 
 const ALL_IDS: ThemeId[] = THEMES.map((t) => t.id);
 const LIGHT_IDS = new Set<ThemeId>(["theme-paper", "theme-xuan"]);
 
-function applyTheme(id: ThemeId) {
+export function applyTheme(id: ThemeId) {
   const d = document.documentElement;
   // 基础明暗类（dark/light）也要先清掉，否则切主题时上一个 light 残留导致配色错乱
   for (const c of [...ALL_IDS, "dark", "light"]) d.classList.remove(c);
@@ -56,6 +65,8 @@ function applyTheme(id: ThemeId) {
   d.classList.add(LIGHT_IDS.has(id) ? "light" : "dark"); // 浅色/深色系各补基础 class，复用既有适配规则
   try {
     localStorage.setItem("nf-theme", id);
+    // 统一切换事件（2026-12-02 用户令「全端切换」）：探讨页/游戏页等想跟随的都听这一声
+    window.dispatchEvent(new CustomEvent("nf-themechange", { detail: id }));
   } catch {
     /* 无痕模式可能禁用 localStorage，忽略即可 */
   }

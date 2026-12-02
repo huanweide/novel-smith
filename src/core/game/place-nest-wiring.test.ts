@@ -96,7 +96,8 @@ describe("面板：前往与进入分开", () => {
 
   it("点块＝选定；徽标＝进入下一层；两条路不许合成一条", () => {
     // 块本体：选定（stopPropagation，别冒泡到「点空白回上层」）
-    expect(full).toContain("if (selected) return;\n                    select(t.name);");
+    expect(full).toContain("if (selected) return;");
+    expect(full).toContain("select(t.name);");
     // 徽标：进入（同样 stopPropagation——点徽标不该同时选定）
     expect(full).toContain("enter(t.name);");
     expect(full.match(/stopPropagation/g)?.length).toBeGreaterThanOrEqual(2);

@@ -23,8 +23,11 @@ describe("① 首页第一屏就是岔路口", () => {
   });
 
   it("游戏门套的是游戏侧皮肤（不是同一个模子换个颜色）", () => {
-    expect(home).toContain('data-game-theme="paper"');
-    expect(home).toContain("--zm-paper");
+    // 2026-12-02 翻面：首页游戏门卡不再挂游戏作用域皮肤（曾写死 --zm-paper 纸底，
+    // 深色主题下是一块白补丁）——改跟全局主题变量
+    expect(home).not.toContain('data-game-theme="paper"');
+    expect(home).not.toContain("--zm-paper");
+    expect(home).toContain("bg-[var(--nv-surface-2)]");
   });
 
   it("没有第二处选模式的区块（同一页让人选两遍等于没说清）", () => {
@@ -49,7 +52,7 @@ describe("② 探讨页只做小说，不再通向游戏", () => {
 
   it("右栏产出只有一种：生成小说项目", () => {
     const panel = read("src/components/explore/AdoptedContentPanel.tsx");
-    expect(panel).toContain("生成项目 · 开始写小说");
+    expect(panel).toContain("开始写这本书");
     expect(panel).not.toContain("asGame");
   });
 });
@@ -70,6 +73,7 @@ describe("③ 游戏门厅：先给感觉，进去前过设定的闸", () => {
   });
 
   it("门厅也是纸本皮肤，进门前就换了材质", () => {
+    // 2026-12-02 用户令「游戏模式内默认宣纸，别的看不清楚字体」：游戏三页固定 paper 皮
     expect(gate).toContain('data-game-theme="paper"');
   });
 
@@ -106,6 +110,7 @@ describe("⑤ 游戏设定页：先立世界，再开局", () => {
   });
 
   it("设定页是另一套皮肤，但借用了聊天＋卡片的机器", () => {
+    // 2026-12-02 同上：固定 paper 皮
     expect(setup).toContain('data-game-theme="paper"');
     expect(setup).toContain("<ChatPanel");
     expect(setup).toContain("<StepProgress");

@@ -240,46 +240,50 @@ export function AdoptedContentPanel({
             </div>
             <Link
               href={`/workspace/${createdProjectId}`}
-              className="btn-success w-full py-3 text-xs font-semibold text-center block rounded-xl active:scale-[0.98]"
+              className="btn-success w-full py-2.5 text-[13px] font-medium tracking-[0.06em] text-center block rounded-xl active:scale-[0.98]"
             >
-              进入写作台，开始写 →
+              进入写作台
             </Link>
             <button
               onClick={startGameMode}
               disabled={creatingGame}
               title="把这本书冻结成前传，以第一视角进去亲历（正文一个字都不会改）"
-              className={`w-full py-2.5 rounded-xl text-xs font-medium active:scale-[0.98] btn-creative ${
+              className={`w-full py-2.5 rounded-xl text-xs font-medium tracking-[0.04em] active:scale-[0.98] btn-creative ${
                 creatingGame ? "opacity-60 cursor-not-allowed" : ""
               }`}
             >
-              {creatingGame ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 冻结前传...</span> : <span className="flex items-center gap-1"><Icon name="gamepad" size={13} /> 以这本书开一局</span>}
+              {creatingGame ? <span className="flex items-center justify-center gap-1.5"><Icon name="loader" size={12} className="animate-spin" /> 冻结中…</span> : <span className="flex items-center justify-center gap-1.5"><Icon name="gamepad" size={13} /> 以这本书开一局</span>}
             </button>
             <button
               onClick={() => onCreateProject("ai_refine")}
               disabled={creating || adopted.length === 0}
-              className={`w-full py-2.5 rounded-xl text-xs font-medium active:scale-[0.98] btn-ghost ${
+              className={`w-full py-2.5 rounded-xl text-xs font-medium tracking-[0.04em] active:scale-[0.98] btn-ghost ${
                 creating || adopted.length === 0 ? "opacity-60 cursor-not-allowed" : ""
               }`}
             >
-              {creating ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 完善中...</span> : <span className="flex items-center gap-1"><Icon name="bot" size={13} /> AI补充缺失设定</span>}
+              {creating ? <span className="flex items-center justify-center gap-1.5"><Icon name="loader" size={12} className="animate-spin" /> 补全中…</span> : <span className="flex items-center justify-center gap-1.5"><Icon name="bot" size={13} /> AI 补全缺失设定</span>}
             </button>
-            <p className="text-[9px] leading-relaxed text-[var(--nv-text-muted)]">
-              开一局是把这本书当世界的底，玩出来的东西不会写回正文。
+            <p className="text-[9.5px] tracking-[0.03em] leading-relaxed text-[var(--nv-text-muted)] text-center">
+              开一局是把这本书当世界的底；玩出来的东西不写回正文。
             </p>
           </div>
         ) : (
           <>
-            <p className="text-[9px] text-[var(--nv-text-muted)] text-center">
-              先和 AI 聊出设定并采纳，再生成项目进写作台
+            <p className="text-[10px] tracking-[0.04em] text-[var(--nv-text-muted)] text-center">
+              先和 AI 聊出设定并采纳，再生成项目
             </p>
             <button
               onClick={() => onCreateProject("direct")}
               disabled={creating || adopted.length === 0}
-              className={`w-full py-3 rounded-xl text-xs font-semibold active:scale-[0.98] btn-primary ${
+              className={`w-full py-2.5 rounded-xl text-[13px] font-medium tracking-[0.06em] active:scale-[0.98] btn-primary ${
                 creating || adopted.length === 0 ? "opacity-60 cursor-not-allowed" : ""
               }`}
             >
-              {creating ? <span className="flex items-center gap-1"><Icon name="loader" size={12} className="animate-spin" /> 创建中...</span> : <span className="flex items-center gap-1"><Icon name="pencil" size={13} /> 生成项目 · 开始写小说</span>}
+              {creating ? (
+                <span className="flex items-center justify-center gap-1.5"><Icon name="loader" size={12} className="animate-spin" /> 正在生成…</span>
+              ) : (
+                <span className="flex items-center justify-center gap-1.5"><Icon name="pencil" size={13} /> 开始写这本书</span>
+              )}
             </button>
           </>
         )}

@@ -266,7 +266,8 @@ function SagaGateInner() {
         </header>
 
         {/* 一、进去之后是这样：先给体验，再给入口（上一版把表单摆这儿，没人知道好玩在哪） */}
-        <section className="rounded-xl border border-[var(--nv-border-2)] bg-[#FBF6EB] p-5">
+        {/* 背景跟主题（2026-12-02 用户截图实锤：写死米白底，深色主题下浅字几乎看不见） */}
+        <section className="nf-hover-lift rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-5">
           <div className="mb-3 flex items-baseline justify-between gap-2">
             <span className="text-[10px] tracking-[0.24em] text-[var(--nv-creative)]">
               进去之后是这样

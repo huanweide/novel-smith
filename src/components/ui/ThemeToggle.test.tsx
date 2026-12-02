@@ -72,9 +72,9 @@ describe("v3.1.131 ThemeToggle 菜单脱离容器裁剪", () => {
     expect(localStorage.getItem("nf-theme")).toBe("theme-dusk");
   });
 
-  it("菜单含全部 4 档主题（宣纸朱墨/暖白纸稿/柔和深夜/德古拉）", () => {
+  it("菜单含全部 8 档主题（2026-12-02 扩容：+墨金书房/北境极夜/东京夜/猫布丁）", () => {
     render(<ThemeToggle />);
     fireEvent.click(themeButton());
-    expect(menuItems()).toHaveLength(4);
+    expect(menuItems()).toHaveLength(8);
   });
 });

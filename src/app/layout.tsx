@@ -38,12 +38,12 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html: `
-/* 首屏前应用主题，避免闪烁（十三档主题：夜航/苍青 + GitHub/德古拉/北境/东京夜/古旧/柔和深夜 + 白昼/曜石/拿铁/暖白纸稿/简洁文档） */
+/* 首屏前应用主题，避免闪烁（八档主题：宣纸朱墨/暖白纸稿/柔和深夜/德古拉/墨金书房/北境极夜/东京夜/猫布丁） */
 (function(){
   try {
-    var ALL = ['theme-xuan','theme-dusk','theme-paper','theme-dracula'];
+    var ALL = ['theme-xuan','theme-dusk','theme-paper','theme-dracula','theme-inkgold','theme-nord','theme-tokyo','theme-catppuccin'];
     var BASE = ['dark','light'];
-    var LIGHT = { 'theme-paper': 1, 'theme-xuan': 1 };
+    var LIGHT = { 'theme-paper': 1, 'theme-xuan': 1 }; // 其余六档均为深色系
     var d = document.documentElement;
     // 默认「宣纸朱墨」——2026-11-27 新增的书稿皮肤（暖白纸稿仍可切换）
     var t = localStorage.getItem('nf-theme') || 'theme-xuan';

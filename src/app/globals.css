@@ -179,11 +179,11 @@
   --radius: 0.875rem;
 
   /* ── Shadcn 变量映射到虚空体系（提亮） ── */
-  --background: #0B1322;
+  --background: var(--nv-void);   /* 2026-12-02：跟随主题（写死夜航蓝曾让六档深色主题 body 全串色） */
   --foreground: #F8F7F2;
   --card: rgba(255, 255, 255, 0.045);
   --card-foreground: #F8F7F2;
-  --popover: #161E34;
+  --popover: var(--nv-abyss);
   --popover-foreground: #F8F7F2;
   --primary: oklch(0.66 0.19 270);
   --primary-foreground: #F8F7F2;
@@ -272,11 +272,11 @@
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
 .dark {
-  --background: #0B1322;
+  --background: var(--nv-void);   /* 2026-12-02：跟随主题（写死夜航蓝曾让六档深色主题 body 全串色） */
   --foreground: #F8F7F2;
   --card: rgba(255, 255, 255, 0.045);
   --card-foreground: #F8F7F2;
-  --popover: #161E34;
+  --popover: var(--nv-abyss);
   --popover-foreground: #F8F7F2;
   --primary: oklch(0.66 0.19 270);
   --primary-foreground: #F8F7F2;
@@ -6259,3 +6259,161 @@ html.theme-xuan {
 @media (prefers-reduced-motion: reduce) {
   .nf-ink-in { opacity: 1; animation: none; filter: none; transform: none; }
 }
+
+/* ═══════════════════════════════════════════
+   主题画廊 2026-12-02 扩容（用户令「看看全不全，设计好，吸 star」）：
+   四档 → 八档。新主题全部 hex 定值（WCAG 守卫要求静态可解析），
+   文字四级全表面 ≥4.5:1（muted 无变体直接全表面达标）。
+   ═══════════════════════════════════════════ */
+
+/* ── 「墨金书房」（暖墨黑 + 金 + 朱；与小说探讨页同一血统，升为全局主题）── */
+html.theme-inkgold {
+  color-scheme: dark;
+  --nv-void:        #16130E;
+  --nv-abyss:       #1E1A13;
+  --nv-surface-1:   rgba(242, 234, 217, 0.035);
+  --nv-surface-2:   rgba(242, 234, 217, 0.062);
+  --nv-surface-3:   rgba(242, 234, 217, 0.10);
+  --nv-border-1:    rgba(217, 164, 65, 0.10);
+  --nv-border-2:    rgba(217, 164, 65, 0.15);
+  --nv-border-3:    rgba(217, 164, 65, 0.30);
+  --nv-veil:        rgba(8, 6, 3, 0.62);
+  --nv-primary:      #D2571F;
+  --nv-primary-soft: rgba(210, 87, 31, 0.18);
+  --nv-on-primary:   #FFF6E8;
+  --nv-creative:     #D9A441;
+  --nv-creative-soft: rgba(217, 164, 65, 0.15);
+  --nv-creative-fill: #8A6428;
+  --nv-creative-text: #FFF6E8;
+  --nv-accent:       #E4B45C;
+  --nv-accent-soft:  rgba(228, 180, 92, 0.12);
+  --nv-gold:         #D9A441;
+  --nv-info:         #C7A65C;
+  --nv-info-soft:    rgba(199, 166, 92, 0.14);
+  --nv-success:      #8FBF7A;
+  --nv-success-soft: rgba(143, 191, 122, 0.14);
+  --nv-warning:      #E2B45C;
+  --nv-warning-soft: rgba(226, 180, 92, 0.14);
+  --nv-danger:       #E57060;
+  --nv-danger-soft:  rgba(229, 112, 96, 0.14);
+  --nv-prose:        #E8DFC9;
+  --nv-text-primary:   #F2EAD9;
+  --nv-text-secondary: #C7BBA6;
+  --nv-text-tertiary:  #B6AA95;
+  --nv-text-muted:     #A89E8C;
+}
+
+/* ── 「北境极夜」（Nord：霜蓝极光 · 冷灰蓝底）── */
+html.theme-nord {
+  color-scheme: dark;
+  --nv-void:        #242933;
+  --nv-abyss:       #2E3440;
+  --nv-surface-1:   rgba(236, 239, 244, 0.04);
+  --nv-surface-2:   rgba(236, 239, 244, 0.07);
+  --nv-surface-3:   rgba(236, 239, 244, 0.11);
+  --nv-border-1:    rgba(236, 239, 244, 0.12);
+  --nv-border-2:    rgba(236, 239, 244, 0.18);
+  --nv-border-3:    rgba(236, 239, 244, 0.26);
+  --nv-veil:        rgba(10, 12, 16, 0.52);
+  --nv-primary:      #88C0D0;
+  --nv-primary-soft: rgba(136, 192, 208, 0.16);
+  --nv-on-primary:   #1D2530;
+  --nv-creative:     #EBCB8B;
+  --nv-creative-soft: rgba(235, 203, 139, 0.15);
+  --nv-creative-fill: #A5804C;
+  --nv-creative-text: #2E3440;
+  --nv-accent:       #8FBCBB;
+  --nv-accent-soft:  rgba(143, 188, 187, 0.12);
+  --nv-gold:         #EBCB8B;
+  --nv-info:         #81A1C1;
+  --nv-info-soft:    rgba(129, 161, 193, 0.14);
+  --nv-success:      #A3BE8C;
+  --nv-success-soft: rgba(163, 190, 140, 0.14);
+  --nv-warning:      #EBCB8B;
+  --nv-warning-soft: rgba(235, 203, 139, 0.14);
+  --nv-danger:       #D07C82;
+  --nv-danger-soft:  rgba(208, 124, 130, 0.14);
+  --nv-prose:        #E4E9F0;
+  --nv-text-primary:   #ECEFF4;
+  --nv-text-secondary: #CDD6E2;
+  --nv-text-tertiary:  #BFC9D8;
+  --nv-text-muted:     #B0BBCC;
+}
+
+/* ── 「东京夜」（Tokyo Night：霓虹蓝紫 · 深夜都市）── */
+html.theme-tokyo {
+  color-scheme: dark;
+  --nv-void:        #16161E;
+  --nv-abyss:       #1F2233;
+  --nv-surface-1:   rgba(192, 202, 245, 0.04);
+  --nv-surface-2:   rgba(192, 202, 245, 0.07);
+  --nv-surface-3:   rgba(192, 202, 245, 0.11);
+  --nv-border-1:    rgba(192, 202, 245, 0.12);
+  --nv-border-2:    rgba(192, 202, 245, 0.18);
+  --nv-border-3:    rgba(192, 202, 245, 0.26);
+  --nv-veil:        rgba(8, 8, 16, 0.55);
+  --nv-primary:      #7AA2F7;
+  --nv-primary-soft: rgba(122, 162, 247, 0.16);
+  --nv-on-primary:   #0F1220;
+  --nv-creative:     #E0AF68;
+  --nv-creative-soft: rgba(224, 175, 104, 0.15);
+  --nv-creative-fill: #9C7A45;
+  --nv-creative-text: #16161E;
+  --nv-accent:       #BB9AF7;
+  --nv-accent-soft:  rgba(187, 154, 247, 0.12);
+  --nv-gold:         #E0AF68;
+  --nv-info:         #7DCFFF;
+  --nv-info-soft:    rgba(125, 207, 255, 0.14);
+  --nv-success:      #9ECE6A;
+  --nv-success-soft: rgba(158, 206, 106, 0.14);
+  --nv-warning:      #E0AF68;
+  --nv-warning-soft: rgba(224, 175, 104, 0.14);
+  --nv-danger:       #F7768E;
+  --nv-danger-soft:  rgba(247, 118, 142, 0.14);
+  --nv-prose:        #B8BFDF;
+  --nv-text-primary:   #C0CAF5;
+  --nv-text-secondary: #B4BADD;
+  --nv-text-tertiary:  #A5ACD4;
+  --nv-text-muted:     #9AA1CB;
+}
+
+/* ── 「猫布丁」（Catppuccin Mocha：柔和马卡龙 · 低刺激深色）── */
+html.theme-catppuccin {
+  color-scheme: dark;
+  --nv-void:        #181825;
+  --nv-abyss:       #1E1E2E;
+  --nv-surface-1:   rgba(205, 214, 244, 0.045);
+  --nv-surface-2:   rgba(205, 214, 244, 0.075);
+  --nv-surface-3:   rgba(205, 214, 244, 0.115);
+  --nv-border-1:    rgba(205, 214, 244, 0.13);
+  --nv-border-2:    rgba(205, 214, 244, 0.19);
+  --nv-border-3:    rgba(205, 214, 244, 0.27);
+  --nv-veil:        rgba(9, 9, 14, 0.55);
+  --nv-primary:      #89B4FA;
+  --nv-primary-soft: rgba(137, 180, 250, 0.16);
+  --nv-on-primary:   #11111B;
+  --nv-creative:     #CBA6F7;
+  --nv-creative-soft: rgba(203, 166, 247, 0.15);
+  --nv-creative-fill: #6E4E9C;
+  --nv-creative-text: #11111B;
+  --nv-accent:       #F9E2AF;
+  --nv-accent-soft:  rgba(249, 226, 175, 0.12);
+  --nv-gold:         #F9E2AF;
+  --nv-info:         #89DCEB;
+  --nv-info-soft:    rgba(137, 220, 235, 0.14);
+  --nv-success:      #A6E3A1;
+  --nv-success-soft: rgba(166, 227, 161, 0.14);
+  --nv-warning:      #FAB387;
+  --nv-warning-soft: rgba(250, 179, 135, 0.14);
+  --nv-danger:       #F38BA8;
+  --nv-danger-soft:  rgba(243, 139, 168, 0.14);
+  --nv-prose:        #C3CBE4;
+  --nv-text-primary:   #CDD6F4;
+  --nv-text-secondary: #BEC5DE;
+  --nv-text-tertiary:  #ACB1C8;
+  --nv-text-muted:     #A0A6BC;
+}
+
+/* 扫光豁免：挂着溢出徽标（如顶栏「新」）的按钮不许裁剪，也不许扫光溢出边框 */
+.nf-no-sheen { overflow: visible !important; }
+.nf-no-sheen::after { content: none; }

@@ -266,10 +266,10 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
               <Icon name="trash" size={13} /> <span className="hidden sm:inline">回收站</span>
             </Link>
             <span className="w-px h-5 bg-[var(--nv-border-2)] mx-0.5" aria-hidden="true" />
-            <a href="/changelog" className="btn-ghost text-xs h-8 w-8 rounded-xl inline-flex items-center justify-center tooltip-trigger relative" data-tooltip="更新面板" aria-label="更新面板">
+            <a href="/changelog" className="btn-ghost nf-no-sheen text-xs h-8 w-8 rounded-xl inline-flex items-center justify-center tooltip-trigger relative" data-tooltip="更新面板" aria-label="更新面板">
               <Icon name="book" size={13} />
               {hasUpdate && (
-                <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--nv-accent)] text-[var(--nv-abyss)] text-[9px] font-bold leading-[15px] flex items-center justify-center shadow-sm">新</span>
+                <span className="absolute -top-1 -right-1 z-20 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--nv-accent)] text-[var(--nv-abyss)] text-[9px] font-bold leading-[15px] flex items-center justify-center shadow-md">新</span>
               )}
             </a>
             <ThemeToggle className="h-8" />
@@ -347,8 +347,10 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
               </span>
             </Link>
 
-            {/* 右门 · 走进一个世界：玩家站在世界里面，管此刻（纸本朱墨皮肤，进来之后同一套） */}
-            <div data-game-theme="paper" className="rounded-2xl border border-[var(--nv-border-2)] bg-[var(--zm-paper)] transition-colors hover:border-[var(--nv-creative)]/50">
+            {/* 右门 · 走进一个世界：玩家站在世界里面，管此刻。
+                背景跟主题变量（2026-12-02 修复：曾写死 纸色底，
+                深色主题下这块是一张突兀的白补丁，浅字落在上面几乎看不见） */}
+            <div className="nf-hover-lift rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] hover:border-[var(--nv-creative)]/50">
               <Link href="/gamesaga" className="group flex h-full flex-col p-5">
                 <span className="flex items-center gap-2">
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">

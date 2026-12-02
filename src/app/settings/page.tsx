@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/ui/icons";
-import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { ThemeToggle, THEMES, applyTheme, type ThemeId } from "@/components/ui/ThemeToggle";
 import { loadCustomBannedWords, saveCustomBannedWords, DEFAULT_BANNED_WORDS } from "@/lib/banned-words";
 import { useShortcutHelp } from "@/components/ShortcutProvider";
 
@@ -69,6 +69,12 @@ export default function SettingsPage() {
   /** 自动生图按类开关（默认关）：正文里那类东西冒出来就按档案自动画 */
   const [autoPlaceImage, setAutoPlaceImage] = useState(false);
   const [autoItemImage, setAutoItemImage] = useState(false);
+  /** 主题画廊当前项（客户端挂载后从 <html> class 读，SSR 阶段为 null 不渲染选中态） */
+  const [currentTheme, setCurrentTheme] = useState<ThemeId | null>(null);
+  useEffect(() => {
+    const m = document.documentElement.className.match(/theme-[a-z]+/);
+    if (m) setCurrentTheme(m[0] as ThemeId);
+  }, []);
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
   const [bannedSaved, setBannedSaved] = useState(false);
@@ -362,10 +368,41 @@ export default function SettingsPage() {
             <div>
               <p className="text-sm text-[var(--nv-text-primary)] font-medium">界面风格</p>
               <p className="text-xs text-[var(--nv-text-muted)] mt-1">
-                三档主题：夜航（暗色·默认）/ 白昼（浅色）/ 苍青（青绿深色）。偏好保存在本机，刷新后保持。
+                八档主题，全站生效、偏好保存在本机：宣纸朱墨（默认浅色）/ 暖白纸稿 / 柔和深夜 / 德古拉 / 墨金书房 / 北境极夜 / 东京夜 / 猫布丁。
               </p>
             </div>
             <ThemeToggle />
+          </div>
+          {/* 主题画廊：全部档位卡片化——底色条即该主题的页面底，一眼看出切换效果 */}
+          <div className="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
+            {THEMES.map((t) => {
+              const active = currentTheme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => { applyTheme(t.id); setCurrentTheme(t.id); }}
+                  className={`nf-hover-lift rounded-xl border p-3 text-left transition-colors ${
+                    active
+                      ? "border-[var(--nv-creative)] bg-[var(--nv-creative)]/[0.08]"
+                      : "border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] hover:border-[var(--nv-creative)]/40"
+                  }`}
+                  title={t.desc}
+                >
+                  <span
+                    className="mb-2 block h-8 w-full rounded-lg border"
+                    style={{ background: t.swatch, borderColor: "rgba(127,127,127,.35)" }}
+                    aria-hidden
+                  />
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-[var(--nv-text-primary)]">{t.name}</span>
+                    {active && (
+                      <span className="shrink-0 rounded-full bg-[var(--nv-creative)]/20 px-1.5 py-0.5 text-[8.5px] text-[var(--nv-creative)]">当前</span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[9.5px] text-[var(--nv-text-muted)]">{t.desc}</span>
+                </button>
+              );
+            })}
           </div>
         </section>
 
