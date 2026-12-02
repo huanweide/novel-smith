@@ -117,7 +117,15 @@ export async function DELETE(req: NextRequest) {
       : {};
     const snap = currentRound > 0 ? hist[String(currentRound)] : undefined;
     const clock = normalizeClock(snap?.clock ?? (currentRound === 0 ? undefined : rawExt.clock));
-    const places = normalizePlaces(snap?.places ?? (currentRound === 0 ? undefined : rawExt.places));
+    const snapPlaces = normalizePlaces(snap?.places ?? (currentRound === 0 ? undefined : rawExt.places));
+    // 地点图的版本号是「画过的图」的缓存索引，不是剧情状态——回退不该把画好的图抹掉
+    //（真机踩过：图文件按名字落盘还在盘上，版本号跟着快照回到过去，前端就再也不显示）。
+    // 与回退前手里的版本做并集：同名取现在那份（那才是最新一笔画），其余都留住。
+    const nowPlaces = normalizePlaces(rawExt.places);
+    const avatarsMerged = { ...(snapPlaces.avatars || {}), ...(nowPlaces.avatars || {}) };
+    const places: typeof snapPlaces = Object.keys(avatarsMerged).length
+      ? { ...snapPlaces, avatars: avatarsMerged }
+      : snapPlaces;
     const under = (o: unknown): Record<string, unknown> =>
       o && typeof o === "object" && !Array.isArray(o)
         ? Object.fromEntries(Object.entries(o as Record<string, unknown>).filter(([k]) => !/^\d+$/.test(k) || Number(k) < round))

@@ -709,6 +709,9 @@ model AppSettings {
   // 正文里冒出一个人 / 名录里新建一张卡，建卡时顺手按档案画一张。
   // 开关就在设置「生图」那一栏（与生图模型同一处），关掉＝只在卡上手动点「画一张」。
   autoAvatar      Boolean  @default(true)
+  // 地图地点场景图（2026-12-02）：全屏地图上给地点画场景图。
+  // 关掉＝地图不出现「画一张图」按钮、生成接口直接拒绝（409）——已画的图仍能看。
+  placeImage      Boolean  @default(true)
   updatedAt       DateTime @updatedAt
 }
 

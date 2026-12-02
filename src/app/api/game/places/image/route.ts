@@ -18,7 +18,7 @@ import { readFile } from "fs/promises";
 import path from "path";
 import { avatarFileHash } from "@/core/game/avatar";
 import { cleanPlaceName } from "@/core/game/place-ledger";
-import { generatePlaceImage } from "@/core/game/avatar-service";
+import { generatePlaceImage, placeImageEnabled } from "@/core/game/avatar-service";
 
 export const maxDuration = 120;
 
@@ -53,6 +53,13 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    // 设置闸（2026-12-02）：设置里关了「地图地点生图」就明说，别让人对着一动不动的按钮猜
+    if (!(await placeImageEnabled())) {
+      return NextResponse.json(
+        { error: "设置里已关闭「地图地点生图」——要画图，先到 设置 · 生图 打开" },
+        { status: 409 }
+      );
+    }
     const body = await req.json().catch(() => ({}));
     const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
     const name = cleanPlaceName(body.name);

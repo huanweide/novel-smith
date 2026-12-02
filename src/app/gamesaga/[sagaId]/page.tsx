@@ -359,6 +359,19 @@ function SagaDetailInner() {
   const [detectedNames, setDetectedNames] = useState<string[]>([]);
   const [options, setOptions] = useState<GameOption[]>([]);
   const [customInput, setCustomInput] = useState("");
+  // 从地图独立页「前往」回来：目的地（含提示词）填回输入框（2026-12-02）。
+  // 发送仍由玩家按回车——回合机器（掷骰/演算/回执）只此一家，不从 URL 里偷偷发。
+  // 用完即清 URL：刷新、分享链接都不会再带着这个动作。
+  const gotoPrefilledRef = useRef(false);
+  useEffect(() => {
+    if (gotoPrefilledRef.current) return;
+    const gotoText = (new URLSearchParams(window.location.search).get("goto") || "").trim();
+    if (!gotoText) return;
+    gotoPrefilledRef.current = true;
+    setCustomInput(gotoText);
+    toastInfo("目的地已填进输入框——要不要补一句怎么去？回车出发");
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   /**
    * 出发前写的「开场方式」（2026-11-27）。
    * 游戏本原先点「开始本章」直接调模型，玩家没有一处能说"我想从哪儿开始"。
@@ -2185,6 +2198,17 @@ function SagaDetailInner() {
           >
             <Icon name="arrowLeft" size={13} /> 退出
           </button>
+          {/* 地图独立页（2026-12-02 用户令「外接也有一个前端入口」）：
+              不用钻行囊抽屉，顶栏直达；与抽屉里那份窄栏摘要同一个去处 */}
+          <button
+            onClick={() =>
+              router.push(`/gamesaga/${sagaId}/map${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ""}`)
+            }
+            className="zm-topctl"
+            title="地图：看世界全貌、前往别处、给地点画图（独立页）"
+          >
+            <Icon name="map" size={13} /> 地图
+          </button>
           <div className="min-w-0">
             {/* 用户反馈：原 text-lg 粗黑太大太丑——书名收成一行小楷（书脊口径），信息行缩到 10px */}
             {editingTitle ? (
@@ -3672,7 +3696,7 @@ function SagaDetailInner() {
                 sessionId={sessionId}
                 round={round}
                 currentPlace={places.current}
-                onGoto={(name, hint) => act("custom", hint ? `前往${name}（${hint}）` : `前往${name}`, undefined, { travelTo: name })}
+                sagaId={sagaId}
               />
             )}
 

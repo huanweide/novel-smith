@@ -24,6 +24,7 @@ import { parseExtensions } from "@/core/game/session-extensions";
 import { buildPlaceTree, type PlaceTree } from "@/core/game/place-tree";
 import { tierOf, TIER_LABEL } from "@/core/game/place-grammar";
 import { isNameablePlace } from "@/core/game/world-places";
+import { placeImageEnabled } from "@/core/game/avatar-service";
 
 export interface MapNodeDto {
   name: string;
@@ -115,6 +116,8 @@ export async function GET(req: NextRequest) {
       world: await worldNameOf(sessionId),
       current: scene.place || "",
       address: scene.place ? tree.nodes[scene.place] ? breadcrumbJoin(tree, scene.place) : scene.place : "",
+      // 设置里的「地图地点生图」开关：关掉＝前端收起画图按钮（与 POST 的 409 同一把闸）
+      imageOn: await placeImageEnabled(),
       nodes,
       roots: tree.roots,
     });

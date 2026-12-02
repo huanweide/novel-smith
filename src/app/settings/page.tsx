@@ -64,6 +64,8 @@ export default function SettingsPage() {
   const [imageModel, setImageModel] = useState("");
   /** 新角色自动画头像（2026-11-29 用户定默认开）：与生图模型同一栏，关掉＝只手动画 */
   const [autoAvatar, setAutoAvatar] = useState(true);
+  /** 地图地点场景图（2026-12-02）：全屏地图上画地点图；关掉＝地图只显名字块 */
+  const [placeImage, setPlaceImage] = useState(true);
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
   const [bannedSaved, setBannedSaved] = useState(false);
@@ -134,6 +136,7 @@ export default function SettingsPage() {
         setImageModel(s.imageModel || "");
         // 缺字段按「开」——老库/老响应不该把默认开悄悄降级成关
         setAutoAvatar(s.autoAvatar !== false);
+        setPlaceImage(s.placeImage !== false);
         // 生图 Key 不回显（后端只给掩码）；已有就提示一句
         setImageApiKey("");
         setHasExistingKey(!!s.hasKey);
@@ -271,6 +274,7 @@ export default function SettingsPage() {
           imageApiKey: imageApiKey.trim() || undefined, // 留空不覆盖已存 Key
           imageModel,
           autoAvatar,
+          placeImage,
         }),
       });
       if (res.ok) {
@@ -688,6 +692,22 @@ export default function SettingsPage() {
                 <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
                   新建角色卡、正文里出现新角色时，按档案自动画一张立绘（会消耗生图额度）。
                   小说角色卡与游戏本共用这一个开关；关掉后仍可在角色卡上手动生成。
+                </span>
+              </label>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]">地图地点生图</span>
+              <label className="flex min-w-0 flex-1 items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  className="mt-[3px] shrink-0"
+                  checked={placeImage}
+                  onChange={(e) => setPlaceImage(e.target.checked)}
+                  aria-label="地图上给地点生成场景图"
+                />
+                <span className="text-[var(--nv-text-tertiary)] leading-relaxed">
+                  游戏本全屏地图上，可给任何地点画一张场景图（会消耗生图额度）。
+                  关掉后地图只显示名字块，「画一张图」按钮收起；已画好的图仍能看。
                 </span>
               </label>
             </div>

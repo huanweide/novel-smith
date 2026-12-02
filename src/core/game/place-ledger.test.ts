@@ -8,6 +8,7 @@ import {
   registerPlace,
   resolvePlaceName,
   travelTo,
+  type PlaceState,
 } from "./place-ledger";
 
 describe("cleanPlaceName", () => {
@@ -201,5 +202,44 @@ describe("书名 / 卷名不当地点", () => {
     const p = normalizePlaces({ current: "九域三十六州地理", known: ["断桥", "九域三十六州地理"] });
     expect(p.current).toBe("");
     expect(p.known).toEqual(["断桥"]);
+  });
+});
+
+describe("travelTo 不丢别的账（2026-12-02 真机：搬家把地点图版本清零，图还在盘上却永不显示）", () => {
+  it("states / avatars / parents 跟着人走：搬到哪都不能把已画好的图和此刻样子清零", () => {
+    const prev: PlaceState = {
+      ...EMPTY_PLACES,
+      current: "临江渡",
+      known: ["临江渡", "青州"],
+      visits: { 临江渡: 2 },
+      states: { 临江渡: { brief: "已成焦土，只剩焦木", round: 4 } },
+      avatars: { 临江渡: 2, 青州: 1 },
+      parents: { 临江渡: "青州" },
+    };
+    const r = travelTo(prev, "青州", 5);
+    expect(r.next.current).toBe("青州");
+    expect(r.next.states?.["临江渡"]?.brief).toBe("已成焦土，只剩焦木");
+    expect(r.next.avatars).toEqual({ 临江渡: 2, 青州: 1 });
+    expect(r.next.parents).toEqual({ 临江渡: "青州" });
+    expect(r.next.visits["青州"]).toBe(1);
+  });
+
+  it("简称升级时全账改名：旧名在 states/avatars/parents 上的键一起换成新名", () => {
+    const prev: PlaceState = {
+      ...EMPTY_PLACES,
+      current: "茶楼",
+      known: ["茶楼"],
+      visits: { 茶楼: 3 },
+      states: { 茶楼: { brief: "掌柜换了人", round: 2 } },
+      avatars: { 茶楼: 1 },
+      parents: { 茶楼: "青州" },
+    };
+    const r = travelTo(prev, "三更茶楼", 3);
+    expect(r.to).toBe("三更茶楼");
+    expect(r.next.known).toEqual(["三更茶楼"]);
+    expect(r.next.states?.["三更茶楼"]?.brief).toBe("掌柜换了人");
+    expect(r.next.states?.["茶楼"]).toBeUndefined();
+    expect(r.next.avatars).toEqual({ 三更茶楼: 1 });
+    expect(r.next.parents).toEqual({ 三更茶楼: "青州" });
   });
 });

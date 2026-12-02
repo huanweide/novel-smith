@@ -369,3 +369,12 @@ export async function autoAvatarEnabled(): Promise<boolean> {
   const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { autoAvatar: true } });
   return s?.autoAvatar !== false;
 }
+
+/**
+ * 地图地点场景图的开关（2026-12-02，与 autoAvatar 同一套判据与默认）：
+ * 关掉＝地图不出现画图按钮、生成接口 409；已画的图仍能看（GET 不受影响）。
+ */
+export async function placeImageEnabled(): Promise<boolean> {
+  const s = await prisma.appSettings.findUnique({ where: { id: "default" }, select: { placeImage: true } });
+  return s?.placeImage !== false;
+}

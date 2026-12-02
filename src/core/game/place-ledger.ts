@@ -275,11 +275,41 @@ export function travelTo(prev: PlaceState, rawName: unknown, round = 0): TravelR
   }
   const isNew = !baseKnown.includes(to);
   const known = isNew ? [...baseKnown, to].slice(-MAX_KNOWN_PLACES) : baseKnown;
+  /**
+   * 简称升级要**全账改名**（2026-12-02 真机）：states（此刻样子）、avatars（地点图）、
+   * parents（显式归属）都按地名做键——只迁 visits 不迁它们，改名那一趟就把
+   * 「已成焦土」和画好的图静默丢掉（图还在盘上，但版本号没了 = 前端永不显示）。
+   * 同理整个 next 必须**从 p 摊开**再覆盖：2026-11-30 那版在这里整包重建，
+   * 每次搬家都把 states/avatars/parents 三栏清零——四个真机症状一个都查不到头上。
+   */
+  const renameKey = (rec: Record<string, unknown> | undefined): Record<string, unknown> => {
+    if (!rec || typeof rec !== "object") return {};
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      const nk = replace && k === replace ? to : k;
+      out[nk] = v;
+    }
+    return out;
+  };
+  const states = renameKey(p.states) as PlaceState["states"];
+  const avatars = renameKey(p.avatars) as PlaceState["avatars"];
+  const parents: Record<string, string> = {};
+  if (p.parents) {
+    for (const [k, v] of Object.entries(p.parents)) {
+      const nk = replace && k === replace ? to : k;
+      const nv = replace && v === replace ? to : v;
+      parents[nk] = nv;
+    }
+  }
   return {
     next: {
+      ...p,
       current: to,
       known,
       visits: { ...baseVisits, [to]: (baseVisits[to] || 0) + 1 },
+      ...(states && Object.keys(states).length ? { states } : {}),
+      ...(avatars && Object.keys(avatars).length ? { avatars } : {}),
+      ...(Object.keys(parents).length ? { parents } : {}),
       ...(round > 0 ? { lastRound: round } : {}),
     },
     moved: p.current !== to,

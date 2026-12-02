@@ -23,6 +23,14 @@ export const MAP_PAGE = 9;
 /** 聚焦时块占视野的比例：进入 0.92（几乎满视野）、选定 0.88 */
 export const FOCUS_FILL_ENTER = 0.92;
 export const FOCUS_FILL_SELECT = 0.88;
+/**
+ * 容器块的嵌套预览（2026-12-02，示范页的样子）：
+ * 格子塞得下（≥ 阈值）时，容器块里摆出前几个孩子的名牌——
+ * 「中枢各城」里能看到九座城，不用进去了才知道里面有什么。
+ */
+export const MAP_PREVIEW_MAX = 6;
+export const MAP_PREVIEW_MIN_W = 320;
+export const MAP_PREVIEW_MIN_H = 230;
 
 export interface MapNodeLite {
   name: string;
@@ -43,6 +51,8 @@ export interface MapTile {
   depth: number;
   /** 这一块下有多少层（0 = 叶子） */
   childCount: number;
+  /** 嵌套预览：格子里塞得下时，摆出容器块的前几个孩子（名牌，可点选） */
+  kids?: string[];
   /** 分页器：这层共几页（只在有分页的父块上 >1） */
   pageCount?: number;
   pageCur?: number;
@@ -104,25 +114,51 @@ export function layoutMap(input: {
 
   // 均匀网格：块大小全等。格子数按**满页容量**算——每一页的块都一样大，
   // 翻页不会一块突然变大（示范页踩过：每页独立算格，翻页块忽大忽小）。
+  // 行列取整的判据（示范页踩过 4-4-1 的丑）：先不浪费格子（cols×rows 恰好 ≥ PAGE
+  // 且空位最少），再挑长宽比最贴画布的——PAGE=9、画布 2:1 → 3×3，不是 4×3。
   const n = pageItems.length;
   if (!n) return tiles;
-  const colsN = Math.max(1, Math.min(MAP_PAGE, Math.round(Math.sqrt((MAP_PAGE * MAP_W) / Math.max(MAP_H, 1)))));
-  const rowsN = Math.ceil(MAP_PAGE / colsN);
+  let colsN = MAP_PAGE;
+  let rowsN = 1;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (let c = 1; c <= MAP_PAGE; c += 1) {
+    const r = Math.ceil(MAP_PAGE / c);
+    const waste = c * r - MAP_PAGE;
+    const aspect = c / r;
+    const score = waste * 2 + Math.abs(aspect - MAP_W / MAP_H);
+    if (score < bestScore) {
+      bestScore = score;
+      colsN = c;
+      rowsN = r;
+    }
+  }
   const cw = (MAP_W - GAP * (colsN - 1)) / colsN;
   const ch = (MAP_H - GAP * (rowsN - 1)) / rowsN;
+  // 末行不满时居中（示范页的样子）：最后一行只剩 2 块就摆在中间，不沉在左下角
+  const rowsShown = Math.ceil(n / colsN);
+  const lastRowCount = n - (rowsShown - 1) * colsN;
+  const lastRowOffset = lastRowCount < colsN ? (MAP_W - (lastRowCount * cw + (lastRowCount - 1) * GAP)) / 2 : 0;
 
   pageItems.forEach((name, i) => {
     const node = nodes[name];
     if (!node) return;
     const childCount = node.childCount ?? node.children.length;
+    // 嵌套预览：容器块且格子塞得下才塞（阈值判据在常量上，改一处全局生效）
+    const kids =
+      childCount > 0 && cw >= MAP_PREVIEW_MIN_W && ch >= MAP_PREVIEW_MIN_H
+        ? node.children.filter((c) => nodes[c]).slice(0, MAP_PREVIEW_MAX)
+        : undefined;
+    const row = Math.floor(i / colsN);
+    const col = i % colsN;
     tiles.push({
       name,
-      x: Math.round(i % colsN * (cw + GAP)),
-      y: Math.round(Math.floor(i / colsN) * (ch + GAP)),
+      x: Math.round((row === rowsShown - 1 ? lastRowOffset : 0) + col * (cw + GAP)),
+      y: Math.round(row * (ch + GAP)),
       w: Math.round(cw),
       h: Math.round(ch),
       depth: Math.max(0, focusDepth + 1),
       childCount,
+      ...(kids ? { kids } : {}),
       ...(pageCount > 1 ? { pageCount, pageCur: cur, pageKey: key } : {}),
     });
   });

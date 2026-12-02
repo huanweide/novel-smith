@@ -578,6 +578,9 @@ async function ensureGeoSeeded<T extends { id: string; extensions: unknown }>(
   if (!geo.names.length) return session;
 
   const next = normalizePlaces({
+    // 从旧账摊开再补骨架：states（此刻样子）/ avatars（地点图）不跟着重建走丢
+    //（真机踩过：这里整包重建，骨架一补，玩家攒下的地点状态全没了）
+    ...places,
     current: places.current,
     // 骨架地名排在前面：它们是"这个世界本来就有"的地方，不是听说的
     known: [...geo.names, ...places.known],

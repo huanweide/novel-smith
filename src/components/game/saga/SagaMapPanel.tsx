@@ -3,22 +3,23 @@
 /**
  * 游戏本地图 · 右栏窄栏（2026-12-02 简化）
  *
- * 全屏嵌套地图（SagaMapFull）落地后，这里的职责收敛到三件事：
+ * 全屏地图（独立页 /gamesaga/[sagaId]/map）落地后，这里的职责收敛到三件事：
  *   · 我在哪（完整地址，世界 › 州 › 城）；
- *   · 展开地图（浏览整棵树 / 看层级 / 地点图，都在全屏里做）；
+ *   · 展开地图（跳独立页——浏览整棵树 / 看层级 / 地点图 / 前往，都在那儿做）；
  *   · 这儿有什么（PlaceContent，探索与据点）。
  *
  * 旧版窄栏里的 2 列格子表、面包屑导航、「与你的关系」清单全部删掉：
  * 全屏地图已覆盖浏览与前往，窄栏再摆一份格子就是同一功能的第二种模式——
  * 两种模式 = 两处要同步的逻辑 = 两处会漂的 UI（2026-12-02 用户令「不要冗余」）。
+ * 全屏地图也从页内浮层改成独立页：一个 URL 直达，游戏页顶栏同样有入口。
  *
  * 人在哪去看「人」那一栏——一张图不该同时当户口册（口径不变）。
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
 import type { SagaMap } from "@/core/game/saga-map";
-import { SagaMapFull } from "./SagaMapFull";
 
 const EMPTY: SagaMap = {
   cols: 1,
@@ -33,16 +34,16 @@ interface Props {
   sessionId: string | null;
   /** 轮次变化时重取（有人移动/关系变化会立刻反映） */
   round: number;
-  /** 点「前往」→ 真的走一趟（位置写进存档，正文演算判定到不到） */
-  onGoto?: (name: string, hint?: string) => void;
   /** 后端权威当前位置（故事里的时间由叙事决定，地图不再冒充算得准） */
   currentPlace?: string;
+  /** 展开地图跳的独立页挂在哪本游戏本下 */
+  sagaId: string;
 }
 
-export function SagaMapPanel({ sessionId, round, onGoto, currentPlace }: Props) {
+export function SagaMapPanel({ sessionId, round, currentPlace, sagaId }: Props) {
+  const router = useRouter();
   const [map, setMap] = useState<SagaMap>(EMPTY);
   const [loaded, setLoaded] = useState(false);
-  const [fullOpen, setFullOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!sessionId) return;
@@ -79,9 +80,11 @@ export function SagaMapPanel({ sessionId, round, onGoto, currentPlace }: Props) 
         </span>
       </div>
 
-      {/* 展开地图：浏览整棵树、看层级、前往别处、地点图——一个入口 */}
+      {/* 展开地图：跳独立页——浏览整棵树、看层级、前往别处、地点图，一个入口 */}
       <button
-        onClick={() => setFullOpen(true)}
+        onClick={() =>
+          router.push(`/gamesaga/${sagaId}/map?session=${encodeURIComponent(sessionId)}`)
+        }
         className="group flex w-full items-center gap-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 px-3 py-2.5 text-left transition-colors hover:bg-[var(--nv-surface-3)]"
         title="展开地图：看层级、前往别处、给地方画图"
       >
@@ -99,18 +102,6 @@ export function SagaMapPanel({ sessionId, round, onGoto, currentPlace }: Props) 
 
       {/* 这儿有什么（P3）：地图回答"我在哪"，这一块回答"这地方有什么" */}
       {sessionId && <PlaceContent sessionId={sessionId} round={round} />}
-
-      {/* 全屏嵌套地图 */}
-      {fullOpen && (
-        <SagaMapFull
-          open={fullOpen}
-          onClose={() => setFullOpen(false)}
-          sessionId={sessionId}
-          currentPlace={currentPlace || ""}
-          onGoto={(name, hint) => onGoto?.(name, hint)}
-          round={round}
-        />
-      )}
     </div>
   );
 }

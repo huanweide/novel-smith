@@ -89,8 +89,9 @@ describe("面板：前往与进入分开", () => {
     expect(full).toContain('isHere(selId!) ? "就在脚下" : "前往"');
     // 脚下这格：按钮直接禁用，点了没反应就是没反应（不是多发一轮）
     expect(full).toContain("disabled={busy || isHere(selId!)}");
-    // 窄栏的「前往」转发要带 hint（全屏地图的行程提示交给正文）
-    expect(panel).toContain("onGoto={(name, hint) => onGoto?.(name, hint)}");
+    // 窄栏不 own 全屏地图了（2026-12-02 翻面）：展开＝跳独立页，前往的机器在游戏页
+    expect(panel).toContain("router.push(`/gamesaga/${sagaId}/map?session=${encodeURIComponent(sessionId)}`)");
+    expect(panel).not.toContain("SagaMapFull");
   });
 
   it("点块＝选定；徽标＝进入下一层；两条路不许合成一条", () => {
@@ -247,5 +248,63 @@ describe("往外看：空串是「我要看最外层」，不是「没指定」"
   it("全屏地图的浏览焦点是本地状态，根层用空串表示（不再从 URL 读）", () => {
     expect(full).toContain('const [focusId, setFocusId] = useState(""); // ""＝世界根层');
     expect(full).not.toContain("mapplace");
+  });
+});
+
+describe("地图独立页：外接前端入口（2026-12-02 用户令「外接也有一个前端入口」）", () => {
+  const page = read("src/app/gamesaga/[sagaId]/map/page.tsx");
+
+  it("URL 直达；没带局就自动挑最近玩的那一局（与游戏页「接着玩」同一套偏好）", () => {
+    expect(page).toContain('sp.get("session")');
+    expect(page).toContain('live.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))[0]');
+  });
+
+  it("「前往」不在这一页发正文：目的地填回游戏页输入框（回合机器只此一家，不从地图偷偷发）", () => {
+    expect(page).toContain("goto: text");
+    expect(page).not.toMatch(/\bact\(/);
+  });
+
+  it("游戏页接住：顶栏有直达按钮；URL 的 goto 只填输入框、用完即清，不偷偷发", () => {
+    const play = read("src/app/gamesaga/[sagaId]/page.tsx");
+    expect(play).toContain("/gamesaga/${sagaId}/map");
+    expect(play).toContain('new URLSearchParams(window.location.search).get("goto")');
+    expect(play).toContain('window.history.replaceState(null, "", window.location.pathname)');
+  });
+});
+
+describe("地点生图开关（2026-12-02 用户令「设置可开此生图项」）", () => {
+  it("四处同闸：设置页能关、settings API 认这个字段、map API 带 imageOn、POST 直接 409", () => {
+    const mapRoute = read("src/app/api/game/map/route.ts");
+    const imgRoute = read("src/app/api/game/places/image/route.ts");
+    const settingsApi = read("src/app/api/settings/route.ts");
+    const settingsPage = read("src/app/settings/page.tsx");
+    expect(mapRoute).toContain("imageOn: await placeImageEnabled()");
+    expect(imgRoute).toContain("placeImageEnabled()");
+    expect(imgRoute).toContain("status: 409");
+    expect(settingsApi).toContain("data.placeImage = placeImage");
+    expect(settingsPage).toContain("setPlaceImage(e.target.checked)");
+  });
+
+  it("开关关掉只收按钮，已画的图仍能看（GET 不设闸）", () => {
+    const imgRoute = read("src/app/api/game/places/image/route.ts");
+    const getBody = imgRoute.split("export async function GET")[1]?.split("export async function POST")[0] || "";
+    expect(getBody).not.toContain("placeImageEnabled");
+    // 前端：按钮挂在 imageOn 上，图的 <img> 渲染不挂
+    const full = read("src/components/game/saga/SagaMapFull.tsx");
+    expect(full).toContain("data?.imageOn !== false");
+    expect(full).toContain("/api/game/places/image?sessionId=${encodeURIComponent(sessionId)}&place=${encodeURIComponent(t.name)}");
+  });
+
+  it("世界层回退不抹图：快照恢复 places 时，地点图版本号与回退前的并集保留", () => {
+    // 真机踩过：回退一轮，版本号跟着快照回到过去，图还在盘上却再也不显示
+    const stateRoute = read("src/app/api/game/state/route.ts");
+    expect(stateRoute).toContain("avatarsMerged");
+    expect(stateRoute).toContain("{ ...(snapPlaces.avatars || {}), ...(nowPlaces.avatars || {}) }");
+  });
+
+  it("搬家与改名不丢图：travelTo 全账摊开、简称升级全账改名", () => {
+    const ledger = read("src/core/game/place-ledger.ts");
+    expect(ledger).toContain("...p,\r\n      current: to,");
+    expect(ledger).toContain("const avatars = renameKey(p.avatars) as PlaceState[\"avatars\"];");
   });
 });

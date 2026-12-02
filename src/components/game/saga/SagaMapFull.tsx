@@ -43,6 +43,8 @@ interface MapData {
   world: string;
   current: string;
   address: string;
+  /** 设置里的「地图地点生图」开关（关掉＝收起画图按钮，与后端 409 同一把闸） */
+  imageOn: boolean;
   nodes: Record<string, MapNodeDto>;
   roots: string[];
 }
@@ -86,7 +88,14 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
       const r = await fetch(`/api/game/map?sessionId=${encodeURIComponent(sessionId)}`);
       const d = await r.json();
       if (d?.ok) {
-        setData({ world: d.world || "", current: d.current || "", address: d.address || "", nodes: d.nodes || {}, roots: d.roots || [] });
+        setData({
+          world: d.world || "",
+          current: d.current || "",
+          address: d.address || "",
+          imageOn: d.imageOn !== false, // 老响应没有这个字段时按「开」——默认值不许被读不到悄悄降级
+          nodes: d.nodes || {},
+          roots: d.roots || [],
+        });
       }
     } catch {
       /* 打不开就保持上一次的数据；首次打开则空 */
@@ -277,6 +286,9 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
   // 真机踩过：page 侧 places 还没轮到更新时 props 是空的，「身在」和「所在」徽标全空
   const current = currentPlace || data?.current || "";
   const isHere = (name: string) => !!current && name === current;
+  // 焦点层的底图：这一层自己画过场景图就整幅铺底（示范页的样子），没图用水印字填空
+  const focusNode = focusId ? data?.nodes[focusId] : null;
+  const backdropImg = focusNode && focusNode.avatarVersion > 0 ? focusNode.avatarVersion : 0;
 
   return (
     <div className="fixed inset-0 z-[80] flex flex-col" style={{ background: "#F2EAD9" }}>
@@ -341,13 +353,44 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
               backgroundSize: "3px 3px",
             }}
           >
+            {focusNode && (
+              <div className="nvmap-backdrop">
+                {backdropImg > 0 && (
+                  <>
+                    <img
+                      className="nvmap-bimg"
+                      src={`/api/game/places/image?sessionId=${encodeURIComponent(sessionId)}&place=${encodeURIComponent(focusId)}&v=${backdropImg}`}
+                      alt=""
+                      draggable={false}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        img.style.display = "none";
+                        const mask = img.nextElementSibling as HTMLElement | null;
+                        if (mask) mask.style.display = "none";
+                      }}
+                    />
+                    <span className="nvmap-bmask" />
+                  </>
+                )}
+                <div className={`nvmap-bhead${backdropImg > 0 ? " on-img" : ""}`}>
+                  <span className="nvmap-btier">{focusNode.tierLabel}</span>
+                  <h2>{focusId}</h2>
+                  {(focusNode.brief || focusNode.note) && <p>{focusNode.brief || focusNode.note}</p>}
+                </div>
+                {backdropImg === 0 && (
+                  <span className="nvmap-bglyph">
+                    {(focusId || "地").replace(/\s/g, "").charAt(0) || "地"}
+                  </span>
+                )}
+              </div>
+            )}
             {tiles.map((t) => {
               const node = data?.nodes[t.name];
               if (!node) return null;
               const here = isHere(t.name);
               const selected = selId === t.name;
               const hasImage = node.avatarVersion > 0 && t.w >= 150 && t.h >= 90;
-              const glyphSize = Math.round(Math.max(30, Math.min(110, Math.min(t.w, t.h) * 0.44)));
+              const glyphSize = Math.round(Math.max(34, Math.min(140, Math.min(t.w, t.h) * 0.5)));
               const glyphChar = (t.name || "地").replace(/\s/g, "").charAt(0) || "地";
               return (
                 <button
@@ -435,8 +478,27 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
                       </span>
                     </span>
                   )}
+                  {/* 嵌套预览（示范页的样子）：容器块里直接摆出孩子名牌——
+                      「中枢各城」里看得到九座城，点名牌＝选定那个孩子，不用先进去 */}
+                  {t.kids && t.kids.length > 0 && (
+                    <span className="nvmap-kids">
+                      {t.kids.map((k) => (
+                        <span
+                          key={k}
+                          className={`nvmap-kid${isHere(k) ? " here" : ""}${selId === k ? " sel" : ""}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (selId !== k) select(k);
+                          }}
+                          title={`选定${k}`}
+                        >
+                          {k}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                   <span className="nvmap-name">{t.name}</span>
-                  {(node.brief || node.note) && (
+                  {(node.brief || node.note) && !t.kids?.length && (
                     <span className="nvmap-note">{node.brief || node.note}</span>
                   )}
                 </button>
@@ -500,15 +562,17 @@ export function SagaMapFull({ open, onClose, sessionId, currentPlace, onGoto, ro
                   进入
                 </button>
               )}
-              <button
-                onClick={() => void genImage(selId!, nodeRoll(selId!))}
-                disabled={busy}
-                className="px-3.5 py-1.5 text-[13px]"
-                style={{ border: "1px solid rgba(126,104,72,.4)", color: "#4A4238" }}
-                title="画这处地方的场景图（走设置里的生图后端）"
-              >
-                {busy ? "画着…" : sel.avatarVersion > 0 ? "重画" : "画一张图"}
-              </button>
+              {data?.imageOn !== false && (
+                <button
+                  onClick={() => void genImage(selId!, nodeRoll(selId!))}
+                  disabled={busy}
+                  className="px-3.5 py-1.5 text-[13px]"
+                  style={{ border: "1px solid rgba(126,104,72,.4)", color: "#4A4238" }}
+                  title="画这处地方的场景图（走设置里的生图后端）"
+                >
+                  {busy ? "画着…" : sel.avatarVersion > 0 ? "重画" : "画一张图"}
+                </button>
+              )}
               <button
                 onClick={clearSel}
                 className="px-3 py-1.5 text-[13px]"

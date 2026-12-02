@@ -81,6 +81,36 @@ describe("layoutMap", () => {
     // 东荒的下一层只有天神州——布局只出这一层，不把孙层摊进来
     expect(tiles.map((t) => t.name)).toEqual(["天神州"]);
   });
+
+  it("满页 9 个走 3×3（不浪费格子且长宽比最贴画布），不是 4-4-1", () => {
+    const nodes: Record<string, MapNodeLite> = {};
+    for (let i = 0; i < 9; i += 1) {
+      nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: [] };
+    }
+    const tiles = layoutMap({ nodes, roots: Object.keys(nodes), focusId: "", lodDepth: 1 });
+    // 3 列：第一行三块 x 相同间隔，第三行起 y 是 2 倍行距（9 个恰好填满，无孤行）
+    const xs = new Set(tiles.map((t) => t.x));
+    const ys = new Set(tiles.map((t) => t.y));
+    expect(xs.size).toBe(3);
+    expect(ys.size).toBe(3);
+    // 块够大（3×3 分 1600×800）：宽 ≥ 500 —— 示范页定版的大格子
+    expect(tiles[0].w).toBeGreaterThanOrEqual(500);
+  });
+
+  it("嵌套预览：容器块格子塞得下 → 摆出前几个孩子；塞不下 → 不塞", () => {
+    const nodes: Record<string, MapNodeLite> = {};
+    for (let i = 0; i < 9; i += 1) {
+      const kids = [`城${i}甲`, `城${i}乙`, `城${i}丙`, `城${i}丁`];
+      for (const k of kids) nodes[k] = { name: k, parent: `处${i}`, depth: 1, children: [] };
+      nodes[`处${i}`] = { name: `处${i}`, parent: "", depth: 0, children: kids };
+    }
+    const tiles = layoutMap({ nodes, roots: Object.keys(nodes).filter((n) => n.startsWith("处")), focusId: "", lodDepth: 2 });
+    // 3×3 的格子（≥320×230）塞得下 → 每个容器块带前 6 个孩子的名牌
+    expect(tiles[0].kids).toEqual(["城0甲", "城0乙", "城0丙", "城0丁"]);
+    // 焦点进到下一层：城块是叶子，格子虽大但没孩子 → 不塞
+    const leafTiles = layoutMap({ nodes, roots: [], focusId: "处0", lodDepth: 2 });
+    expect(leafTiles[0].kids).toBeUndefined();
+  });
 });
 
 describe("focusTransform", () => {
