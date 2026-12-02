@@ -25,6 +25,7 @@ import {
   gatherCharacterEvidence,
   gatherPlotEvidence,
   gatherWorldEvidence,
+  isNameAsSubject,
 } from "@/lib/import/evidence";
 
 export const maxDuration = 300;
@@ -188,8 +189,7 @@ export async function POST(request: Request) {
           // 真机（2026-12-02）：旧导入的垃圾卡（「终前」「从那封信」）名字只是原文里的
           // 普通词组，在对话标签锚点前从未以专名出现过。判据：原文里「名字+说话动词」
           // 或「名字+动作动词」一次都没命中 → 跳过，不浪费 LLM 调用、不把垃圾扶正。
-          const nameAsSubject = new RegExp(`${card.name}(?:说道|冷笑|沉声|开口|把|站|走|没有|将|抬|转)`);
-          if (!nameAsSubject.test(chapters.map((c) => c.content).join("\n"))) continue;
+          if (!isNameAsSubject(chapters.map((c) => c.content).join("\n"), card.name)) continue;
           try {
             const r = (await callLLM(
               `你是小说人物分析师。只根据原文证据写角色档案——每一条都必须能在片段里找到依据。\n` +

@@ -280,7 +280,7 @@ function collectHonorific(samples: SampledChapter[]): Map<string, number> {
 }
 
 /** 是否像一个可入库的中文人名 */
-function isPlausibleName(cand: string): boolean {
+export function isPlausibleName(cand: string): boolean {
   if (cand.length < 2 || cand.length > 4) return false;
   // 首字是代词/虚词 → 一定不是人名。
   // 这条挡掉了大量切分碎片（「他低声」「有人低」的「他/有」开头）。
@@ -316,7 +316,38 @@ const IMPOSSIBLE_HEAD = new Set([
 function hasSurname(name: string): boolean {
   if (name.length < 2) return false;
   if (COMPOUND_SURNAMES.has(name.slice(0, 2))) return true;
+  // 现代题材常见「老陈 / 小王 / 小李」式称呼（2026-12-02 真机：老陈被漏掉）。
+  // 只在第二字确为姓氏时放行，避免「老师 / 老公 / 老街」被当人名。
+  if (/^老[一-龥]$/.test(name) && SURNAMES.has(name[1]!)) return true;
   return SURNAMES.has(name[0]!);
+}
+
+/**
+ * 现代小说的两种高频人物引入句式（仙侠模式库不覆盖）：
+ *   ① 身份判断句：「林岫是市局刑侦支队的警官」「老陈是报社主编」
+ *   ② 动作+说话：「老陈把茶杯往桌上一顿，说……」「林岫抬起头说……」
+ * 名字后隔了一段动作才出现说话动词，旧取词器以动词为右锚点回溯会抓到
+ * 「一顿」「抬头」这类碎片，因此这里单独用句式左锚点取名字。
+ */
+const MODERN_IDENTITY_RE =
+  /(?<![一-龥])([一-龥]{2,4})(?:是|身为|作为)[^。！？\n]{0,26}(?:警官|警察|记者|主编|编辑|医生|大夫|老师|教师|教授|经理|总监|总裁|老板|律师|法官|侦探|护士|司机|主任|局长|队长|领导|上司|同事|专家|学者|商人|线人|嫌疑人|证人)/g;
+const MODERN_ACTION_SPEECH_RE =
+  /(?<![一-龥])([一-龥]{2,4})(?:把|拿|站|走|抬|拍|端|推|转|低|笑|皱|摇|点|扶|抓|拽|敲|放|收)[^。！？\n]{1,24}[，,](?:说|问|道|喊|叫|答)/g;
+
+function collectModernSpeech(samples: SampledChapter[]): Map<string, number> {
+  const tally = new Map<string, number>();
+  for (const s of samples) {
+    for (const re of [MODERN_IDENTITY_RE, MODERN_ACTION_SPEECH_RE]) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(s.text)) !== null) {
+        const cand = m[1]!;
+        if (!isPlausibleName(cand)) continue;
+        tally.set(cand, (tally.get(cand) ?? 0) + 1);
+      }
+    }
+  }
+  return tally;
 }
 
 /** 姓氏开头且长度 2~3 的汉字串候选（用于频次兜底投票） */
@@ -357,6 +388,9 @@ export function extractCharacters(
   const speech = collectSpeechTagged(samples);
   const honor = collectHonorific(samples);
   const byName = collectBySurname(samples);
+  // 现代题材：身份判断句 + 动作后才说话，归入「称谓」这一硬证据路。
+  // 不新增证据类型，避免下游按 evidence 枚举分支的地方漏改。
+  const modern = collectModernSpeech(samples);
 
   const score = new Map<string, { ev: Set<CharacterCandidate["evidence"][number]>; raw: number }>();
   const bump = (name: string, ev: CharacterCandidate["evidence"][number], w: number) => {
@@ -368,6 +402,7 @@ export function extractCharacters(
 
   for (const [n, c] of speech) bump(n, "speech", c * 1.0);
   for (const [n, c] of honor) bump(n, "honorific", c * 0.8);
+  for (const [n, c] of modern) bump(n, "honorific", c * 0.8);
   for (const [n, c] of byName) bump(n, "surname", c * 0.12);
 
   const out: CharacterCandidate[] = [];
@@ -476,6 +511,62 @@ function cleanEntityName(raw: string): null | string {
   return isCompleteEntityName(s) ? s : null;
 }
 
+/**
+ * 现代题材实体路（2026-12-02 真机新增）。
+ * entity-detector 的模式库是仙侠专用（丹药/法宝/功法/山脉/宗门），
+ * 现代小说里的「临江市 / 望江传媒 / 市局刑侦支队 / 青栖会」一个都抓不到。
+ * 这里补一组机构与地名后缀，仍走同一套 cleanEntityName 清洗，不碰仙侠模式库。
+ */
+// 必须非贪婪：贪婪模式会把「临江市分六个区」整句吞成一个实体（真机抓到），
+// 清洗后整条丢弃，结果现代地名全军覆没。
+const MODERN_ORG_RE =
+  /(?<![一-龥])([一-龥]{2,8}?(?:集团|传媒|报社|公司|支队|检察院|法院|警局|事务所|工作室|俱乐部|商会|协会|银行|医院|大学|学院|学校|会))/g;
+const MODERN_PLACE_RE =
+  /(?<![一-龥])([一-龥]{2,6}?(?:市|区|县|街道|路|巷|大厦|广场|公寓|码头|仓库|酒店))/g;
+const MODERN_ENTITY_STOP = new Set([
+  "社会", "机会", "聚会", "会议", "约会", "工会", "学会", "教会", "晚会",
+  "宴会", "班会", "入会", "入会要", "协会", "商会", "误会", "大会", "委员会",
+  "黑社会", "这种会", "那次会", "一次会",
+]);
+
+/** 现代实体清洗：同样剥首尾垃圾，但不套仙侠的动词表与后缀表。 */
+function cleanModernEntity(raw: string): string | null {
+  let s = raw.trim();
+  for (let i = 0; i < 4; i++) {
+    let changed = false;
+    if (s.length >= 2 && LEAD_JUNK.has(s[0]!)) {
+      s = s.slice(1);
+      changed = true;
+    }
+    if (s.length >= 2 && TRAIL_JUNK.has(s[s.length - 1]!)) {
+      s = s.slice(0, -1);
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  if (s.length < 3 || s.length > 8) return null;
+  if (!/^[一-龥]+$/.test(s)) return null;
+  if (MODERN_ENTITY_STOP.has(s)) return null;
+  return isCompleteEntityName(s, true) ? s : null;
+}
+
+function detectModernEntities(text: string): Array<{ name: string; type: string }> {
+  const out: Array<{ name: string; type: string }> = [];
+  for (const [re, type] of [
+    [MODERN_ORG_RE, "faction"],
+    [MODERN_PLACE_RE, "location"],
+  ] as const) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const name = cleanModernEntity(m[1] ?? "");
+      if (!name) continue;
+      out.push({ name, type });
+    }
+  }
+  return out;
+}
+
 /** 从采样集里抽世界书草稿。复用 entity-detector 的模式库，不重复造轮子。 */
 export function extractLore(
   samples: SampledChapter[],
@@ -487,10 +578,17 @@ export function extractLore(
   const merged = new Map<string, { type: string; mentions: number }>();
   for (const s of samples) {
     const res = detectEntities(s.text, { enableOwnership: false });
-    for (const e of res.entities) {
-      // 只取非角色类实体；角色由 extractCharacters 单独负责
-      if (e.type === "character") continue;
-      const name = cleanEntityName(e.name);
+    // 仙侠模式库 + 现代机构地名路，两路合并后走同一套清洗与去重。
+    const all = [
+      ...res.entities
+        .filter((e) => e.type !== "character") // 角色由 extractCharacters 单独负责
+        .map((e) => ({ name: e.name, type: e.type, precleaned: false })),
+      // 现代路已经用 cleanModernEntity 洗过；再走一遍仙侠 cleanEntityName
+      // 会被「会=动词」「长名须以剑鼎城结尾」两条规则误杀（真机：青栖会/市局刑侦支队全丢）。
+      ...detectModernEntities(s.text).map((e) => ({ ...e, precleaned: true })),
+    ];
+    for (const e of all) {
+      const name = e.precleaned ? e.name : cleanEntityName(e.name);
       if (!name) continue;
       const cur = merged.get(name);
       if (cur) {
@@ -540,6 +638,7 @@ function describeType(t: string): string {
     case "technique": return "功法";
     case "location": return "地点";
     case "material": return "材料";
+    case "faction": return "势力/组织";
     default: return "设定条目";
   }
 }

@@ -315,3 +315,36 @@ describe("真机 e2e 垃圾卡守卫（2026-12-02）", () => {
     expect(names.filter((n) => n.includes("玄冥府")).length).toBeLessThanOrEqual(1);
   });
 });
+
+describe("现代题材识别（2026-12-02 真机）", () => {
+  it("身份判断句与动作+说话句都能建角色卡（林岫 / 老陈）", () => {
+    const text = [
+      "林岫是市局刑侦支队的警官，说话慢，眼睛却很快。",
+      "老陈把茶杯往桌上一顿，说沈砚你到底想干什么。",
+      "沈砚冷笑道：你以为我怕你？",
+      "老陈是报社主编，签不了这个稿子。",
+      "林岫抬起头说，你要是真查，就别把我也写进去。",
+    ].join("\n");
+    const names = extractCharacters(sampleChapters(repeat(text, 6)), { minMentions: 3 }).map((c) => c.name);
+    expect(names).toContain("林岫");
+    expect(names).toContain("老陈");
+    expect(names).toContain("沈砚");
+    expect(names).not.toContain("一顿");
+    expect(names).not.toContain("抬头");
+  });
+
+  it("现代机构与地名能建世界卡（临江市 / 望江传媒 / 市局刑侦支队 / 青栖会）", () => {
+    const text = [
+      "临江市分六个区，城南是老工业区，望江传媒在江北新区。",
+      "青栖会名义上是商人俱乐部，入会要交投名状。",
+      "市局刑侦支队的林岫说，许晴的案子归她管。",
+    ].join("\n");
+    const names = extractLore(sampleChapters(repeat(text, 6)), { minMentions: 3 }).map((l) => l.name);
+    expect(names).toContain("临江市");
+    expect(names).toContain("望江传媒");
+    expect(names).toContain("青栖会");
+    expect(names).toContain("市局刑侦支队");
+    expect(names).not.toContain("机会");
+    expect(names).not.toContain("社会");
+  });
+});

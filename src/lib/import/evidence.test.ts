@@ -3,6 +3,7 @@ import {
   gatherCharacterEvidence,
   gatherPlotEvidence,
   gatherWorldEvidence,
+  isNameAsSubject,
 } from "./evidence";
 
 const chapters = [
@@ -52,5 +53,22 @@ describe("证据采样器 —— 真实性格/剧情/世界", () => {
     }));
     expect(gatherCharacterEvidence(big, "林川", 1000).length).toBeLessThan(1400);
     expect(gatherPlotEvidence(big, 1000).length).toBeLessThan(1400);
+  });
+});
+
+describe("主语判据（2026-12-02 现代题材真机）", () => {
+  it("林岫式现代配角命中，终前式垃圾碎片不命中", () => {
+    const text = [
+      "林岫是市局刑侦支队的警官，说话慢。",
+      "林岫约他在江边见面。",
+      "林岫发来消息说，案子有内情。",
+      "沈砚把照片推过去。",
+      "母亲临终前说过，陆家人从不回头。",
+      "从那封信说道起，事情就变了。",
+    ].join("\n");
+    expect(isNameAsSubject(text, "林岫")).toBe(true);
+    expect(isNameAsSubject(text, "沈砚")).toBe(true);
+    expect(isNameAsSubject(text, "终前")).toBe(false);
+    expect(isNameAsSubject(text, "从那封信")).toBe(false);
   });
 });

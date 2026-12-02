@@ -220,7 +220,7 @@ const ENTITY_END_SUFFIXES = new Set([
  *  - 末字非 CJK 汉字，或末字为动词/介词/功能词（非名词性）
  *  - 长度 ≥5 且末字不是已知实体后缀（不像专有名词短语）
  */
-export function isCompleteEntityName(name: string): boolean {
+export function isCompleteEntityName(name: string, modern = false): boolean {
   if (!name || name.length < 2) return false;
   if (name.length > 8) return false;
   // 含句内标点 → 碎片
@@ -243,9 +243,11 @@ export function isCompleteEntityName(name: string): boolean {
   // 末字必须为 CJK 汉字
   if (!/[一-鿿]/.test(last)) return false;
   // 末字非名词性（动词/介词/功能词）
-  if (FRAGMENT_END_CHARS.has(last)) return false;
+  // modern（2026-12-02）：「青栖会」的「会」在仙侠碎片表里算动词，现代组织名却是常见后缀。
+  if (!modern && FRAGMENT_END_CHARS.has(last)) return false;
   // 长名须以实体后缀结尾，整体像专有名词短语
-  if (name.length >= 5 && !ENTITY_END_SUFFIXES.has(last)) return false;
+  // modern：仙侠后缀表只有「剑/鼎/城/宗」这类，现代的「市局刑侦支队 / 望江传媒集团」全不在表内。
+  if (!modern && name.length >= 5 && !ENTITY_END_SUFFIXES.has(last)) return false;
   return true;
 }
 
