@@ -149,3 +149,54 @@ export function chainFromLoreTitles(titles: unknown): string[][] {
 export function formatGeoChain(chain: string[]): string {
   return (chain || []).join(" › ");
 }
+
+/**
+ * 从「地图卡」里读地理链（2026-12-01 用户令「地图也能聊出来」）。
+ *
+ * 真机形态：探讨时聊地理，模型给的是**区域卡**——
+ *   标题：「外环——秩序与枷锁」
+ *   正文：「1. 铁壁岛（起点，海军本部）：…  2. 白鸥港（外环最大自由贸易港）：…」
+ * 这里把「标题里的区域」当父、正文里的编号地点当子，串成「外环 › 铁壁岛」。
+ *
+ * 为什么不直接让玩家手填：地图是聊出来的，不是填表填出来的。
+ * 三条判据（宁缺勿编）：
+ *   - 区域名最多 12 字、不许带句读（那是句子不是地名）；
+ *   - 地点必须出现在**编号项**后面（`1.` `2.` `·`），散文里的名词不算；
+ *   - 地点名到 `（：，` 为止，最多 12 字——括号里是说明，不是名字的一部分。
+ */
+export function chainsFromMapCards(cards: Array<{ title?: string; content?: string }>): string[] {
+  const out: string[] = [];
+  for (const c of Array.isArray(cards) ? cards : []) {
+    const region = regionFromTitle(c?.title);
+    if (!region) continue;
+    for (const place of placesFromList(String(c?.content || ""))) out.push(`${region} › ${place}`);
+  }
+  return Array.from(new Set(out));
+}
+
+/** 标题 → 区域名：「外环——秩序与枷锁」→「外环」；「伟大航路 · 前半段」→「伟大航路」 */
+function regionFromTitle(title?: string): string {
+  const head = String(title || "").split(/[—–\-·•：:|｜（(《]/)[0] || "";
+  const name = cleanName(head, 12);
+  // 区域名是短名词：2-8 字、不带「的」、不带句读——「从东海到伟大航路的完整航路」是句子，不是地名
+  if (name.length < 2 || name.length > 8) return "";
+  if (/[。！？；，、的]/.test(name)) return "";
+  return name;
+}
+
+/** 正文里的编号地点：「1. 铁壁岛（…）」→「铁壁岛」 */
+function placesFromList(content: string): string[] {
+  const out: string[] = [];
+  const re = /(?:^|\s)(?:\d{1,2}[.、)）]|[·•])\s*([^\s]{1,40})/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(content))) {
+    const raw = m[1] || "";
+    const name = cleanName(raw.split(/[（(：:，,。；;—–·]/)[0] || "", 12);
+    if (name.length < 2) continue;
+    if (/^\d/.test(name)) continue;
+    if (!/[\u4e00-\u9fa5]/.test(name)) continue;
+    out.push(name);
+    if (out.length >= 12) break;
+  }
+  return Array.from(new Set(out));
+}

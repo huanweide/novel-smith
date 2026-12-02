@@ -245,3 +245,45 @@ describe("卡片正文别把讨论塞进来", () => {
     expect(cards[0].content).toContain("那条命");
   });
 });
+
+/**
+ * 2026-12-01 实跑海贼王抓到的三个真坑。
+ * 都不是"风格不好看"，是**设定直接丢**——卡在界面上少一张、标题断头、正文截半句。
+ */
+describe("闭合标签拼错 / 标题带引号 / 超长截断", () => {
+  const REAL = [
+    `<ADOPT title="四皇：环海的四大霸主" kind="world">四皇统治环海四大海域：铁壁王、风暴女皇、百兽王、幽灵船长。</ADROP>`,
+    `<ADOPT title="死海中央的"回声岛"" kind="world">死海中央有一座回声岛，传说能听见所有海的声音，岛上存着最初的海图。</ADROP>`,
+    `要不要我把恶魔果实和霸气在这套结构里重新定义一遍？`,
+  ].join(" ");
+
+  it("`</ADROP>` 拼错也认——否则下一张卡连同标记被吞进上一张正文", () => {
+    const cards = parseAdoptCards(REAL, "opening");
+    expect(cards).toHaveLength(2);
+    expect(cards[0].content).toContain("幽灵船长");
+    expect(cards[0].content).not.toContain("回声岛"); // 吞卡实证：老解析器这里会带进来
+    expect(cards[1].title).toBe("死海中央的回声岛");
+  });
+
+  it("标题里内嵌引号不许把头砍掉（「海军本部的」→「海军本部的绝对正义制度」）", () => {
+    const [c] = parseAdoptCards(`<ADOPT title="海军本部的"绝对正义"制度" kind="world">海军本部设在外环铁壁岛。</ADOPT>`, "worldview");
+    expect(c.title).toBe("海军本部的绝对正义制度");
+  });
+
+  it("超长按句子收口，不切在字中间；上限放到 600 字", () => {
+    const long = Array.from({ length: 40 }, (_, i) => `第${i}条设定写在这里，讲清楚它怎么运作、代价是什么。`).join("");
+    const [c] = parseAdoptCards(card("一长串设定", long), "worldview");
+    expect(c.content.length).toBeLessThanOrEqual(600);
+    expect(c.content.endsWith("。")).toBe(true);
+    expect(c.content).not.toContain("</ADOPT");
+  });
+
+  it("卡里再混进机器标记也不上屏（没头没尾的开标签一起清）", () => {
+    const [c] = parseAdoptCards(
+      `<ADOPT title="脏卡" kind="world">前半句先讲这个世界的基本规矩。 <ADOPT title="残"> 后半句讲这条规矩的代价。</ADOPT>`,
+      "worldview",
+    );
+    expect(c.content).not.toMatch(/ADOPT/i);
+    expect(c.content).toContain("后半句讲这条规矩的代价");
+  });
+});

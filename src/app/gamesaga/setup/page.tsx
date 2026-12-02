@@ -223,6 +223,8 @@ function WorldSetupInner() {
     };
 
     let cards: AdoptCard[] | undefined;
+    /** 边流边到手的卡（服务端每张卡闭合就单独推一条 card 事件） */
+    const liveCards: AdoptCard[] = [];
     let note: string | undefined;
     let errorText: string | null = null;
 
@@ -267,6 +269,15 @@ function WorldSetupInner() {
             let payload: any;
             try { payload = JSON.parse(line.slice(6)); } catch { continue; }
             if (event === "token") push(String(payload.text || ""));
+            else if (event === "card") {
+              // 单张卡一到就上屏（不等整批、不等正文写完）——这是「卡出现太慢」的解法
+              const one = payload.card as AdoptCard | undefined;
+              if (one && !liveCards.some((c) => c.title === one.title && c.content === one.content)) {
+                liveCards.push(one);
+                const snapshot = [...liveCards];
+                setMessages((prev) => prev.map((m) => (m.id === mid ? { ...m, cards: snapshot } : m)));
+              }
+            }
             else if (event === "cards") cards = Array.isArray(payload.cards) ? payload.cards : undefined;
             else if (event === "warn") note = String(payload.message || "");
             else if (event === "error") errorText = String(payload.error || "生成失败");
@@ -281,7 +292,8 @@ function WorldSetupInner() {
       const tail = pending;
       pending = "";
       const ms = Date.now() - startedAt;
-      let fresh = (cards || []).filter(
+      // 终态优先用整批结果；中途点停/断流时退回到已经单张到手的卡（不能让已出的卡凭空消失）
+      let fresh = (cards ?? (liveCards.length ? liveCards : [])).filter(
         (c) => !adoptedRef.current.some((a) => a.title === c.title && a.content === c.content),
       );
       // 打磨兜底：模型有时把新设定写在正文里却忘了给卡（真机踩过）。
@@ -682,6 +694,11 @@ function WorldSetupInner() {
               <li className={readiness.count >= 3 ? "text-[var(--nv-text-secondary)]" : "text-[var(--nv-text-muted)]"}>
                 {readiness.count >= 3 ? "✓" : "○"} 至少 3 条设定（当前 {readiness.count}）
               </li>
+              {readiness.geoChains > 0 && (
+                <li className="text-[var(--nv-text-secondary)]">
+                  ✓ 地图（聊出 {readiness.geoChains} 段层级，进去就能往外看）
+                </li>
+              )}
             </ul>
             {/* 写作必需清单：哪些还没聊到一眼看见，而不是等开局才发现缺口 */}
             <p className="mt-3 border-t border-[var(--nv-border-2)] pt-2 text-[10px] text-[var(--nv-text-muted)]">写小说必须聊到的</p>

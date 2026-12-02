@@ -76,27 +76,40 @@ describe("浏览焦点不改存档", () => {
 });
 
 describe("面板：前往与进入分开", () => {
+  /**
+   * 2026-12-02 翻面：前往与进入的交互整体搬进了全屏地图（SagaMapFull），
+   * 窄栏只留「所在 + 展开入口 + 这儿有什么」。守卫跟着交互搬，钉法不变：
+   * 字面量钉在新实现上，行为丢了测试就红。
+   */
+  const full = read("src/components/game/saga/SagaMapFull.tsx");
   const panel = read("src/components/game/saga/SagaMapPanel.tsx");
 
-  it("在自己脚下且有下级 → 进入；在别处 → 前往；在自己脚下没下级 → 什么也不做", () => {
-    expect(panel).toContain("const tapCell = (place: string) => {");
-    expect(panel).toContain("if (isHere) {");
-    expect(panel).toContain("if (enterable.has(place)) gotoLevel(place);");
-    expect(panel).toContain("onGoto?.(place);");
-    // 已经在这儿又没有里间时不再发一轮"前往我现在站的地方"（白烧模型）
-    expect(panel).toMatch(/if \(isHere\) \{\s*if \(enterable\.has\(place\)\) gotoLevel\(place\);\s*return;\s*\}/);
+  it("在别处 → 前往（带提示词）；在自己脚下 → 不发前往（白烧模型的老坑不再踩）", () => {
+    expect(full).toContain("onGoto(sel.name, hint.trim() || undefined)");
+    expect(full).toContain('isHere(selId!) ? "就在脚下" : "前往"');
+    // 脚下这格：按钮直接禁用，点了没反应就是没反应（不是多发一轮）
+    expect(full).toContain("disabled={busy || isHere(selId!)}");
+    // 窄栏的「前往」转发要带 hint（全屏地图的行程提示交给正文）
+    expect(panel).toContain("onGoto={(name, hint) => onGoto?.(name, hint)}");
   });
 
-  it("面包屑可点回上层", () => {
-    expect(panel).toContain("onClick={() => gotoLevel(\"\")}");
-    expect(panel).toContain("onClick={() => gotoLevel(name)}");
+  it("点块＝选定；徽标＝进入下一层；两条路不许合成一条", () => {
+    // 块本体：选定（stopPropagation，别冒泡到「点空白回上层」）
+    expect(full).toContain("if (selected) return;\n                    select(t.name);");
+    // 徽标：进入（同样 stopPropagation——点徽标不该同时选定）
+    expect(full).toContain("enter(t.name);");
+    expect(full.match(/stopPropagation/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("换了地方就把焦点收回（人走了还停在上一个下钻里是 bug）", () => {
-    expect(panel).toContain("gotoLevel(null);");
-    // 首次挂载不能收回：否则刚按 URL 里的 mapplace 打开的那一层会被自己清掉
-    expect(panel).toContain("lastPlaceRef");
-    expect(panel).toMatch(/if \(lastPlaceRef\.current === undefined\) \{/);
+  it("Esc 逐级退：选定 → 上一层 → 收起", () => {
+    expect(full).toContain("if (selId) return clearSel();");
+    expect(full).toContain('const parent = data?.nodes[focusId]?.parent || "";');
+    expect(full).toContain("onClose();");
+  });
+
+  it("面包屑可点回上层；所在高亮跟着 currentPlace 走（人换了地方，图不会画错格）", () => {
+    expect(full).toContain("onClick={() => enter(b.name)}");
+    expect(full).toContain("const isHere = (name: string) => !!currentPlace && name === currentPlace;");
   });
 });
 
@@ -173,16 +186,15 @@ describe("前置地理骨架的接线", () => {
 
 describe("往外看：最外层是世界的名字", () => {
   const map = read("src/core/game/saga-map.ts");
-  const panel = read("src/components/game/saga/SagaMapPanel.tsx");
+  const full = read("src/components/game/saga/SagaMapFull.tsx");
+  const scene = read("src/lib/game-scene.ts");
 
-  it("nest 带 world，面包屑第一格是世界名", () => {
-    expect(map).toContain("world: String(input.worldName || \"\").trim().slice(0, 40)");
-    expect(panel).toContain("{nest?.world || \"外面\"}");
-    expect(panel).toContain("onClick={() => gotoLevel(\"\")}");
+  it("全屏地图面包屑第一格是世界名；窄栏的所在地址也带世界（从 map.nest 来）", () => {
+    expect(map).toContain('world: String(input.worldName || "").trim().slice(0, 40)');
+    expect(full).toContain('data.world || "世界"');
   });
 
   it("世界名从快照的 bookName 来（不是游戏本标题——标题可能带「游戏本 ·」前缀）", () => {
-    const scene = read("src/lib/game-scene.ts");
     expect(scene).toContain('worldName: String(snap?.bookName || "").trim()');
     // 快照只解析一次：派生本的快照装着全部章节正文，一局解析三遍是白烧
     expect(scene.match(/JSON\.parse\(saga\.sourceSnapshot\)/g)?.length).toBe(1);
@@ -215,18 +227,23 @@ describe("骨架补齐是幂等的，不只在新开局那一刻", () => {
 describe("往外看：空串是「我要看最外层」，不是「没指定」", () => {
   const map = read("src/core/game/saga-map.ts");
   const scene = read("src/lib/game-scene.ts");
-  const panel = read("src/components/game/saga/SagaMapPanel.tsx");
+  const full = read("src/components/game/saga/SagaMapFull.tsx");
 
   it("后端把 null（没指定）和空串（看最外层）分开", () => {
     expect(map).toContain("const hasFocus = input.focus !== undefined && input.focus !== null;");
-    expect(map).toContain("const autoFocus = hasFocus ? String(input.focus) : (hereNode?.parent || \"\");");
+    expect(map).toContain('const autoFocus = hasFocus ? String(input.focus) : (hereNode?.parent || "");');
     // getScene 不把空串吞成 null
     expect(scene).toContain('focus: focus,');
     expect(scene).not.toContain('focus: focus || null');
   });
 
-  it("前端也从 URL 的「有没有这个参数」判，而不是「值真不真」", () => {
-    expect(panel).toContain('return p.has("mapplace") ? (p.get("mapplace") || "") : null;');
-    expect(panel).toContain('if (focus !== null) qs.set("place", focus);');
+  /**
+   * 2026-12-02 翻面：URL 的 mapplace 参数随窄栏格子表一起删了。
+   * 全屏地图每次打开都从世界根层看起（focusId 初始空串），浏览位置不进 URL——
+   * 「从哪层开始看」由树的 autofocus（scene 接口）决定，前端不再有一份自己的判法。
+   */
+  it("全屏地图的浏览焦点是本地状态，根层用空串表示（不再从 URL 读）", () => {
+    expect(full).toContain('const [focusId, setFocusId] = useState(""); // ""＝世界根层');
+    expect(full).not.toContain("mapplace");
   });
 });

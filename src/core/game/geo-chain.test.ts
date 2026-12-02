@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseGeoChain, chainFromLoreTitles, formatGeoChain } from "./geo-chain";
+import { parseGeoChain, chainFromLoreTitles, formatGeoChain, chainsFromMapCards } from "./geo-chain";
 import { buildPlaceTree, breadcrumbOf } from "./place-tree";
 
 /**
@@ -111,5 +111,40 @@ describe("从世界书标题反推骨架", () => {
 
   it("格式化成一句话", () => {
     expect(formatGeoChain(["东荒", "天神州", "天临城"])).toBe("东荒 › 天神州 › 天临城");
+  });
+});
+
+/**
+ * 2026-12-01：地图也能聊出来。
+ *
+ * 实跑海贼王抓到的真实形态——模型给的是「区域卡 + 编号地点」：
+ *   标题「外环——秩序与枷锁」，正文「1. 铁壁岛（起点，海军本部）：… 2. 白鸥港（…）：…」
+ * 以前这种卡只进世界书文本，进游戏地图还是空的。
+ */
+describe("chainsFromMapCards —— 地图卡 → 地理层级", () => {
+  it("区域卡里的编号地点挂到区域下面", () => {
+    const chains = chainsFromMapCards([
+      {
+        title: "外环——秩序与枷锁",
+        content: "1. 铁壁岛（起点，海军本部）：整个外环的军事心脏。 2. 白鸥港（外环最大自由贸易港）：海贼与海军默认的中立区。",
+      },
+    ]);
+    expect(chains).toEqual(["外环 › 铁壁岛", "外环 › 白鸥港"]);
+  });
+
+  it("没有编号项的散文不当成地点（宁缺勿编）", () => {
+    expect(chainsFromMapCards([{ title: "外环", content: "这里是一片常年被风暴笼罩的海域，没人敢去。" }])).toEqual([]);
+  });
+
+  it("标题本身带分层写法 → 不进（交给另一条解析，不重复）", () => {
+    // 标题里没有区域名可摘时返回空，避免把整句标题当地名
+    expect(chainsFromMapCards([{ title: "从东海到伟大航路的完整航路", content: "1. 颠倒山 2. 香波地群岛" }])).toEqual([]);
+  });
+
+  it("编号项到括号/冒号为止，括号里是说明不是名字", () => {
+    const chains = chainsFromMapCards([
+      { title: "中环 · 混乱与自由", content: "· 风暴走廊（中环北段）：自然系能力者的主场。 · 兽骨群岛（中环南段）：百兽王的老巢。" },
+    ]);
+    expect(chains).toEqual(["中环 › 风暴走廊", "中环 › 兽骨群岛"]);
   });
 });

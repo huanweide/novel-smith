@@ -176,16 +176,21 @@ describe("⑦ 广域聊与大纲导入导出流程", () => {
   });
 });
 
-describe("⑧ 否掉上一批必须有新卡、三张侧重不同、听用户", () => {
+describe("⑧ 否掉上一批必须有新卡、张数少而准、听用户", () => {
   const route = read("src/app/api/explore/chat/route.ts");
   const setup = read("src/app/gamesaga/setup/page.tsx");
 
-  it("删掉了「否掉方案可以不给卡」的豁免，改成硬要求给全新 3 张", () => {
+  it("删掉了「否掉方案可以不给卡」的豁免，改成硬要求给新卡（2026-12-01：3 张→1-3 张，速度优先）", () => {
     expect(route).not.toContain("他否掉了你的方案");
-    expect(route).toContain("或接着深挖这一轮：必须给 3 张全新的卡");
+    expect(route).toContain("或接着深挖这一轮：必须给新的卡（1-3 张）");
   });
 
-  it("三张侧重不同、不黑深长、听用户都写进了提示词", () => {
+  it("**卡在前**：卡先写完再写正文（卡一闭合就推送，不等正文）", () => {
+    expect(route).toContain("一开口就给 <ADOPT> 卡，卡全部写完，再写正文判断");
+    expect(route).toContain('send("card"');
+  });
+
+  it("侧重不同、不黑深长、听用户都写进了提示词", () => {
     expect(route).toContain("侧重点必须真的不同");
     expect(route).toContain("听用户的，不要跟用户较劲");
     expect(route).toContain("正文**短**");

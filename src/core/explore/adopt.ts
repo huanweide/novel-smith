@@ -18,13 +18,37 @@ import type { AdoptCard, ExploreStep } from "./types";
 /** 开标签：`<ADOPT`、`< ADOPT`、`<ADOPT title="x">` 都认（大小写不敏感） */
 const OPEN_HEAD = "<ADOPT";
 const CLOSE_HEAD = "</ADOPT";
+/**
+ * 模型的闭合标签会拼错（2026-12-01 真机：`</ADROP>`）。
+ * 拼错时只认 `</ADOPT` 的解析器会一路吃到下一个 `<ADOPT`——
+ * 结果是「四皇」那张卡把后一张「回声岛」连同标记一起吞进正文，
+ * 第二张卡凭空消失。闭合头必须同时认 ADOPT / ADROP。
+ */
+const CLOSE_TYPO_HEAD = "</ADROP";
 /** 半个标记最长能有多长（含空格），扣留这么多字符足以跨 chunk */
 const HOLD = 14;
 
 /** 正文最短长度：低于这个数多半是「主角很强」这类空话，不该成为一张卡 */
 const MIN_CONTENT = 10;
-/** 卡片正文上限（与落库字段长度对齐，避免一条设定撑爆面板） */
-const MAX_CONTENT = 400;
+/**
+ * 卡片正文上限（与落库字段长度对齐，避免一条设定撑爆面板）。
+ * 400 → 600（2026-12-01 真机）：四皇那种「四个霸主各带一句」的卡正好写到 400 被**截在半句**，
+ * 最后一位霸主的设定直接丢了。上限放宽，超了按句号收口，不许切在字中间。
+ */
+const MAX_CONTENT = 600;
+
+/** 超长正文按句子收口：宁可少半句，不要切出「内环边缘的」这种断头 */
+function capContent(s: string): string {
+  if (s.length <= MAX_CONTENT) return s;
+  const head = s.slice(0, MAX_CONTENT);
+  const cut = Math.max(
+    head.lastIndexOf("。"),
+    head.lastIndexOf("；"),
+    head.lastIndexOf("！"),
+    head.lastIndexOf("？"),
+  );
+  return cut >= 120 ? head.slice(0, cut + 1) : head;
+}
 
 const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -40,7 +64,11 @@ function findMarker(buf: string): { index: number; full: boolean; kind: "open" |
     if (buf[i] !== "<") continue;
     // 去掉空白再比：模型很爱写 `< ADOPT  title = "…" >`
     const compact = buf.slice(i, i + HOLD).replace(/\s+/g, "").toUpperCase();
-    for (const [kind, tag] of [["open", OPEN_HEAD], ["close", CLOSE_HEAD]] as const) {
+    for (const [kind, tag] of [
+      ["open", OPEN_HEAD],
+      ["close", CLOSE_HEAD],
+      ["close", CLOSE_TYPO_HEAD],
+    ] as const) {
       const head = compact.slice(0, tag.length);
       if (head.length < tag.length) {
         if (tag.startsWith(head)) return { index: i, full: false, kind };
@@ -52,7 +80,11 @@ function findMarker(buf: string): { index: number; full: boolean; kind: "open" |
   return null;
 }
 
-const CLOSE_RE = /<\s*\/\s*ADOPT\s*>/i;
+/** 闭合标记：`</ADOPT>`、`</ADROP>`、漏了 `>` 的 `</ADOPT` 都算收尾 */
+const CLOSE_RE = /<\s*\/\s*AD(?:OPT|ROP)\s*>?/i;
+
+/** 正文里残留的机器标记一律清掉（拼错的闭合、没头没尾的开标签） */
+const MARKUP_NOISE_RE = /<\s*\/?\s*AD(?:OPT|ROP)[^>]*>/gi;
 
 /**
  * 流式剥离器。
@@ -152,11 +184,22 @@ export function stripAdoptBlocks(reply: string): string {
   return (head + tail).replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** 从属性串里读标题：双引号/单引号/全角引号/裸词都认 */
+/**
+ * 从属性串里读标题：双引号/单引号/全角引号/裸词都认。
+ *
+ * 真机坑（2026-12-01）：标题里自己带引号——
+ * `title="死海中央的"回声岛""`、`title="海军本部的"绝对正义"制度"`。
+ * 老写法 `"([^"]*)"` 会在第一个内层引号处截断，卡名变成「海军本部的」这种断头。
+ * 现在按「引号后必须跟 attr= 或字符串结束」判断真正的收尾引号。
+ */
 function readTitle(attrs: string): string {
-  const m = /title\s*=\s*(?:"([^"]*)"|'([^']*)'|“([^”]*)”|‘([^’]*)’|([^\s>]+))/i.exec(attrs);
-  if (!m) return "";
-  return (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? "").trim();
+  const strip = (s: string) => s.replace(/["“”]/g, "").trim();
+  const dq = /title\s*=\s*["“]([\s\S]*?)["”]\s*(?=[A-Za-z_]+\s*=|$)/i.exec(attrs);
+  if (dq) return strip(dq[1]);
+  const sq = /title\s*=\s*'([\s\S]*?)'\s*(?=[A-Za-z_]+\s*=|$)/i.exec(attrs);
+  if (sq) return strip(sq[1]);
+  const bare = /title\s*=\s*([^\s>]+)/i.exec(attrs);
+  return bare ? strip(bare[1]) : "";
 }
 
 /** 读 kind 属性（2026-12-01）：character=人物（建本入角色表）/ item=武器物品 / world=缺省。
@@ -197,7 +240,8 @@ export function parseAdoptCards(reply: string, step: ExploreStep): AdoptCard[] {
     const body = close ? rest.slice(0, close.index) : rest;
     open.lastIndex = close ? start + close.index + close[0].length : text.length;
 
-    const content = collapse(body).slice(0, MAX_CONTENT);
+    // 正文里残留的机器标记一律清掉：拼错的闭合、没闭合就开了下一张，都会漏进来
+    const content = capContent(collapse(body.replace(MARKUP_NOISE_RE, " ")));
     if (content.length < MIN_CONTENT) continue;
 
     const title = readTitle(attrs) || titleFrom(content);

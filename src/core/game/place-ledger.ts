@@ -41,6 +41,14 @@ export interface PlaceState {
    * 一句话可以直接进提示词，不需要翻译表。
    */
   states?: Record<string, PlaceMood>;
+  /**
+   * 地点图的版本（2026-12-02）：{ 临江渡: 2 }。
+   *
+   * 与角色/物品同一套策略：图文件按名字哈希落盘，档案只记版本号——
+   * 版本号变了前端才不吃缓存。地点没有 id，名字就是身份键（改名才换文件，
+   * 与物品「按 cardId」的差异在：地点由玩家/正文随口起名，没有稳定 id 可用）。
+   */
+  avatars?: Record<string, number>;
   /** 最后一次移动的轮次，给「隔几轮回去还认得」做证据 */
   lastRound?: number;
 }
@@ -140,6 +148,16 @@ export function normalizePlaces(raw: unknown): PlaceState {
   const cappedStates: Record<string, PlaceMood> = {};
   for (const [name, mood] of stateEntries) cappedStates[name] = mood;
 
+  // 地点图版本：脏值（非数/≤0）逐条丢，只留正整数版本
+  const avatars: Record<string, number> = {};
+  if (o.avatars && typeof o.avatars === "object" && !Array.isArray(o.avatars)) {
+    for (const [k, v] of Object.entries(o.avatars as Record<string, unknown>)) {
+      const name = cleanPlaceName(k);
+      const n = Number(v);
+      if (name && Number.isFinite(n) && n > 0) avatars[name] = Math.trunc(n);
+    }
+  }
+
   return {
     current,
     // 当前所在地必须在「可去」清单里，否则地图会把玩家画到格子里却不给格子
@@ -147,6 +165,7 @@ export function normalizePlaces(raw: unknown): PlaceState {
     visits,
     parents,
     ...(Object.keys(cappedStates).length ? { states: cappedStates } : {}),
+    ...(Object.keys(avatars).length ? { avatars } : {}),
     ...(Number.isFinite(lastRound) && lastRound > 0 ? { lastRound: Math.trunc(lastRound) } : {}),
   };
 }

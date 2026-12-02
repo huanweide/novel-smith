@@ -5988,3 +5988,88 @@ html.theme-xuan {
   box-shadow: none;
   border-radius: 0;
 }
+
+/* ============================================================
+   全屏嵌套地图（nvmap-*，2026-12-02）
+   架构移植自示范页（_design/地图嵌套示范 v6）：纸 #F2EAD9 / 墨 #1F1B15 / 朱 #9B3A2C。
+   块＝放图的区域：有图整块铺图 + 底部暗遮罩 + 浅色字；没图中央大字水印填空。
+   布局与取景的判据在 core/game/map-view.ts（纯函数，有测试）。
+   ============================================================ */
+.nvmap-tile {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--nv-serif, "Songti SC", "STSong", "SimSun", serif);
+  border: 1.5px solid rgba(126, 104, 72, 0.4);
+  background: rgba(251, 245, 232, 0.72);
+  color: #1f1b15;
+  transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
+  border-radius: 0;
+}
+.nvmap-tile:hover { border-color: rgba(155, 58, 44, 0.6); background: rgba(255, 250, 240, 0.85); }
+
+.nvmap-tile .nvmap-ph {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; z-index: 0;
+  filter: saturate(0.85) contrast(0.98);
+  transition: transform 0.55s cubic-bezier(0.22, 0.72, 0.18, 1);
+}
+.nvmap-tile:hover .nvmap-ph { transform: scale(1.045); }
+.nvmap-tile .nvmap-mask {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to top, rgba(22,17,11,.8), rgba(22,17,11,.24) 44%, rgba(22,17,11,.2) 72%, rgba(22,17,11,.42));
+}
+.nvmap-tile .nvmap-glyph {
+  position: absolute; inset: 0; z-index: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-family: "Kaiti SC", "KaiTi", serif; font-weight: 600;
+  color: #1f1b15; opacity: 0.08; line-height: 1; pointer-events: none;
+}
+.nvmap-tile .nvmap-name {
+  position: absolute; left: 13px; right: 13px; top: 26px; z-index: 2;
+  font-size: 24px; font-weight: 600; letter-spacing: 0.05em; line-height: 1.22;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.nvmap-tile .nvmap-meta {
+  z-index: 2;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10px; letter-spacing: 0.12em; color: #7c7161; opacity: 0.8;
+}
+.nvmap-tile .nvmap-here {
+  position: absolute; right: 10px; top: 8px; z-index: 2;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10px; letter-spacing: 0.1em;
+  color: #FBF5E8; background: rgba(155, 58, 44, 0.9); padding: 2px 7px;
+}
+.nvmap-tile .nvmap-lv {
+  position: absolute; right: 9px; top: 34px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10.5px; letter-spacing: 0.06em; color: #7c7161;
+  border: 1px solid rgba(126, 104, 72, 0.45); padding: 2px 7px;
+  background: rgba(251, 245, 232, 0.75);
+  transition: color 0.16s, background 0.16s, border-color 0.16s;
+}
+.nvmap-tile .nvmap-lv .nvmap-lvh { display: none; font-style: normal; }
+.nvmap-tile:hover .nvmap-lv { background: #9b3a2c; border-color: #9b3a2c; color: #FBF5E8; }
+.nvmap-tile:hover .nvmap-lv .nvmap-lvt { display: none; }
+.nvmap-tile:hover .nvmap-lv .nvmap-lvh { display: inline; }
+.nvmap-tile .nvmap-pager {
+  position: absolute; right: 9px; top: 8px; z-index: 2;
+  display: flex; align-items: center; gap: 3px;
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px; color: #7c7161;
+}
+.nvmap-tile .nvmap-pager span { cursor: pointer; border: 1px solid rgba(126,104,72,.4); padding: 0 5px; background: rgba(251,245,232,.75); }
+.nvmap-tile .nvmap-pager span:hover { color: #9b3a2c; border-color: rgba(155,58,44,.5); }
+.nvmap-tile .nvmap-note {
+  position: absolute; left: 13px; right: 13px; bottom: 9px; z-index: 2;
+  font-family: "Kaiti SC", "KaiTi", serif; font-size: 12.5px; line-height: 1.55; color: #7c7161;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* 有图的块：浅色字压在暗遮罩上 */
+.nvmap-tile.has-img .nvmap-name { color: #FBF5E8; text-shadow: 0 1px 5px rgba(12, 8, 4, 0.72); }
+.nvmap-tile.has-img .nvmap-note { color: rgba(246, 238, 222, 0.93); text-shadow: 0 1px 4px rgba(12, 8, 4, 0.65); }
+.nvmap-tile.has-img .nvmap-meta { color: rgba(246, 238, 222, 0.85); opacity: 1; text-shadow: 0 1px 3px rgba(12, 8, 4, 0.6); }

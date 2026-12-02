@@ -18,6 +18,8 @@ import path from "path";
 import { avatarFileHash, composePortraitPrompt, PORTRAIT_SIZE } from "./avatar";
 import { composeItemPrompt } from "./item-cards";
 import { readNarrative, writeEnvelope, envelopeSeeds } from "./narrative/ledger";
+import { parseExtensions, serializeExtensions } from "./session-extensions";
+import { tierHint, tierOf } from "./place-grammar";
 import { generateImage, IMAGE_DEFAULTS, sniffMime } from "@/core/llm/image-client";
 import { completeText } from "@/core/llm/client";
 
@@ -253,6 +255,104 @@ export async function generateItemImage(input: {
         writeEnvelope(fresh?.causality, envelopeSeeds(fresh?.causality), { ...freshLedger, worldCards: cards })
       ),
     },
+  });
+
+  return { ok: true, avatarVersion: nextVersion, prompt };
+}
+
+/**
+ * 给一处地方画一张场景图（2026-12-02）。
+ *
+ * 与物品图的三处差别：
+ *   · 数据在 **session.extensions.places**（不是 saga.causality）——地点账挂在局上；
+ *   · 文件名前缀 `place-`，按**地名**哈希（地点由正文/玩家随口起名，没有稳定 id）；
+ *   · 提示词没有人物也不问来历：要的是这地方本身的样子（地形/标志物/此刻状态）。
+ *
+ * 与物品图同一个铁律：生图要好几秒，写回前**重读** extensions 只动 avatars 这一栏，
+ * 不碰主流程这一轮刚写的 states / worldEvents。
+ */
+export async function generatePlaceImage(input: {
+  sessionId: string;
+  name: string;
+  promptOverride?: string;
+  roll?: number;
+}): Promise<AvatarResult> {
+  const sessionId = String(input.sessionId || "");
+  const name = String(input.name || "").trim();
+  if (!sessionId || !name) return { ok: false, error: "缺少局或地名" };
+
+  const session = await prisma.gameSession.findUnique({
+    where: { id: sessionId },
+    select: { extensions: true, saga: { select: { projectId: true } } },
+  });
+  if (!session) return { ok: false, error: "这一局不存在" };
+
+  const ext = parseExtensions(session.extensions);
+  const brief = ext.places?.states?.[name]?.brief || "";
+
+  const settings = await prisma.appSettings.findUnique({ where: { id: "default" } });
+  const apiKey = settings?.imageApiKey || settings?.llmApiKey || "";
+  if (!apiKey) return { ok: false, error: "还没配置生图 API Key——设置里填一个（或直接用文本 Key）" };
+
+  let synopsis = "";
+  if (session.saga?.projectId) {
+    const proj = await prisma.project
+      .findUnique({ where: { id: session.saga.projectId }, select: { synopsis: true } })
+      .catch(() => null);
+    synopsis = proj?.synopsis || "";
+  }
+
+  const custom = String(input.promptOverride || "").trim();
+  let prompt = custom
+    ? custom.slice(0, 300)
+    : [
+        `「${name}」的场景插画。${tierHint(name, tierOf(name))}。`,
+        brief ? `此刻的样子：${brief}。` : "",
+        synopsis ? `世界观氛围参考：${synopsis.slice(0, 80)}。` : "",
+        "游戏概念场景插画，突出地形与标志物，无人物，无文字。",
+      ]
+        .filter(Boolean)
+        .join("")
+        .slice(0, 300);
+  if (typeof input.roll === "number" && Number.isFinite(input.roll)) {
+    const variants = ["换一个俯瞰视角", "光线更冷", "加一层薄雾", "黄昏时刻", "雨后", "机位更低"];
+    prompt = `${prompt}。${variants[Math.abs(Math.floor(input.roll)) % variants.length]}`;
+  }
+
+  const result = await generateImage(
+    { baseUrl: settings?.imageBaseUrl || IMAGE_DEFAULTS.baseUrl, apiKey, model: settings?.imageModel || "" },
+    prompt,
+    PORTRAIT_SIZE
+  );
+  if (!result.ok || !result.bytes) return { ok: false, error: result.error || "生成失败", prompt };
+  const bytes: Buffer = result.bytes;
+  const mime = result.mime || sniffMime(undefined, bytes);
+
+  const dir = path.join(process.cwd(), "data", "avatars", sessionId);
+  await mkdir(dir, { recursive: true });
+  const fileBase = `place-${avatarFileHash(name)}`;
+  await writeFile(path.join(dir, `${fileBase}.${mime}`), bytes);
+  for (const extName of ["png", "jpeg", "webp"]) {
+    if (extName !== mime) {
+      try { await unlink(path.join(dir, `${fileBase}.${extName}`)); } catch { /* 没有就算了 */ }
+    }
+  }
+
+  // 重读 → 只改 avatars → 写回：生图这好几秒里主流程可能已经推进了一轮
+  const fresh = await prisma.gameSession.findUnique({
+    where: { id: sessionId },
+    select: { extensions: true },
+  });
+  const freshExt = parseExtensions(fresh?.extensions);
+  const places = freshExt.places || { current: "", known: [name], visits: {} };
+  const nextVersion = Number(places.avatars?.[name] || 0) + 1;
+  const nextExt = serializeExtensions({
+    ...freshExt,
+    places: { ...places, avatars: { ...(places.avatars || {}), [name]: nextVersion } },
+  });
+  await prisma.gameSession.update({
+    where: { id: sessionId },
+    data: { extensions: JSON.stringify(nextExt) },
   });
 
   return { ok: true, avatarVersion: nextVersion, prompt };

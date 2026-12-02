@@ -9,6 +9,7 @@
  * 只替换步骤名、引导问题、开场方向——这就是"大幅参考，但页面不一样"。
  */
 import type { AdoptedItem, ExploreStep } from "@/core/explore/types";
+import { chainsFromMapCards } from "./geo-chain";
 
 /**
  * 游戏世界的设定顺序——前后是依赖关系，不是十个孤立的问题：
@@ -180,10 +181,15 @@ export function setupReadiness(adopted: AdoptedItem[]) {
   const list = Array.isArray(adopted) ? adopted : [];
   const hasWorld = list.some((a) => a.step === "opening" || a.step === "worldview");
   const hasStory = list.some((a) => a.step === "plot_thread" || a.step === "free_talk");
+  // 地图聊出来了没有：跟建本时**同一套**推导（panel 与建本各算一次必然漂）
+  const geoChains = chainsFromMapCards(
+    pick(list, ["map"]).map((a) => ({ title: a.title, content: a.content })),
+  ).length;
   return {
     count: list.length,
     hasWorld,
     hasStory,
+    geoChains,
     ready: list.length >= 3 && hasWorld && hasStory,
   };
 }
@@ -308,8 +314,11 @@ export function buildSagaPayload(
   }
 
   /**
-   * 地理骨架：玩家填了就用他填的；没填就从「地理据点」那几张卡里认——
-   * 卡片标题常常就是「东荒 › 天神州 › 天临城」这种写法，直接用。
+   * 地理骨架：玩家填了就用他填的；没填就从**聊出来的地图卡**里认——
+   *   ① 卡片标题/正文里自带分层写法（「东荒 › 天神州 › 天临城」）→ 直接用；
+   *   ② 区域卡 + 正文编号地点（「外环——秩序与枷锁」里列着 1. 铁壁岛 2. 白鸥港）
+   *      → 串成「外环 › 铁壁岛」「外环 › 白鸥港」（2026-12-01：这条是「地图也能聊出来」的落地——
+   *      以前聊出的地图卡只是世界书文本，进游戏地图还是空的）。
    * 都不像就留空，退回"走到才长"的老办法，不编。
    */
   const mapCards = pick(list, ["map"]);
@@ -319,7 +328,11 @@ export function buildSagaPayload(
     .filter((s) => /[›>→／\/—]/.test(s))
     .join("\n")
     .trim();
-  const geoChain = typedChain || fromCards || undefined;
+  const fromPlaces = chainsFromMapCards(mapCards.map((a) => ({ title: a.title, content: a.content })));
+  const cardChains = Array.from(
+    new Set([...fromCards.split("\n").map((s) => s.trim()).filter(Boolean), ...fromPlaces]),
+  ).join("\n");
+  const geoChain = typedChain || cardChains || undefined;
 
   // 世界书：入册为人物的卡不再进世界书（一张卡两个身位＝双重注入）；
   // category/keys 从解析结果原样透传（细粒度归位——物品/地理/势力各归各类，

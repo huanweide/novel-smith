@@ -3672,7 +3672,7 @@ function SagaDetailInner() {
                 sessionId={sessionId}
                 round={round}
                 currentPlace={places.current}
-                onGoto={(name) => act("custom", `前往${name}`, undefined, { travelTo: name })}
+                onGoto={(name, hint) => act("custom", hint ? `前往${name}（${hint}）` : `前往${name}`, undefined, { travelTo: name })}
               />
             )}
 

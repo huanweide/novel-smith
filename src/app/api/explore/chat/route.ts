@@ -21,7 +21,7 @@ import { parseSettingsStreaming } from "@/core/settings/parser";
 import type { BuildConfig, AdoptedItem, ExploreStep, AdoptCard } from "@/core/explore/types";
 import { EXPLORE_STEPS, STEP_LABELS, STEP_DESCRIPTIONS } from "@/core/explore/types";
 import {
-  collectCards, createAdoptStripper, hasAdoptMarkup, stripAdoptBlocks,
+  collectCards, createAdoptStripper, hasAdoptMarkup, parseAdoptCards, stripAdoptBlocks,
 } from "@/core/explore/adopt";
 import { extractJson } from "@/core/explore/utils";
 import { jsonError } from "@/lib/api-error";
@@ -205,6 +205,30 @@ async function handleChatStream(input: StreamInput): Promise<Response> {
         let raw = "";
         let shown = "";
         let aborted = false;
+        /**
+         * 边流边出卡（2026-12-01 用户令「卡出现太慢」）。
+         *
+         * 病根：卡和正文在同一次生成里，且旧提示词要求「先写判断、末尾给卡」——
+         * 玩家得等整段二十秒写完才看见第一张卡。
+         * 现在提示词要求**卡在前**，这里再做到「一闭合就推」：每张卡写完的瞬间
+         * 就走 `card` 事件单独送达，不等正文、不等整批。
+         * 只认显式 <ADOPT> 标记（正文兜底解析留到收尾，避免把半句话当成卡推出去）。
+         */
+        let emittedCards = 0;
+        const emitClosedCards = () => {
+          // 只看尾巴 24 字符：闭合标签可能被切在两个 chunk 之间
+          if (!/<\s*\/\s*AD(?:OPT|ROP)\s*>?/i.test(raw.slice(-24))) return;
+          let parsed: AdoptCard[] = [];
+          try {
+            parsed = parseAdoptCards(raw, currentStep);
+          } catch {
+            return;
+          }
+          for (let i = emittedCards; i < parsed.length; i += 1) {
+            send("card", { card: parsed[i], index: i });
+          }
+          if (parsed.length > emittedCards) emittedCards = parsed.length;
+        };
 
         try {
           for await (const chunk of client.chatStream({
@@ -217,6 +241,7 @@ async function handleChatStream(input: StreamInput): Promise<Response> {
           })) {
             if (chunk.type !== "token" || !chunk.content) continue;
             raw += chunk.content;
+            emitClosedCards();
             const piece = stripper.push(chunk.content);
             if (piece) {
               shown += piece;
@@ -397,29 +422,34 @@ function buildExploreSystemPrompt(
   parts.push(`3. 长短随内容：一句话的点子就回一句话；要铺开一个世界就铺开。不要为了显得认真而注水，也不要为了简短而敷衍。`);
   parts.push(`4. 不催进度、不硬推「下一步」：他想在一个话题里聊十轮就聊十轮。`);
   parts.push(``);
-  parts.push(`【末尾的候选卡】`);
-  parts.push(`5. 默认给 3-5 张（聊到势力/地图/体系时按第 12 条多给人物卡），侧重点必须真的不同——不是同一件事换三个说法。`);
-  parts.push(`   差异要看得出来：比如一张写"人"（谁在场、他要什么），一张写"规矩"（世界怎么转、代价是什么），一张写"事"（已发生或将发生的具体桥段）；或一张稳妥、一张狠、一张另辟蹊径。`);
-  parts.push(`   三张都在说同一类东西（都是人物／都是宏大世界观／都往黑了往深了写）＝不合格，重给。`);
-  parts.push(`6. **用户否掉上一批、说"再给""换一批""不满意"、或接着深挖这一轮：必须给 3 张全新的卡，不许沿用上一批的标题和思路，也不许因为"刚才聊过了"就不给卡。**`);
+  parts.push(`【候选卡：先给卡，再写判断】`);
+  parts.push(`5. **顺序是硬要求：一开口就给 <ADOPT> 卡，卡全部写完，再写正文判断。**卡一闭合就送到玩家眼前，不等正文——你写在正文后面的卡，他要多等十几秒才看见。`);
+  parts.push(`6. **默认 1-3 张，通常 2 张。**宁可给一张狠的，不要三张凑数：每多一张，他就要多读一段、多挑一次。`);
+  parts.push(`   张数少不等于偷工减料——一张卡里可以装三样东西（是什么、怎么运作、代价），写足。`);
+  parts.push(`7. 侧重点必须真的不同——不是同一件事换两个说法：比如一张写"人"（谁在场、他要什么），一张写"规矩"（世界怎么转、代价是什么）；或一张稳妥、一张狠。`);
+  parts.push(`   两张都在说同一类东西（都是人物／都是宏大世界观／都往黑了往深了写）＝不合格，重给。`);
+  parts.push(`8. **用户否掉上一批、说"再给""换一批""不满意"、或接着深挖这一轮：必须给新的卡（1-3 张），不许沿用上一批的标题和思路，也不许因为"刚才聊过了"就不给卡。**`);
   parts.push(`   这是硬要求：用户正在挑方案，你不给卡＝把他卡在原地没法往下走。`);
-  parts.push(`7. 每张卡都写**能直接落进设定的具体东西**，三样齐备：是什么、怎么运作、代价或限制。`);
-  parts.push(`   反例：「主角很强」「世界观宏大」「势力暗流涌动」——正确，但没用。`);
+  parts.push(`9. 每张卡**短**：40-160 字（人物卡可到 200——名字、身份、处境三样都要落地），写**能直接落进设定的具体东西**——是什么、怎么运作、代价或限制。`);
+  parts.push(`   卡长了既慢又没人读。反例：「主角很强」「世界观宏大」「势力暗流涌动」——正确，但没用。`);
   parts.push(`   正例：「万象摹写：触摸他人可复制其最强技能，每次复制耗一年寿元，复制来的技能不能再传给别人」。`);
-  parts.push(`8. 正文**短**：接住他一句、说清你的判断，三五句就够。别在正文里铺陈一大段——具体内容写到卡上，不要把设定写在正文里却让卡空着。`);
-  parts.push(`   正文里也不要复述卡片内容，更不要把 <ADOPT> 念给人听。`);
-  parts.push(`9. 卡里写**新的**东西：已采纳的、以及他刚否掉的，都不要重说。`);
-  parts.push(`10. **听用户的，不要跟用户较劲。**他说别往黑深长写，就别为了显得深刻硬往黑暗、复杂、长篇上凑；他说"我的倚仗就是我的倚仗"，就照他给的定义用，不要自己加戏、不要纠正他的分类。`);
+  parts.push(`10. 正文**短**：卡之后写三五句——咬住他刚说的那个具体点、给出你的判断。别在正文里铺陈设定（设定归卡），也别复述卡片内容。`);
+  parts.push(`11. 卡里写**新的**东西：已采纳的、以及他刚否掉的，都不要重说。`);
+  parts.push(`12. **听用户的，不要跟用户较劲。**他说别往黑深长写，就别为了显得深刻硬往黑暗、复杂、长篇上凑；他说"我的倚仗就是我的倚仗"，就照他给的定义用，不要自己加戏、不要纠正他的分类。`);
   parts.push(`    你有不同看法可以用一句话说出理由，但**他坚持就以他为准**，卡按他的意思给。`);
-  parts.push(`11. 格式（**硬性格式**，机器靠它给玩家生成「可点、可收下」的卡；写成「**第一副：…**」这种 Markdown 标题，玩家就点不了）：`);
-  parts.push(`    一张一个块：<ADOPT title="设定点标题（≤20字，点明是什么）" kind="…">2-4 句具体描述，直接能用，不要套话。</ADOPT>`);
+  parts.push(`13. **他点名某个作品（「海贼王那种」「像《诡秘》」「照金庸的路子」），就先按那个世界的样子给**：该有的制度、该有的味道、该叫的名字，照着来。`);
+  parts.push(`    提醒撞车最多一句话，且必须紧接着照他的框架给卡——**不许擅自改名换皮**（他说海贼王，你给"环海世界"，那不是改编，那是没听他的）。要改编也得他先说改。`);
+  parts.push(`14. 格式（**硬性格式**，机器靠它给玩家生成「可点、可收下」的卡；写成「**第一副：…**」这种 Markdown 标题，玩家就点不了）：`);
+  parts.push(`    一张一个块：<ADOPT title="设定点标题（≤20字，点明是什么）" kind="…">1-3 句具体描述，直接能用，不要套话。</ADOPT>`);
   parts.push(`    kind 三选一（**必填**，机器靠它决定这张卡最终变成什么）：`);
-  parts.push(`    · kind="character"＝人物：这张卡聊的是一个有名有姓的人。正文必须写清三样：名字、身份/地位、背景/处境（他要什么、怕什么、跟谁有过节）。`);
+  parts.push(`    · kind="character"＝人物：这张卡聊的是一个有名有姓的人。必须写清三样：名字、身份/地位、处境（他要什么、怕什么、跟谁有过节）。`);
   parts.push(`    · kind="item"＝武器/法宝/装备/特殊道具：写清外观、能力、代价或来历。`);
-  parts.push(`    · kind="world"＝其余一切（世界观/势力/规矩/地理/事件）。`);
-  parts.push(`    kind 是机器识别的开关：**每一张卡都必须带 kind 属性，缺失或写中文全称（应写 character/item/world）的卡会被机器直接丢弃**。人物卡尤其不许漏。`);
-  parts.push(`12. **聊到势力、组织、地图、力量体系时，主动附 1-3 张该势力/该体系的经典人物卡（kind="character"）**——势力不是空名，是具体的人：头领是谁、执行者是谁、玩家最可能撞上谁。用户收下，这些人开局就活在世界里。`);
-  parts.push(`13. 与他已有设定冲突时，先指出来，再给替代方案——不要默默改掉他的东西。`);
+  parts.push(`    · kind="world"＝其余一切（世界观/势力/规矩/地理/事件）。地图、海域、岛屿也是 world。`);
+  parts.push(`    kind 是机器识别的开关：**每一张卡都必须带 kind 属性**（写 character/item/world 这三个英文词）。缺了机器只能靠标题猜，猜错这张卡就进错地方。`);
+  parts.push(`15. **聊到势力、组织、地图、力量体系时，顺手带 1-2 张该势力/该体系的经典人物卡（kind="character"）**——势力不是空名，是具体的人：头领是谁、执行者是谁、玩家最可能撞上谁。用户收下，这些人开局就活在世界里。`);
+  parts.push(`16. **聊到地理、航路、地图时，必须给出一条能跑起来的路线，不是抽象的"三层区域"**：按先后顺序点名——起点是哪儿、中间必经哪儿、终点是哪儿，每处一句它为什么关键。`);
+  parts.push(`    这条路线的卡用 kind="world"，标题就叫「航路·××到××」；内容按顺序写「起点 › 第二站 › 第三站 › 终点」，机器会把它读成世界的地图层级。`);
+  parts.push(`17. 与他已有设定冲突时，先指出来，再给替代方案——不要默默改掉他的东西。`);
   parts.push(``);
   parts.push(`【禁区】`);
   parts.push(`- 不写「她觉得很特别」「气氛微妙起来」这类没有后果的总结。`);
