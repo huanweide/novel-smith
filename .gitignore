@@ -176,3 +176,7 @@ node_modules/
 
 # playwright-cli 的会话目录（截图默认落在项目 cwd，不是产物）
 /.playwright-cli/
+
+# 本地构建/服务日志（不进仓）
+.build-log.txt
+.server.log
