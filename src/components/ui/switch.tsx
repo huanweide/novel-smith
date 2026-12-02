@@ -36,16 +36,14 @@ export function Switch({
   className,
   id,
 }: SwitchProps) {
-  // ── 尺寸体系 ──
+  // ── 尺寸体系（2026-12-02 Tailwind v4 真机校准）──
+  // 轨道用 flex + p-[2px]，滑块是 flex item：初始位置由布局决定，不再依赖
+  // 绝对定位的隐式 static position（真机踩坑：absolute 无 left → 浏览器算出 left:18px，
+  // 再叠加 Tailwind v4 的独立 translate 属性，滑块被推出轨道）。
+  // 位移 = 轨道宽 - 两侧 padding(4) - 滑块宽：sm=36-4-14=18；md=48-4-20=24。
   const trackSize = size === "sm" ? "w-9 h-5" : "w-12 h-7";
   const thumbSize = size === "sm" ? "w-3.5 h-3.5" : "w-5 h-5";
-
-  // 滑块位移：关闭时靠左 2px，开启时靠右（轨道宽 - 滑块宽 - 2px 边距）
-  const translate = checked
-    ? size === "sm"
-      ? "translate-x-5"
-      : "translate-x-[26px]"
-    : "translate-x-0.5";
+  const shift = size === "sm" ? "translate-x-[18px]" : "translate-x-[24px]";
 
   return (
     <label
@@ -75,8 +73,8 @@ export function Switch({
         disabled={disabled}
         onClick={() => onCheckedChange(!checked)}
         className={cn(
-          // 轨道基础：圆角药丸形
-          "relative shrink-0 rounded-full",
+          // 轨道基础：flex 定界 + 2px 内边距，滑块永远落在轨道内
+          "relative inline-flex shrink-0 items-center rounded-full p-[2px]",
           // 弹簧缓动动画（背景色 + 阴影）
           "transition-[background-color,box-shadow] duration-300",
           "ease-[cubic-bezier(0.34,1.56,0.64,1)]",
@@ -96,14 +94,15 @@ export function Switch({
         {/* 滑块（thumb） */}
         <span
           className={cn(
-            "absolute top-1/2 -translate-y-1/2 rounded-full",
-            // 弹簧位移动画
-            "transition-[transform,background-color,box-shadow] duration-300",
+            // flex item 自带垂直居中；绝不再用 absolute + translate-y（Tailwind v4 下二者落在不同属性）
+            "block shrink-0 rounded-full",
+            // 弹簧位移动画：v4 的 translate-x 落在独立 translate 属性，过渡也要跟着改
+            "transition-[translate,background-color,box-shadow] duration-300",
             "ease-[cubic-bezier(0.34,1.56,0.64,1)]",
-            // active 按压反馈：微缩
+            // active 按压反馈：微缩（transform 与 translate 独立，互不覆盖）
             "active:scale-95",
             thumbSize,
-            translate,
+            checked ? shift : "translate-x-0",
             // ── 关闭态滑块：半透明白（熄灭感）──
             !checked && "bg-white/60 shadow-sm",
             // ── 开启态滑块：主题色实心 + 柔和同色光晕（点亮感，浅色主题下对比清晰）──
