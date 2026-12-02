@@ -71,4 +71,45 @@ describe("主语判据（2026-12-02 现代题材真机）", () => {
     expect(isNameAsSubject(text, "终前")).toBe(false);
     expect(isNameAsSubject(text, "从那封信")).toBe(false);
   });
+
+  // 2026-12-02 晚间探针打回：4 张卡只有 1 张进精修，界面显示「角色 1/1」。
+  // 真因是旧判据要求名字后**立刻**接动词，而中文几乎不这么写。
+  it("名字与动词之间夹状语也算主语（从巷子另一头踱过来）", () => {
+    const text = [
+      "赵屠从巷子另一头踱过来，腰上挂着屠刀。",
+      "阿箬从巷口跑进来，裙角沾着泥。",
+      "沈砚在炉边拉风箱，火舌一寸寸舔上铁坯。",
+    ].join("\n");
+    expect(isNameAsSubject(text, "赵屠")).toBe(true);
+    expect(isNameAsSubject(text, "阿箬")).toBe(true);
+    expect(isNameAsSubject(text, "沈砚")).toBe(true);
+  });
+
+  it("所属式也算实体证据（赵屠的脸 / 沈砚的手）", () => {
+    const text = "赵屠的脸抽了一下，没接话。\n沈砚把铁锤横在膝上。";
+    expect(isNameAsSubject(text, "赵屠")).toBe(true);
+    expect(isNameAsSubject(text, "沈砚")).toBe(true);
+  });
+
+  it("机构名不当人物：镇水司的人又来了", () => {
+    // 放宽间隔后仍要挡住机构——动词表刻意不含「来/去/是/有」。
+    const text = "镇水司的人又来了，这回带了黑铁令。\n监造司？那不是管漕运的衙门？";
+    expect(isNameAsSubject(text, "镇水司")).toBe(false);
+    expect(isNameAsSubject(text, "监造司")).toBe(false);
+  });
+});
+
+describe("世界证据 —— 市井与古装机构（2026-12-02 晚间探针）", () => {
+  it("铁砧巷/灰江/镇水司/漕运 这类词也能采到段落", () => {
+    const ch = [
+      {
+        title: "第一章 铁砧巷",
+        content: "铁砧巷在灰江东岸，巷口那家铁匠铺的炉子三年没灭过。\n镇水司的人把黑铁令按在炉门上。\n管漕运，也管铸钱。",
+      },
+    ];
+    const ev = gatherWorldEvidence(ch);
+    expect(ev).toContain("铁砧巷");
+    expect(ev).toContain("镇水司");
+    expect(ev.length).toBeGreaterThan(50);
+  });
 });

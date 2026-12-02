@@ -295,11 +295,18 @@ export function isPlausibleName(cand: string): boolean {
   if (cand.length === 4) return hasSurname(cand);
   // 「他们」「我们」「自己」这类代词
   if (/^(他们|我们|你们|自己|对方|此人|众人|大家|别人|他人|别人)$/.test(cand)) return false;
+  // 昵称式两字名：「阿箬」「阿炳」「老黄」「小满」——中文小说里最常见的旁人称谓。
+  // 旧实现只认姓氏，等于把这一类全判成「不是人名」，真机里阿箬明明有对话和动作，
+  // 却连不进精修（界面显示「角色 1/1」）。后缀挡掉「小的」「老的」这类自称。
+  if (cand.length === 2 && NICK_HEAD.has(cand[0]!) && !/^[的了着过是在吗呢吧啊]$/.test(cand[1]!)) return true;
   // ⚠️ 3 字候选必须**有姓氏**才算数。
   // 旧实现「cand.length === 3」直接放行，等于所有三字垃圾串都能建卡，
   // 这就是「他低声」「林川没有」混进角色列表的原因。
   return hasSurname(cand);
 }
+
+/** 昵称首字：「阿箬」「老黄」「小满」（2026-12-02 真机：这类名字被判成非人名） */
+const NICK_HEAD = new Set(["阿", "老", "小"]);
 
 /** 首字为代词/虚词时不可能是人名（「他低声」「有人低」「老沉声」） */
 const IMPOSSIBLE_HEAD = new Set([

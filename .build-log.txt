@@ -1,0 +1,445 @@
+[safe-build] 检测到 3001 上有服务在跑（PID 40516）
+[safe-build] 先停掉它 —— 否则 next build 重建 .next 会把服务撞崩
+  停止 PID 40516 … 失败
+[safe-build] 警告：40516 仍在监听，继续构建可能有冲突
+[safe-build] OK README.md 版本号 v3.2.0 与 package.json 一致
+[safe-build] 开始 next build …
+
+(node:44960) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+▲ Next.js 16.3.8 (Turbopack)
+- Environments: .env
+✓ Running next.config.ts took 29ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 4.5s
+  Running TypeScript ...
+  Finished TypeScript in 556ms ...
+  Collecting page data using 31 workers ...
+  Generating static pages using 31 workers (0/120) ...
+  Generating static pages using 31 workers (30/120) 
+  Generating static pages using 31 workers (60/120) 
+  Generating static pages using 31 workers (90/120) 
+✓ Generating static pages using 31 workers (120/120) in 639ms
+Turbopack build encountered 7 warnings:
+./src/instrumentation.ts:34:5
+Warning: A Node.js API is used (process.once at line: 34) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m32 |[0m   [90m// dev 下进程重启时清掉，避免残留多个 interval[0m
+  [90m33 |[0m   [36mif[0m ([36mtypeof[0m process.on === [32m"function"[0m) {
+[33m[1m>[0m [90m34 |[0m     process.once([32m"SIGTERM"[0m, () => clearInterval(g.__publishTimer));
+  [90m   |[0m     [33m[1m^^^^^^^^^^^^[0m
+  [90m35 |[0m     process.once([32m"SIGINT"[0m, () => clearInterval(g.__publishTimer));
+  [90m36 |[0m   }
+  [90m37 |[0m }
+
+Ecmascript file had an error
+
+Import trace:
+  App Route:
+    ./src/instrumentation.ts
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+
+./src/instrumentation.ts:35:5
+Warning: A Node.js API is used (process.once at line: 35) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  [90m33 |[0m   [36mif[0m ([36mtypeof[0m process.on === [32m"function"[0m) {
+  [90m34 |[0m     process.once([32m"SIGTERM"[0m, () => clearInterval(g.__publishTimer));
+[33m[1m>[0m [90m35 |[0m     process.once([32m"SIGINT"[0m, () => clearInterval(g.__publishTimer));
+  [90m   |[0m     [33m[1m^^^^^^^^^^^^[0m
+  [90m36 |[0m   }
+  [90m37 |[0m }
+  [90m38 |[0m
+
+Ecmascript file had an error
+
+Import trace:
+  App Route:
+    ./src/instrumentation.ts
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+
+./src/lib/db-snapshot.ts:60:8
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m58 |[0m [36mexport[0m [36mfunction[0m listSnapshots(): [33mSnapshotMeta[0m[] {
+  [90m59 |[0m   [36mconst[0m { snapshotDir } = getDbPaths();
+[33m[1m>[0m [90m60 |[0m   [36mif[0m (!fs.existsSync(snapshotDir)) [36mreturn[0m [];
+  [90m   |[0m        [33m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m61 |[0m   [36mreturn[0m fs
+  [90m62 |[0m     .readdirSync(snapshotDir)
+  [90m63 |[0m     .filter((f) => f.endsWith([32m".db"[0m))
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.existsSync(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/db-snapshot.ts:122:9
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m120 |[0m   [36mfor[0m ([36mconst[0m ext [36mof[0m [[32m"-wal"[0m, [32m"-shm"[0m]) {
+  [90m121 |[0m     [36mconst[0m w = [32m`[0m${absPath[32m}[0m${ext[32m}`[0m;
+[33m[1m>[0m [90m122 |[0m     [36mif[0m (fs.existsSync(w)) {
+  [90m    |[0m         [33m[1m^^^^^^^^^^^^^^^^[0m
+  [90m123 |[0m       [36mtry[0m {
+  [90m124 |[0m         fs.rmSync(w);
+  [90m125 |[0m       } [36mcatch[0m {
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.existsSync(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/db-snapshot.ts:61:10
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m59 |[0m   [36mconst[0m { snapshotDir } = getDbPaths();
+  [90m60 |[0m   [36mif[0m (!fs.existsSync(snapshotDir)) [36mreturn[0m [];
+[33m[1m>[0m [90m61 |[0m   [36mreturn[0m fs
+  [90m   |[0m          [33m[1m^[0m
+[33m[1m>[0m [90m62 |[0m     .readdirSync(snapshotDir)
+  [90m   |[0m [33m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m63 |[0m     .filter((f) => f.endsWith([32m".db"[0m))
+  [90m64 |[0m     .map((f) => {
+  [90m65 |[0m       [36mconst[0m p = path.join(snapshotDir, f);
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.readdir(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/db-snapshot.ts:38:7
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m36 |[0m   [36mconst[0m absPath = path.isAbsolute(dbPath)
+  [90m37 |[0m     ? dbPath
+[33m[1m>[0m [90m38 |[0m     : path.resolve(process.cwd(), dbPath);
+  [90m   |[0m       [33m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m39 |[0m   [36mconst[0m dir = path.dirname(absPath);
+  [90m40 |[0m   [36mconst[0m snapshotDir = path.join(dir, [32m"snapshots"[0m);
+  [90m41 |[0m   [36mreturn[0m { absPath, dir, snapshotDir };
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/prisma.ts:40:7
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m38 |[0m   [36mconst[0m absPath = path.isAbsolute(dbPath)
+  [90m39 |[0m     ? dbPath
+[33m[1m>[0m [90m40 |[0m     : path.resolve(process.cwd(), dbPath);
+  [90m   |[0m       [33m[1m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m41 |[0m   [90m// 确保数据目录存在（better-sqlite3 只建文件、不建目录）[0m
+  [90m42 |[0m   fs.mkdirSync(path.dirname(absPath), { recursive: [36mtrue[0m });
+  [90m43 |[0m   [36mconst[0m adapter = [36mnew[0m [33mPrismaBetterSqlite3[0m({ url });
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  #1 [App Route]:
+    ./src/lib/prisma.ts
+    ./src/app/api/story/nodes/route.ts
+
+  #2 [App Route]:
+    ./src/lib/prisma.ts
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  #3 [Instrumentation]:
+    ./src/lib/prisma.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+  #4 [Server Component]:
+    ./src/lib/prisma.ts
+    ./src/lib/projects-service.ts
+    ./src/app/page.tsx
+
+
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/agent/analyze-chapter
+├ ƒ /api/agent/analyze-relationships
+├ ƒ /api/agent/apply-extraction
+├ ƒ /api/agent/character-chat
+├ ƒ /api/agent/content-safety
+├ ƒ /api/agent/extract-chapter
+├ ƒ /api/agent/sync-relations
+├ ƒ /api/babylore/clear-filled
+├ ƒ /api/babylore/fill
+├ ƒ /api/babylore/fill-all
+├ ƒ /api/babylore/fill-task/[taskId]
+├ ƒ /api/babylore/recall
+├ ƒ /api/characters
+├ ƒ /api/characters/[id]
+├ ƒ /api/characters/[id]/autofill
+├ ƒ /api/characters/[id]/avatar
+├ ƒ /api/characters/apply-tags
+├ ƒ /api/characters/dedupe
+├ ƒ /api/characters/expand
+├ ƒ /api/characters/merge-confirm
+├ ƒ /api/characters/merge-ignore
+├ ƒ /api/characters/merge-pending
+├ ƒ /api/characters/merge-rollback
+├ ƒ /api/characters/remove-tag-type
+├ ƒ /api/cron/db-snapshot
+├ ƒ /api/cron/memory-decay
+├ ƒ /api/dissect/[id]
+├ ƒ /api/dissect/[id]/chat
+├ ƒ /api/dissect/[id]/dimensions
+├ ƒ /api/dissect/[id]/to-project
+├ ƒ /api/dissect/list
+├ ƒ /api/dissect/start
+├ ƒ /api/entities/highlight
+├ ƒ /api/explore/adopt
+├ ƒ /api/explore/adopt-batch
+├ ƒ /api/explore/chat
+├ ƒ /api/explore/create
+├ ƒ /api/foreshadowing/detect
+├ ƒ /api/foreshadowing/list
+├ ƒ /api/foreshadowing/update
+├ ƒ /api/game/action
+├ ƒ /api/game/concept
+├ ƒ /api/game/end
+├ ƒ /api/game/extensions
+├ ƒ /api/game/map
+├ ƒ /api/game/outline/chat
+├ ƒ /api/game/outline/generate
+├ ƒ /api/game/places/image
+├ ƒ /api/game/roll
+├ ƒ /api/game/saga
+├ ƒ /api/game/saga/[sagaId]
+├ ƒ /api/game/saga/[sagaId]/chapter
+├ ƒ /api/game/saga/[sagaId]/chapter/[chapterId]
+├ ƒ /api/game/saga/[sagaId]/characters
+├ ƒ /api/game/saga/[sagaId]/characters/autofill
+├ ƒ /api/game/saga/[sagaId]/characters/avatar
+├ ƒ /api/game/saga/[sagaId]/characters/bulk
+├ ƒ /api/game/saga/[sagaId]/items/image
+├ ƒ /api/game/saga/[sagaId]/narrative
+├ ƒ /api/game/saga/[sagaId]/switch-view
+├ ƒ /api/game/saga/[sagaId]/sync-import
+├ ƒ /api/game/scene
+├ ƒ /api/game/start
+├ ƒ /api/game/state
+├ ƒ /api/game/world/chat
+├ ƒ /api/game/world/marks
+├ ƒ /api/game/world/memory
+├ ƒ /api/game/world/place
+├ ƒ /api/game/world/process
+├ ƒ /api/game/world/social
+├ ƒ /api/game/world/thread
+├ ƒ /api/game/world/tick
+├ ƒ /api/game/world/trace
+├ ƒ /api/generate/audit
+├ ƒ /api/generate/audit/book
+├ ƒ /api/generate/chapter-outline
+├ ƒ /api/generate/chapter-outline/draw
+├ ƒ /api/generate/chat
+├ ƒ /api/generate/conflict
+├ ƒ /api/generate/continue
+├ ƒ /api/generate/digest/rebuild
+├ ƒ /api/generate/outline
+├ ƒ /api/generate/pre-write-cards
+├ ƒ /api/generate/preview-context
+├ ƒ /api/generate/refine
+├ ƒ /api/generate/summarize
+├ ƒ /api/generate/write
+├ ƒ /api/generation-metrics
+├ ƒ /api/generation-tasks
+├ ƒ /api/generation-tasks/[id]
+├ ƒ /api/health
+├ ƒ /api/imitate/start
+├ ƒ /api/import/[taskId]
+├ ƒ /api/import/commit
+├ ƒ /api/import/novel
+├ ƒ /api/import/novel/assets
+├ ƒ /api/import/novel/continue
+├ ƒ /api/import/parse
+├ ƒ /api/import/quick
+├ ƒ /api/import/refine
+├ ƒ /api/import/review-all
+├ ƒ /api/lorebook
+├ ƒ /api/lorebook/[id]
+├ ƒ /api/lorebook/[id]/autofill
+├ ƒ /api/narrative-energy
+├ ƒ /api/parse-settings
+├ ƒ /api/presets
+├ ƒ /api/presets/[id]
+├ ƒ /api/presets/[id]/apply
+├ ƒ /api/presets/[id]/fork
+├ ƒ /api/presets/enrich
+├ ƒ /api/presets/import
+├ ƒ /api/presets/import-local-templates
+├ ƒ /api/projects
+├ ƒ /api/projects/[id]
+├ ƒ /api/projects/[id]/applied-presets
+├ ƒ /api/projects/[id]/backup
+├ ƒ /api/projects/[id]/build-config
+├ ƒ /api/projects/[id]/chapters
+├ ƒ /api/projects/[id]/config
+├ ƒ /api/projects/[id]/confirm
+├ ƒ /api/projects/[id]/consistency
+├ ƒ /api/projects/[id]/consistency/[factId]
+├ ƒ /api/projects/[id]/consistency/audit
+├ ƒ /api/projects/[id]/consistency/conflicts
+├ ƒ /api/projects/[id]/consistency/conflicts/suggest
+├ ƒ /api/projects/[id]/consistency/manual
+├ ƒ /api/projects/[id]/diagnostics
+├ ƒ /api/projects/[id]/editor-apply
+├ ƒ /api/projects/[id]/editor-review
+├ ƒ /api/projects/[id]/export
+├ ƒ /api/projects/[id]/export-chapters
+├ ƒ /api/projects/[id]/lore-tables
+├ ƒ /api/projects/[id]/lore-tables/[tableId]
+├ ƒ /api/projects/[id]/prompt-revisions
+├ ƒ /api/projects/[id]/prompt-revisions/rollback
+├ ƒ /api/projects/[id]/publish-check
+├ ƒ /api/projects/[id]/purge
+├ ƒ /api/projects/[id]/restore
+├ ƒ /api/projects/[id]/style
+├ ƒ /api/projects/[id]/stylecard
+├ ƒ /api/projects/import
+├ ƒ /api/projects/recycle
+├ ƒ /api/publish/fanqie/account
+├ ƒ /api/publish/fanqie/logs
+├ ƒ /api/publish/fanqie/tasks
+├ ƒ /api/publish/fanqie/tick
+├ ƒ /api/rules
+├ ƒ /api/rules/[id]
+├ ƒ /api/seed/genre-project
+├ ƒ /api/seed/presets
+├ ƒ /api/seed/sample-project
+├ ƒ /api/settings
+├ ƒ /api/settings/models
+├ ƒ /api/settings/test
+├ ƒ /api/snapshots
+├ ƒ /api/snapshots/[name]
+├ ƒ /api/snapshots/create
+├ ƒ /api/stats/monitor
+├ ƒ /api/story/batch-write
+├ ƒ /api/story/nodes
+├ ƒ /api/story/nodes/[id]
+├ ƒ /api/story/nodes/[id]/humanize
+├ ƒ /api/story/nodes/[id]/purge
+├ ƒ /api/story/nodes/[id]/restore
+├ ƒ /api/story/nodes/[id]/review
+├ ƒ /api/story/nodes/[id]/revisions
+├ ƒ /api/story/nodes/[id]/revisions/[revId]
+├ ƒ /api/story/nodes/[id]/rollback
+├ ƒ /api/story/nodes/auto-confirm
+├ ƒ /api/story/nodes/batch-confirm
+├ ƒ /api/story/nodes/recycle
+├ ƒ /api/story/search
+├ ƒ /api/storyline-events/[id]
+├ ƒ /api/storylines
+├ ƒ /api/storylines/[id]
+├ ƒ /api/storylines/[id]/events
+├ ƒ /api/storylines/generate
+├ ƒ /api/system/check-update
+├ ƒ /changelog
+├ ○ /detector
+├ ○ /dissect
+├ ƒ /dissect/[id]
+├ ○ /dissect/new
+├ ○ /explore
+├ ○ /fanfic
+├ ○ /gamesaga
+├ ƒ /gamesaga/[sagaId]
+├ ƒ /gamesaga/[sagaId]/images
+├ ƒ /gamesaga/[sagaId]/map
+├ ○ /gamesaga/setup
+├ ○ /publish
+├ ƒ /read/[projectId]
+├ ○ /recycle
+├ ○ /settings
+├ ○ /workshop
+├ ƒ /workspace/[projectId]
+├ ƒ /workspace/[projectId]/game/[nodeId]
+└ ƒ /workspace/[projectId]/tables
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+[safe-build] 构建成功，把 3001 服务拉回来 …
+[safe-build] 服务已恢复（计划任务 NovelSmith-3001，PID 41360）
+            → http://localhost:3001
