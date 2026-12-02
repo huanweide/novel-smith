@@ -78,6 +78,12 @@ Places / characters / items in three columns with select-all, one-click generate
 
 Turn a finished book into a first-person interactive world: a grid map shows who is where, character cards in the style of *Legend of Neverland / Ghost Valley* expose info and let you act (talk, gift, steal, observe, threaten, plus six custom signature moves), foreshadowing is tracked across five states, and storylines and a cross-chapter chronicle grow on their own. **Choosing an action only means you *try* it** — the process is written into the prose and the outcome is decided by what the text actually says; nothing is settled until it lands, and you can still change course next turn. Investigation has four layers (observe / ask around / sense / dig deeper): most of the time you only get subjective impressions like appearance and aura, cultivation is only readable when yours is higher, and background has to be earned through conversation. Minor NPCs don't get cards; dead characters leave the stage but their cards always remain openable.
 
+### 📚 Fanfic — keep the original world, add yourself
+
+Import an original work (or start from the built-in example preset). Only characters and world cards are extracted — profiles, locations, factions, power systems, and butterfly-effect rules; **the original plot text is left untouched**. Then say who you play and where you step in, and continue as a novel or start a gamebook session in the same world from one entry point.
+
+![Fanfic setup — import the original, then choose novel or gamebook](docs/screenshots/同人小说-原作先行.png)
+
 ### 📋 Settings that grow themselves
 
 After each chapter, characters, locations, and factions are extracted automatically into character cards and world-book entries (15 deterministic categories), with a relationship graph you can view in one click — no notebook required.
