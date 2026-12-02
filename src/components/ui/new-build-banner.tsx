@@ -27,7 +27,9 @@ export function NewBuildBanner() {
     const timer = setInterval(() => {
       void read().then((v) => {
         if (!alive || v === null) return;
-        if (stampRef.current !== null && v !== stampRef.current) setStale(true);
+        // 5 秒容差：只认「真正的新进程」（服务重启必然跨分钟级），
+        // 计时毫秒级抖动不再触发误报（配合服务端 STARTED_AT 定值双保险）
+        if (stampRef.current !== null && Math.abs(v - stampRef.current) > 5_000) setStale(true);
         else stampRef.current = v;
       });
     }, 45_000);
