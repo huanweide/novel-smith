@@ -11,6 +11,8 @@
  */
 import type { AdoptedItem } from "@/core/explore/types";
 import type { ParsedCharacter, ParsedLoreEntry } from "@/core/settings/parser";
+import type { ParsedBundle } from "@/core/parsing/unified";
+import { bundleToAdopted } from "@/core/parsing/unified";
 import {
   buildFanficAdopted,
   customRoleCard,
@@ -59,6 +61,8 @@ export interface AssembleFanficOptions {
   importedCharacters?: ImportedCharacter[];
   /** 原作解析出的世界设定（只取 selected 的） */
   importedLore?: ImportedLore[];
+  /** 大一统解析包：三卡 + 地图 + 时间线 + 故事线，一次带齐 */
+  bundle?: ParsedBundle;
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -160,7 +164,15 @@ export function assembleFanficCards(opts: AssembleFanficOptions = {}): AdoptedIt
     .filter((r) => r.name?.trim())
     .map((r) => customRoleCard(r.name.trim(), r.description?.trim() ?? ""));
 
-  return gateOpeningCast([...base, ...openingAnchor, ...importedChars, ...importedLore, ...customs], opts.playAs);
+  // 三卡走 chars/lore（保留逐条勾选），bundle 只补地图 / 时间线 / 故事线——
+  // 否则同一张卡会被两套口径各写一次，游戏模式开场出现两个同名人物。
+  const fromBundle = opts.bundle
+    ? bundleToAdopted(opts.bundle, { characters: false, lore: false })
+    : [];
+  return gateOpeningCast(
+    [...base, ...openingAnchor, ...fromBundle, ...importedChars, ...importedLore, ...customs],
+    opts.playAs,
+  );
 }
 
 /** 世界书分类白名单（ParsedLoreEntry 的联合类型，落库前必须收敛） */

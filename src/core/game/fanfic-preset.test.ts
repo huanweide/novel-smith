@@ -35,7 +35,18 @@ describe("同人预设（诡秘之主 · 2026-12-02）", () => {
       ["克莱恩·莫雷蒂", "邓恩·史密斯", "老尼尔", "莎莉丝特"].sort(),
     );
     const away = cards.filter((c) => c.kind === "character" && !(c.keys ?? []).includes(FANFIC_PRESENT_KEY));
-    expect(away.map((c) => c.title).sort()).toEqual(["奥黛丽·霍尔", "埃姆林·怀特"].sort());
+    // 预设扩容后，不在场的人变多（可去遇见），但依然一个都不带开场标记
+    expect(away.map((c) => c.title)).toEqual(expect.arrayContaining(["奥黛丽·霍尔", "埃姆林·怀特"]));
+    expect(away.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it("预设是完整的：时间线、剧情走向、地图、未了之线都在", () => {
+    const cards = buildFanficAdopted();
+    const titles = cards.map((c) => c.title).join("\n");
+    expect(cards.filter((c) => c.title.startsWith("时间线 ·")).length).toBeGreaterThanOrEqual(4);
+    expect(titles).toContain("剧情走向");
+    expect(titles).toContain("未了之线");
+    expect(cards.filter((c) => c.step === "map").length).toBeGreaterThanOrEqual(3);
   });
 
   it("自定义开局节点覆盖默认锚点，其他卡不动", () => {

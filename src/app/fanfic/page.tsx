@@ -12,7 +12,7 @@
  * 装配与建本全在 src/lib/fanfic/（cards / create-novel / start-game），
  * 页面只收集与展示——判据不进 UI，才能被单测钉住。
  */
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -22,13 +22,19 @@ import { toastError, toastInfo } from "@/components/ui/toast";
 import { assembleFanficCards, type ImportedCharacter, type ImportedLore } from "@/lib/fanfic/cards";
 import { buildFanficConfig, createFanficNovel } from "@/lib/fanfic/create-novel";
 import { startFanficGame } from "@/lib/fanfic/start-game";
+import { mergeBundles, type ParsedBundle } from "@/core/parsing/unified";
 import {
+  buildFanficAdopted,
+  FANFIC_ALL_CAST,
   FANFIC_DEFAULT_OPENING,
   FANFIC_IMPORT_HINT,
   FANFIC_PLAYER_HINT,
+  FANFIC_PRESENT_CAST,
+  FANFIC_PRESET_STATS,
 } from "@/core/game/fanfic-preset";
 
-const PRESET_CAST = ["克莱恩·莫雷蒂", "邓恩·史密斯", "老尼尔", "莎莉丝特"];
+/** 数量与名单从预设实算，不写死——旧页面写「11 张世界卡」实际只有 10 张 */
+const PRESET_CAST = FANFIC_PRESENT_CAST;
 
 const ROLE_LABEL: Record<string, string> = {
   protagonist: "主角",
@@ -41,27 +47,41 @@ const ROLE_LABEL: Record<string, string> = {
   background: "背景",
 };
 
+/** 增量入列：同名不重复，先来的（主体设定）优先 */
+function mergeBy<T>(a: T[], b: T[], key: (x: T) => string): T[] {
+  const seen = new Set(a.map(key));
+  return [...a, ...b.filter((x) => {
+    const k = key(x);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  })];
+}
+
 export default function FanficPage() {
   const router = useRouter();
 
-  // 原作来源
+  // 原作来源：左侧一改就实时解析（防抖 900ms），结果统一来自一个大界面包
   const [presetOn, setPresetOn] = useState(true);
   const [rawText, setRawText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseMsg, setParseMsg] = useState("");
   const [chars, setChars] = useState<ImportedCharacter[]>([]);
   const [lore, setLore] = useState<ImportedLore[]>([]);
+  const [bundle, setBundle] = useState<ParsedBundle | null>(null);
+  const [addText, setAddText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLDivElement>(null);
-  const stagingRef = useRef<string | null>(null);
 
   // 同人需求
   const [titleTouched, setTitleTouched] = useState(false);
   const [titleInput, setTitleInput] = useState("诡秘之主 · 同人");
   const [playAs, setPlayAs] = useState("克莱恩·莫雷蒂");
+  const [landingPlace, setLandingPlace] = useState("");
   const [openingNode, setOpeningNode] = useState("");
   const [direction, setDirection] = useState("");
   const [customs, setCustoms] = useState<Array<{ name: string; description: string }>>([]);
+  const [confirmedCast, setConfirmedCast] = useState<string[]>([]);
 
   const [entering, setEntering] = useState<"novel" | "game" | null>(null);
 
@@ -78,128 +98,85 @@ export default function FanficPage() {
     });
   }, []);
 
-  const ensureStaging = useCallback(async (): Promise<string | null> => {
-    if (stagingRef.current) return stagingRef.current;
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: `同人素材 · ${title.trim() || "原作"}`,
-        genre: ["同人"],
-        description: "同人页导入解析的暂存项目；建好同人项目后自动回收。",
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.id) {
-      toastError(data?.error || "无法创建解析暂存项目");
-      return null;
-    }
-    stagingRef.current = data.id as string;
-    return stagingRef.current;
-  }, [title]);
-
-  const parseOriginal = useCallback(async () => {
-    const text = rawText.trim();
-    if (text.length < 30) {
-      toastError("文本太短——至少贴一段原作设定或章节正文");
-      return;
-    }
-    if (parsing) return;
+  /**
+   * 大一统解析：规则层零 LLM，切一章也能跑完。
+   * merge=false 覆盖（正文改动后重算）；merge=true 用于「解析新加入设定」追加。
+   */
+  const runParse = useCallback(async (text: string, merge: boolean) => {
+    const src = text.trim();
+    if (src.length < 12) return;
     setParsing(true);
-    setParseMsg("准备解析…");
+    setParseMsg("正在解析人物、世界卡、地图与时间线…");
     try {
-      const projectId = await ensureStaging();
-      if (!projectId) return;
-      const res = await fetch("/api/import/parse", {
+      const res = await fetch("/api/parsing/unified", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, rawText: text, importMode: "settings" }),
+        body: JSON.stringify({ text: src.slice(0, 200_000) }),
       });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok || !data.bundle) {
         toastError(data?.error || `解析失败（HTTP ${res.status}）`);
         return;
       }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let failed = "";
-      // 解析接口不写库：结果只在 done 事件的 extractedCharacters / extractedLoreEntries 里
-      // （真机实锤：读项目详情拿到 0 角色 —— 暂存项目只是任务宿主）
-      let donePayload: Record<string, unknown> | null = null;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split("\n\n");
-        buffer = parts.pop() ?? "";
-        for (const part of parts) {
-          const line = part.split("\n").find((l) => l.startsWith("data: "));
-          if (!line) continue;
-          try {
-            const evt = JSON.parse(line.slice(6)) as Record<string, unknown>;
-            if (typeof evt.message === "string" && evt.message) setParseMsg(evt.message);
-            if (evt.type === "error") failed = String(evt.message ?? "解析失败");
-            if (evt.type === "done") donePayload = evt;
-          } catch {
-            /* 半包 JSON 跳过，下一块会补齐 */
-          }
-        }
-        // 收到 done 立刻收尾，不依赖服务端关流（真机：流不关会让按钮一直「解析中…」）
-        if (donePayload) {
-          await reader.cancel().catch(() => {});
-          break;
-        }
-      }
-      if (failed) {
-        toastError(failed);
-        return;
-      }
-      if (!donePayload) {
-        toastError("解析没有返回结果，请重试");
-        return;
-      }
+      const next = data.bundle as ParsedBundle;
+      setBundle((prev) => (merge && prev ? mergeBundles(prev, next) : next));
 
-      const rawChars = Array.isArray(donePayload.extractedCharacters)
-        ? (donePayload.extractedCharacters as Array<Record<string, unknown>>)
-        : [];
-      const rawLore = Array.isArray(donePayload.extractedLoreEntries)
-        ? (donePayload.extractedLoreEntries as Array<Record<string, unknown>>)
-        : [];
-      const nextChars: ImportedCharacter[] = rawChars
-        .filter((c) => String(c.name ?? "").trim())
-        .map((c) => ({
-          name: String(c.name),
-          role: String(c.role ?? "supporting"),
-          aliases: Array.isArray(c.aliases) ? (c.aliases as string[]) : [],
-          background: String(c.background ?? ""),
-          storyLine: String(c.storyLine ?? ""),
-          present: c.role === "protagonist",
-          selected: true,
-        }));
-      const nextLore: ImportedLore[] = rawLore
-        .filter((l) => String(l.title ?? "").trim())
-        .map((l) => ({
-          title: String(l.title),
-          category: String(l.category ?? "custom"),
-          keys: Array.isArray(l.keys) ? (l.keys as string[]) : [],
-          content: String(l.content ?? ""),
-          selected: true,
-        }));
-
-      setChars(nextChars);
-      setLore(nextLore);
-      setParseMsg(`解析完成：角色 ${nextChars.length} · 世界 ${nextLore.length}`);
-      // 结果已在内存，暂存项目用完即回收（解析接口本身不落库）
-      await fetch(`/api/projects/${projectId}`, { method: "DELETE" }).catch(() => {});
-      stagingRef.current = null;
-      toastInfo(`已提取 ${nextChars.length} 位角色、${nextLore.length} 条世界设定，勾选要用的`);
+      const nextChars: ImportedCharacter[] = next.characters.map((c) => ({
+        name: c.name,
+        role: c.role,
+        background: c.background,
+        present: c.role === "protagonist",
+        selected: true,
+      }));
+      const nextLore: ImportedLore[] = next.loreEntries.map((l) => ({
+        title: l.title,
+        category: l.category,
+        keys: l.keys,
+        content: l.content,
+        selected: true,
+      }));
+      setChars((prev) => (merge ? mergeBy(prev, nextChars, (c) => c.name) : nextChars));
+      setLore((prev) => (merge ? mergeBy(prev, nextLore, (l) => l.title) : nextLore));
+      setParseMsg(
+        `已解析：角色 ${next.characters.length} · 世界卡 ${next.loreEntries.length} · ` +
+          `地图 ${next.geoChain ? "1 组" : "0"} · 时间线 ${next.timeline.length} · 故事线 ${next.storylines.length}` +
+          `（${(next.meta.elapsedMs / 1000).toFixed(1)}s）`,
+      );
+      if (merge) toastInfo(`新设定已并入：新增 ${nextChars.length} 位角色、${nextLore.length} 条设定`);
     } catch (err) {
       toastError(err instanceof Error ? err.message : "解析中断");
     } finally {
       setParsing(false);
     }
-  }, [rawText, parsing, ensureStaging]);
+  }, []);
+
+  // 左侧一改就解析：防抖 900ms，输入停稳才跑；清空则把结果一起清掉。
+  useEffect(() => {
+    const text = rawText.trim();
+    if (text.length < 30) {
+      setBundle(null);
+      setChars([]);
+      setLore([]);
+      setParseMsg("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runParse(text, false);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [rawText, runParse]);
+
+  /** 唯一的「加设定」入口：任意文本丢进来，解析后按三卡/地图/时间线自动归位 */
+  const parseAdded = useCallback(async () => {
+    const text = addText.trim();
+    if (text.length < 12) {
+      toastError("写一句设定或人设再解析——太短认不出东西");
+      return;
+    }
+    setRawText((prev) => `${prev.trim()}\n\n${text}`.trim());
+    await runParse(text, true);
+    setAddText("");
+  }, [addText, runParse]);
 
   const onPickFile = useCallback(async (file: File | null) => {
     if (!file) return;
@@ -212,22 +189,28 @@ export default function FanficPage() {
     toastInfo(`已读入 ${file.name}（${text.length.toLocaleString()} 字）`);
   }, []);
 
+  // 扮演角色卡：预设角色 + 本次解析出的角色，都能直接点选看提示词
+  const castCandidates = [...new Set([...(presetOn ? FANFIC_ALL_CAST : []), ...chars.filter((c) => c.selected !== false).map((c) => c.name)])];
+  const isKnownCast = (name: string) => castCandidates.some((n) => n === name || n.includes(name.trim()) || name.includes(n));
+  const promptOf = (name: string): string => {
+    const fromParse = chars.find((c) => c.name === name)?.background;
+    if (fromParse) return fromParse;
+    return buildFanficAdopted().find((c) => c.title === name)?.content ?? "";
+  };
+
+  // 剧情三点：落地点 + 开始剧情点拼成开场依据；剧情思路另走 direction
+  const opening = [landingPlace.trim(), openingNode.trim()].filter(Boolean).join(" · ");
+
   const cards = () =>
     assembleFanficCards({
       presetOn,
-      openingNode,
+      openingNode: opening,
       playAs,
       customRoles: customs,
       importedCharacters: chars,
       importedLore: lore,
+      bundle: bundle ?? undefined,
     });
-
-  const cleanupStaging = useCallback(async () => {
-    const id = stagingRef.current;
-    if (!id) return;
-    stagingRef.current = null;
-    await fetch(`/api/projects/${id}`, { method: "DELETE" }).catch(() => {});
-  }, []);
 
   const guardEmpty = useCallback((): boolean => {
     const hasImported =
@@ -248,18 +231,17 @@ export default function FanficPage() {
     setEntering("novel");
     try {
       const config = buildFanficConfig({ title, playAs, direction, presetOn, customRoles: customs });
-      const r = await createFanficNovel({ config, cards: cards(), openingNode, direction });
+      const r = await createFanficNovel({ config, cards: cards(), openingNode: opening, direction });
       if (!r.ok && !r.projectId) {
         toastError(r.error || "建项目失败");
         return;
       }
-      await cleanupStaging();
       if (!r.ok) toastError(`${r.error || "角色/世界书写入失败"}——项目已建好，可进写作台手动补`);
       router.push(`/workspace/${r.projectId}`);
     } finally {
       setEntering(null);
     }
-  }, [entering, guardEmpty, title, playAs, direction, presetOn, customs, openingNode, router, cleanupStaging]);
+  }, [entering, guardEmpty, title, playAs, direction, presetOn, customs, openingNode, landingPlace, bundle, router]);
 
   const enterGame = useCallback(async () => {
     if (entering || !guardEmpty()) return;
@@ -278,13 +260,12 @@ export default function FanficPage() {
         toastError(r.error || "开演失败");
         return;
       }
-      await cleanupStaging();
       toastInfo("同人世界已立好，正在进入…");
       router.push(`/gamesaga/${r.sagaId}?fresh=1`);
     } finally {
       setEntering(null);
     }
-  }, [entering, guardEmpty, presetOn, openingNode, playAs, title, customs, chars, lore, router, cleanupStaging]);
+  }, [entering, guardEmpty, presetOn, openingNode, landingPlace, bundle, playAs, title, customs, chars, lore, router]);
 
   const selectedChars = chars.filter((c) => c.selected !== false).length;
   const selectedLore = lore.filter((l) => l.selected !== false).length;
@@ -415,9 +396,9 @@ export default function FanficPage() {
                   蒸汽与神秘并存的鲁恩王国：值夜者、序列途径、灰雾之上。角色只给开局那一刻的性格与位置。
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-[var(--nv-text-muted)]">
-                  <span>6 位角色</span>
+                  <span>{FANFIC_PRESET_STATS.characters} 位角色</span>
                   <span>·</span>
-                  <span>11 张世界卡</span>
+                  <span>{FANFIC_PRESET_STATS.world} 张世界卡</span>
                   <span>·</span>
                   <span>蝴蝶效应</span>
                 </div>
@@ -461,7 +442,7 @@ export default function FanficPage() {
                 <div className="min-w-0">
                   <div className="text-[12.5px] text-[var(--nv-text-primary)]">《诡秘之主》示例预设</div>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                    6 位角色（开局性格与位置）、11 张世界卡、序列体系与蝴蝶效应法则。
+                    {FANFIC_PRESET_STATS.characters} 位角色（开局性格与位置）、{FANFIC_PRESET_STATS.world} 张世界卡、{FANFIC_PRESET_STATS.threads} 条时间线脉络、序列体系与蝴蝶效应法则。
                   </p>
                 </div>
                 <Switch id="fanfic-preset" size="sm" checked={presetOn} onCheckedChange={togglePreset} className="shrink-0" />
@@ -507,14 +488,35 @@ export default function FanficPage() {
               />
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-[10.5px] text-[var(--nv-text-muted)]">
-                  {rawText.trim() ? `${rawText.trim().length.toLocaleString()} 字` : "原文越长越慢，只做精简提取"}
+                  {rawText.trim() ? `${rawText.trim().length.toLocaleString()} 字` : "贴上去就自动解析，不用点按钮"}
                 </span>
-                <Button size="sm" variant="ghost" onClick={() => void parseOriginal()} disabled={parsing} className="gap-1.5">
-                  {parsing ? <Icon name="loader" size={12} className="animate-spin" /> : <Icon name="bot" size={12} />}
-                  {parsing ? "解析中…" : "解析人设与世界卡"}
-                </Button>
+                <span className="flex items-center gap-1 text-[10.5px] text-[var(--nv-text-tertiary)]">
+                  {parsing ? <Icon name="loader" size={11} className="animate-spin" /> : <Icon name="check" size={11} />}
+                  {parsing ? "实时解析中…" : bundle ? "已解析" : "等待输入"}
+                </span>
               </div>
               {parseMsg && <p className="mt-1.5 text-[10.5px] text-[var(--nv-text-tertiary)]">{parseMsg}</p>}
+
+              {/* 唯一的加设定入口：任意文本都行，不再拆「加角色 / 加设定」 */}
+              <div className="mt-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-2.5">
+                <div className="text-[11.5px] text-[var(--nv-text-secondary)]">解析新加入设定</div>
+                <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--nv-text-muted)]">
+                  一段话里可以是人物、设定、地图或时间线——解析后自动归到对应那一栏。
+                </p>
+                <textarea
+                  value={addText}
+                  onChange={(e) => setAddText(e.target.value)}
+                  rows={2}
+                  placeholder="例：新增人物「铁匠洛川」，在灰江渡口打铁；本地势力「船帮」管着渡口；三日后堤上出事。"
+                  aria-label="解析新加入设定"
+                  className="input-glass mt-1.5 w-full resize-y rounded-md px-2 py-1.5 text-[12px] leading-relaxed"
+                />
+                <div className="mt-1.5 flex justify-end">
+                  <Button size="sm" variant="ghost" onClick={() => void parseAdded()} disabled={parsing} className="gap-1.5">
+                    <Icon name="bot" size={11} /> 解析并加入
+                  </Button>
+                </div>
+              </div>
             </div>
 
             {(chars.length > 0 || lore.length > 0) && (
@@ -593,6 +595,37 @@ export default function FanficPage() {
                 </div>
               </div>
             )}
+
+            {(bundle?.geoChain || bundle?.timeline.length || bundle?.storylines.length) ? (
+              <div className="mt-3 border-t border-[var(--nv-border-2)] pt-2.5">
+                <div className="mb-1.5 text-[10.5px] text-[var(--nv-text-muted)]">世界地图 · 时间线 · 剧情走向</div>
+                <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 custom-scrollbar">
+                  {bundle?.geoChain ? (
+                    <div className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-2">
+                      <div className="text-[11.5px] text-[var(--nv-text-primary)]">世界地图</div>
+                      <p className="mt-0.5 text-[10.5px] leading-relaxed text-[var(--nv-text-tertiary)]">{bundle.geoChain}</p>
+                    </div>
+                  ) : null}
+                  {bundle?.timeline.slice(0, 10).map((t, i) => (
+                    <div key={`t-${i}`} className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1.5">
+                      <span className="mr-1.5 rounded bg-[var(--nv-surface-3)] px-1.5 py-0.5 text-[9.5px] text-[var(--nv-text-tertiary)]">
+                        {t.kind === "beat" ? "动静" : t.kind === "hook" ? "伏笔" : t.chapter ? `第${t.chapter}章` : "时间线"}
+                      </span>
+                      <span className="text-[11px] text-[var(--nv-text-secondary)]">{t.title}</span>
+                      <p className="mt-0.5 line-clamp-1 text-[10px] text-[var(--nv-text-muted)]">{t.summary}</p>
+                    </div>
+                  ))}
+                  {bundle?.storylines.slice(0, 8).map((s, i) => (
+                    <div key={`s-${i}`} className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1.5">
+                      <span className="mr-1.5 rounded bg-[var(--nv-surface-3)] px-1.5 py-0.5 text-[9.5px] text-[var(--nv-text-tertiary)]">
+                        {s.type === "main" ? "主线" : s.type === "thread" ? "未了之线" : "分线"}
+                      </span>
+                      <span className="text-[11px] text-[var(--nv-text-secondary)]">{s.title}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </section>
 
           {/* 右：同人需求 */}
@@ -646,58 +679,72 @@ export default function FanficPage() {
             )}
             <p className="mt-1.5 text-[10.5px] leading-relaxed text-[var(--nv-text-muted)]">{FANFIC_PLAYER_HINT}</p>
 
-            <div className="mt-3">
-              <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11.5px] text-[var(--nv-text-secondary)]">自创角色（可多个）</span>
-                <button
-                  type="button"
-                  onClick={() => setCustoms((prev) => [...prev, { name: "", description: "" }])}
-                  className="flex items-center gap-1 text-[10.5px] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-secondary)]"
-                >
-                  <Icon name="plus" size={11} /> 添加
-                </button>
+            {/* 扮演角色是一张卡：已有卡看提示词，没有就确认建卡 */}
+            <div className="mt-3 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[11.5px] text-[var(--nv-text-secondary)]">扮演角色卡</span>
+                <span className="text-[10px] text-[var(--nv-text-muted)]">已有卡看提示词 · 新角色需确认</span>
               </div>
-              {customs.length === 0 ? (
-                <p className="text-[10.5px] leading-relaxed text-[var(--nv-text-muted)]">
-                  例：「与主角一并穿越的女友，序列 4 半神女王」——设定直接生效，不需要先被世界发现。
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {customs.map((r, i) => (
-                    <div key={i} className="rounded-lg border border-[var(--nv-border-2)] p-2">
-                      <div className="flex items-center gap-2">
-                        <input
-                          value={r.name}
-                          onChange={(e) => setCustoms((prev) => prev.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
-                          placeholder="角色名"
-                          aria-label={`自创角色 ${i + 1} 名字`}
-                          className="input-glass min-w-0 flex-1 rounded-md px-2 py-1.5 text-[12px]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setCustoms((prev) => prev.filter((_, j) => j !== i))}
-                          aria-label={`删除自创角色 ${i + 1}`}
-                          className="shrink-0 text-[var(--nv-text-muted)] hover:text-[var(--nv-danger)]"
-                        >
-                          <Icon name="trash" size={12} />
-                        </button>
-                      </div>
-                      <textarea
-                        value={r.description}
-                        onChange={(e) => setCustoms((prev) => prev.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))}
-                        rows={2}
-                        placeholder="身份 / 序列或能力 / 与主角的关系 / 开局位置"
-                        aria-label={`自创角色 ${i + 1} 设定`}
-                        className="input-glass mt-1.5 w-full resize-y rounded-md px-2 py-1.5 text-[12px]"
-                      />
-                    </div>
+              {castCandidates.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {castCandidates.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setPlayAs(n)}
+                      className={`rounded-md px-2 py-0.5 text-[10.5px] transition-colors ${
+                        playAs.trim() === n
+                          ? "bg-[var(--nv-primary)] text-[var(--nv-text-primary)]"
+                          : "bg-[var(--nv-surface-3)] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-secondary)]"
+                      }`}
+                    >
+                      {n}
+                    </button>
                   ))}
                 </div>
-              )}
+              ) : null}
+              {playAs.trim() ? (
+                <div className="mt-2 rounded-md border border-[var(--nv-accent)]/25 bg-[var(--nv-surface-1)] p-2">
+                  <div className="text-[11.5px] text-[var(--nv-text-primary)]">{playAs.trim()}</div>
+                  <p className="mt-0.5 line-clamp-3 text-[10.5px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                    {promptOf(playAs.trim()) || "（这是新角色，还没有提示词——确认后按你填的设定建卡）"}
+                  </p>
+                </div>
+              ) : null}
+              {playAs.trim() && !isKnownCast(playAs.trim()) ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mt-2"
+                  onClick={() => {
+                    const name = playAs.trim();
+                    setConfirmedCast((prev) => (prev.includes(name) ? prev : [...prev, name]));
+                    setCustoms((prev) =>
+                      prev.some((r) => r.name === name)
+                        ? prev
+                        : [...prev, { name, description: "玩家扮演的角色，设定圆满、直接生效。" }],
+                    );
+                    toastInfo(`已确认建卡：${name}`);
+                  }}
+                >
+                  确认以此角色建卡
+                </Button>
+              ) : null}
             </div>
 
+            <label htmlFor="fanfic-landing" className="mb-1 mt-3 block text-[11.5px] text-[var(--nv-text-secondary)]">
+              剧情落地点
+            </label>
+            <input
+              id="fanfic-landing"
+              value={landingPlace}
+              onChange={(e) => setLandingPlace(e.target.value)}
+              placeholder="例：廷根市 · 值夜者小队驻地"
+              className="input-glass w-full rounded-lg px-3 py-2 text-[12.5px]"
+            />
+
             <label htmlFor="fanfic-opening" className="mb-1 mt-3 block text-[11.5px] text-[var(--nv-text-secondary)]">
-              开局剧情节点
+              开始剧情点
             </label>
             <input
               id="fanfic-opening"
@@ -711,7 +758,7 @@ export default function FanficPage() {
             </p>
 
             <label htmlFor="fanfic-direction" className="mb-1 mt-3 block text-[11.5px] text-[var(--nv-text-secondary)]">
-              这次想写什么（交给 AI 的方向）
+              剧情思路（交给 AI 的方向）
             </label>
             <textarea
               id="fanfic-direction"
