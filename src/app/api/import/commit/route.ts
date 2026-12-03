@@ -15,6 +15,7 @@ import { syncGlobalPrompt } from "@/core/sync-global-prompt";
 import { triggerForeshadowDetect } from "@/core/confirm-guard";
 import { getSettings, recordLlmCall } from "@/lib/llm";
 import { normalizeRelationships } from "@/lib/relations";
+import { preserveExistingFields } from "@/lib/import/merge-preserve";
 
 export const maxDuration = 300;
 
@@ -96,7 +97,7 @@ ${pairsText}
 【铁律——求同存异】
 1. 求同——新旧描述同一概念/人物→合并为一条完整版。信息互补：你有的我保留，我有的你保留。冲突时选更详细/更晚的描述。
 2. 存异——新旧描述不同概念/人物→各自保留，不强行合并。
-3. ${isChar ? "❌ 禁止留\"无\"或空字段——appearance/personality/background/abilities 必须基于上下文补全。参考全局上下文中其他角色确保不抄袭、有区分度。" : "❌ content 禁止精简概括——旧词条有的细节新词条必须保留。keys 去重合并。专有名词、数值一个不丢。"}
+3. ${isChar ? "禁止为了填满字段而编造：原文/旧卡没有依据的字段一律返回空值（空字符串、空数组、空对象）；旧卡已有的有效信息必须原样保留，不得删短或替换成空话。" : "❌ content 禁止精简概括——旧词条有的细节新词条必须保留。keys 去重合并。专有名词、数值一个不丢。"}
 4. 符合作品基调和世界观
 
 【输出——纯JSON，无markdown】
@@ -532,6 +533,18 @@ export async function POST(request: Request) {
           if (seenLoreTitles.has(titleLower)) continue; // 同批内重复标题，跳过
           seenLoreTitles.add(titleLower);
           const existing = loreByTitle.get(titleLower);
+          const reveal = entry.reveal && typeof entry.reveal === "object" ? entry.reveal as Record<string, unknown> : {};
+          const revealKnown = typeof reveal.knownAtStart === "boolean"
+            ? reveal.knownAtStart
+            : (typeof entry.knownAtStart === "boolean" ? entry.knownAtStart : null);
+          const rawChapter = reveal.firstChapter ?? entry.firstChapter;
+          const chapterNum = Number(rawChapter);
+          const revealChapter = rawChapter != null && rawChapter !== "" && Number.isFinite(chapterNum) && chapterNum >= 1
+            ? Math.trunc(chapterNum)
+            : null;
+          const revealSpoiler = typeof reveal.isSpoiler === "boolean"
+            ? reveal.isSpoiler
+            : (typeof entry.isSpoiler === "boolean" ? entry.isSpoiler : null);
 
           if (existing) {
             loreMergePairs.push({
@@ -543,6 +556,9 @@ export async function POST(request: Request) {
                 keys: Array.isArray(entry.keys) ? entry.keys.filter(Boolean) : [String(entry.title || "")],
                 category: String(entry.category || "custom"),
                 subFields: entry.subFields || {},
+                revealKnownAtStart: revealKnown,
+                revealFirstChapter: revealChapter,
+                revealIsSpoiler: revealSpoiler,
               },
             });
           } else {
@@ -551,6 +567,9 @@ export async function POST(request: Request) {
               category: String(entry.category || "custom"),
               keys: Array.isArray(entry.keys) ? entry.keys.filter(Boolean) : [String(entry.title || "")],
               content: buildLoreContent(entry), insertionOrder: 50, enabled: true,
+              revealKnownAtStart: revealKnown,
+              revealFirstChapter: revealChapter,
+              revealIsSpoiler: revealSpoiler ?? false,
             });
           }
         }
@@ -637,14 +656,14 @@ export async function POST(request: Request) {
             for (let j = 0; j < batch.length; j++) {
               const pair = batch[j];
               if (aiResult && aiResult.length === batch.length) {
-                const merged = aiResult[j];
+                const merged = { ...preserveExistingFields(pair.old, aiResult[j]), name: pair.name };
                 await tx.characterCard.update({
                   where: { id: pair.existingId },
                   data: {
                     ...merged,
                     name: pair.name,
                     projectId: undefined,
-                    relationships: normalizeRelationships((merged as any)?.relationships),
+                    relationships: normalizeRelationships((merged as Record<string, unknown>)?.relationships),
                   } as any,
                 });
               } else {
@@ -665,17 +684,41 @@ export async function POST(request: Request) {
             const aiResult = loreAiResults[bi];
             for (let j = 0; j < batch.length; j++) {
               const pair = batch[j];
+              const incoming = pair.new as Record<string, unknown>;
+              const revealData = {
+                // 新导入明确判过就更新；没判过（null）保留旧值，不能把已有标记抹掉。
+                ...(incoming.revealKnownAtStart != null
+                  ? { revealKnownAtStart: incoming.revealKnownAtStart as boolean }
+                  : {}),
+                ...(incoming.revealFirstChapter != null
+                  ? { revealFirstChapter: incoming.revealFirstChapter as number }
+                  : {}),
+                ...(typeof incoming.revealIsSpoiler === "boolean"
+                  ? { revealIsSpoiler: incoming.revealIsSpoiler }
+                  : {}),
+              };
               if (aiResult && aiResult.length === batch.length) {
-                const merged = aiResult[j];
+                const merged = preserveExistingFields(
+                  { content: pair.old.content, keys: pair.old.keys },
+                  aiResult[j],
+                );
                 await tx.lorebookEntry.update({
                   where: { id: pair.existingId },
-                  data: { content: String(merged.content || ""), keys: Array.isArray(merged.keys) ? merged.keys : [] } as any,
+                  data: {
+                    content: String(merged.content || pair.old.content || ""),
+                    keys: Array.isArray(merged.keys) ? merged.keys : [],
+                    ...revealData,
+                  } as any,
                 });
               } else {
                 const merged = ruleMergeLore(pair.old, pair.new);
                 await tx.lorebookEntry.update({
                   where: { id: pair.existingId },
-                  data: { content: merged.content as string, keys: merged.keys as string[] } as any,
+                  data: {
+                    content: merged.content as string,
+                    keys: merged.keys as string[],
+                    ...revealData,
+                  } as any,
                 });
               }
             }

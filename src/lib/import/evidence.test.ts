@@ -4,8 +4,18 @@ import {
   gatherPlotEvidence,
   gatherWorldEvidence,
   isNameAsSubject,
+  mentionCountFromBackground,
   sectionTitlesOf,
 } from "./evidence";
+
+describe("mentionCountFromBackground", () => {
+  it("读取规则草稿里的提及次数，兼容千分位与无统计", () => {
+    expect(mentionCountFromBackground("采样范围内出现约 3,245 次，首次出现在第 3 章。")).toBe(3245);
+    expect(mentionCountFromBackground("采样范围内出现约 590 次")).toBe(590);
+    expect(mentionCountFromBackground("作者手写背景")).toBe(0);
+    expect(mentionCountFromBackground("")).toBe(0);
+  });
+});
 
 const chapters = [
   {

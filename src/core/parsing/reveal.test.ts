@@ -243,3 +243,66 @@ describe("渲染边界：提示词里不许出现时序标记", () => {
     expect(out).not.toContain("开局可知");
   });
 });
+
+/**
+ * 往事兜底（2026-12-03 真机）。
+ * 时间锚点提示词要求「相对时间必须交代参照事件」之后，模型开始把
+ * 「三年前发过大水」这类**过去且众所周知**的事判成「后期才可知」——
+ * 真机上「灰江」因此从「开局可知」掉成「后期揭示」，主角脚下的江被藏起来了。
+ */
+describe("时序兜底：过去的往事不是剧透", () => {
+  it("模型说后期，但正文只是「三年前发过大水」且自称不剧透 → 纠正为开局可知", () => {
+    const r = normalizeReveal(
+      { knownAtStart: false, isSpoiler: false, firstChapter: null },
+      { text: "灰江在铁砧巷旁，三年前发大水那夜，沈砚一人撑住了半座桥。如今灰江的水从巷尾漫上来。" },
+    );
+    expect(r.knownAtStart).toBe(true);
+    expect(r.stage).toBe("opening");
+  });
+
+  it("带「后来」的不救（那确实是后期）", () => {
+    const r = normalizeReveal(
+      { knownAtStart: false, isSpoiler: false },
+      { text: "三年前他离开廷根，后来加入了黑夜教会。" },
+    );
+    expect(r.knownAtStart).toBe(false);
+    expect(r.stage).toBe("later");
+  });
+
+  it("自称剧透的不救（终局形态优先）", () => {
+    const r = normalizeReveal(
+      { knownAtStart: false, isSpoiler: true },
+      { text: "三年前他还是凡人，最终成为真神。" },
+    );
+    expect(r.isSpoiler).toBe(true);
+    expect(r.stage).toBe("endgame");
+  });
+
+  it("没有过去时间表达的不救（普通后期设定照判）", () => {
+    const r = normalizeReveal({ knownAtStart: false, isSpoiler: false }, { text: "值夜者小队的秘密档案室。" });
+    expect(r.knownAtStart).toBe(false);
+  });
+
+  it("三年前的隐藏真相不救：过去时间不等于开局所有人都知道", () => {
+    const r = normalizeReveal(
+      { knownAtStart: false, isSpoiler: false },
+      { text: "三年前那桩旧案的真相：真凶是镇水司掌印官，黑铁令只是他嫁祸的凭证。" },
+    );
+    expect(r.knownAtStart).toBe(false);
+    expect(r.stage).toBe("later");
+  });
+
+  it("明确首现于全书后段的不救：章号比「三年前」更硬", () => {
+    const r = normalizeReveal(
+      { knownAtStart: false, isSpoiler: false, firstChapter: 12 },
+      { text: "三年前的一场旧水灾，后来被人重新提起。", totalChapters: 20 },
+    );
+    // 句中有「后来」时本就不救；再用一个不含后来的版本单独验证章号闸。
+    const r2 = normalizeReveal(
+      { knownAtStart: false, isSpoiler: false, firstChapter: 12 },
+      { text: "三年前的一场旧水灾，至今没有人知道全貌。", totalChapters: 20 },
+    );
+    expect(r.knownAtStart).toBe(false);
+    expect(r2.knownAtStart).toBe(false);
+  });
+});

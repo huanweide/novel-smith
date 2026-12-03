@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { getEffectiveConfig, createLLMClient } from "@/core/llm/client";
 import { syncGlobalPrompt } from "@/core/sync-global-prompt";
 import { safeJoin, asArray } from "@/lib/utils";
+import { gatherCharacterEvidence } from "@/lib/import/evidence";
 
 export const maxDuration = 60;
 
@@ -45,8 +46,22 @@ export async function POST(
       });
     }
 
-    // 构建补全 prompt
-    const prompt = buildAutofillPrompt(characterLike, emptyFields);
+    // 构建补全 prompt：导入角色必须回到原文取证，不能像原创角色那样「合理创作」。
+    const isImported = Array.isArray(character.tags) && (character.tags as unknown[]).some((t) => String(t).includes("导入"));
+    let evidence = "";
+    if (isImported) {
+      const chapters = await prisma.storyNode.findMany({
+        where: { projectId: character.projectId, type: "chapter" },
+        select: { title: true, content: true, order: true },
+        orderBy: { order: "asc" },
+      });
+      evidence = gatherCharacterEvidence(
+        chapters.map((ch) => ({ title: ch.title, content: ch.content || "" })),
+        character.name,
+        6000,
+      );
+    }
+    const prompt = buildAutofillPrompt(characterLike, emptyFields, { imported: isImported, evidence });
 
     const config = await getEffectiveConfig();
     const client = createLLMClient(config);
@@ -57,12 +72,13 @@ export async function POST(
       messages: [
         {
           role: "system",
-          content:
-            "你是一位专业小说角色设计师。根据角色名和已有信息，补全缺失字段。只返回JSON，不要其他文字。所有内容必须原创，符合中文小说风格。",
+          content: isImported
+            ? "你是小说原文档案整理员。只能根据【原文证据】填写导入角色；原文没有的字段返回空值，禁止推测、禁止原创。只返回 JSON。"
+            : "你是一位专业小说角色设计师。根据角色名和已有信息，补全缺失字段。只返回JSON，不要其他文字。所有内容必须原创，符合中文小说风格。",
         },
         { role: "user", content: prompt },
       ],
-      temperature: 0.7,
+      temperature: isImported ? 0.2 : 0.7,
       maxTokens: 2048,
     });
 
@@ -186,7 +202,11 @@ function detectEmptyFields(c: CharacterLike): string[] {
   return empty;
 }
 
-function buildAutofillPrompt(c: CharacterLike, emptyFields: string[]): string {
+export function buildAutofillPrompt(
+  c: CharacterLike,
+  emptyFields: string[],
+  opts: { imported?: boolean; evidence?: string } = {},
+): string {
   const fieldDescriptions: Record<string, string> = {
     age: "年龄（如：25岁、外表18岁实际300岁）",
     gender: "性别（男/女/无/其他）",
@@ -220,6 +240,15 @@ function buildAutofillPrompt(c: CharacterLike, emptyFields: string[]): string {
 ${(c.project?.synopsis || "").slice(0, 500)}
 ${(c.project?.globalPrompt || "").slice(0, 1000)}
 
+${opts.imported ? `【原文证据——导入角色的唯一事实来源】
+${opts.evidence || "（没有取到该角色的原文段落；所有字段必须返回空值，不得用常识补）"}
+
+【导入角色铁律】
+- 只填原文证据能直接证实的字段；没有就返回 ""、[]、{}。
+- 禁止按角色定位、世界观或其他角色推断年龄、性别、能力、隐藏动机、关系和结局。
+- relationships 只写原文实际出现过的互动对象；timeline 只写原文明确发生的事。
+- arcProgress/storyLine 只概括原文已发生的轨迹，不预编尚未发生的蜕变或结局。` : ""}
+
 【需要补全的字段】
 ${fieldsToFill}
 
@@ -241,7 +270,9 @@ ${fieldsToFill}
   "dialogueStyle": {"description": "...", "examples": ["...", "..."], "vocabulary": ["..."], "speechPatterns": ["..."]}
 }
 
-只输出需要补全的字段。每个字段力求精简：背景/故事线等长文本控制在 3-5 句，不堆砌套话；列表类 1-6 项即可。内容必须符合角色定位和世界观，原创且合理。`;
+只输出需要补全的字段。每个字段力求精简：背景/故事线等长文本控制在 3-5 句，不堆砌套话；列表类 1-6 项即可。${opts.imported
+    ? "导入角色只写原文证据能证实的内容；上述字段说明里凡涉及推断、原创、预登记或合理关联的表述一律不适用，证据不足就返回空值。"
+    : "内容必须符合角色定位和世界观，原创且合理。"}`;
 }
 
 function parseAutofillResponse(

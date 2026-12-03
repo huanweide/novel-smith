@@ -94,6 +94,14 @@ function tailSentence(para: string, max = 60): string {
  * 这里同理：命中段不是段首时，把前一段的末句以〔上文〕前缀带上；已经带过的（连续命中
  * 的窗口）不重复带，避免同一句在证据里出现两遍。
  */
+/** 从规则草稿背景里读取「采样范围内出现约 N 次」；没有统计时返回 0 */
+export function mentionCountFromBackground(background: string): number {
+  const m = String(background || "").match(/出现约\s*([\d,]+)\s*次/);
+  if (!m) return 0;
+  const n = Number(m[1]!.replace(/,/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function gatherCharacterEvidence(
   chapters: EvidenceChapter[],
   name: string,

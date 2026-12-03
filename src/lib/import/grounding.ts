@@ -25,11 +25,13 @@
  *
  * 判据分三档（不是二元）：
  *   grounded   专名对得上、内容大段能在原文找到 → 落库
- *   weak       专名对得上，但内容是归纳/改写（原文没有这句）→ 落库但降权（作者窗可见）
+ *   weak       专名对得上，但内容是归纳/改写（原文没有这句）→ 交给 AI 带着诊断做减法
  *   fabricated 标题或引号里的专名在原文根本不存在 → 不落库，报给人看
  *
  * 为什么不一刀切丢 weak：模型把「散落三段的描写」归并成一句是**该做的事**，
- * 全丢会把好条目一起丢掉（真机里世界卡本来就少）。fabricated 才是毒。
+ * 全丢会把好条目一起丢掉（真机里世界卡本来就少）。但 weak 也不能只标记：
+ * 没有人工审稿人，标了没人看，落库就会进读者眼前。所以 weak 的终态是
+ * 「AI 自审收窄 → 仍无依据才剔除」，不是「留给作者处理」。
  */
 
 /** 中文虚词二字组——它们在任何文本里都高频，算进覆盖率会把「编的话」抬成「有依据」 */
@@ -243,4 +245,129 @@ export function groundEntries<T extends GroundableEntry>(entries: T[], idx: Grou
     else kept.push(fixed);
   }
   return { kept, weak, dropped, keyFixed };
+}
+
+/* ───────────────────── 弱依据的自审收窄（AI 改 AI，不交给人） ───────────────────── */
+
+/**
+ * 产品前提（2026-12-03 用户明确）：**没有人工审核，用户只当读者，不当审稿人**。
+ * 所以「弱依据标记出来给作者窗看」这条路是死的——读者不会去作者窗，标了等于没标，
+ * weak 落库就是直接进读者眼前。
+ *
+ * 唯一站得住的做法：**让 AI 自己把这条改窄**。
+ * 判据已经知道它哪儿站不住（覆盖率、最长连续命中、缺哪段），把这份诊断连同原文
+ * 证据一起给它，要求只写原文能撑住的部分：删掉原文没有的关系/数字/因果/评价，
+ * 保留原文确实写了的名字/动作/状态。
+ *
+ * 这不是「重试」，重试是同一个问题再问一遍；这是**带着诊断做减法**，方向相反。
+ * 成本：一次调用处理全部弱条目（批量），与书大小无关。
+ */
+export function buildShrinkPrompt(opts: {
+  weak: { title: string; content: string; why: string }[];
+  evidence: string;
+  /** 该书的类别白名单等业务补充 */
+  extra?: string;
+}): string {
+  const list = opts.weak
+    .map((w, i) => `${i + 1}. 标题「${w.title}」\n   现内容：${w.content}\n   问题：${w.why}`)
+    .join("\n");
+  return (
+    `以下 ${opts.weak.length} 条设定在原文里只有部分依据（每条后面写了它哪里站不住）。\n` +
+    `请把每条改写成**原文能支撑的版本**，做减法：\n` +
+    `1) 删掉原文没有的：人物关系、具体数字、因果推断、评价性形容；\n` +
+    `2) 保留原文确实写了的：名字、动作、状态、地点、物件；\n` +
+    `3) 每条 40–120 字，宁可短；\n` +
+    `4) 标题一个字都不许改（它是触发键），不要新增条目，不要删条目，不要合并条目；\n` +
+    `5) 实在改不动就原样返回，**不要为了写得好看而补原文没有的内容**；\n` +
+    `6) content 里不要写「原文没有提到…」「没有其他关于…的记载」这类交代——\n` +
+    `   你只写写出来的东西，缺的部分直接不提。这套话会跟着内容进正文，读者会看到。\n` +
+    (opts.extra ? `\n${opts.extra}\n` : "") +
+    `\n【待收窄】\n${list}\n\n【原文证据】\n${opts.evidence}\n\n` +
+    `输出 {"entries":[{"title":"原样的标题","content":"收窄后的内容"}]}`
+  );
+}
+
+/**
+ * 元话语清洗 —— 把模型写在 content 里的「说明书」剥掉。
+ *
+ * 真机（2026-12-03 probe-shrink）：收窄之后它交回来的是
+ * 「镇水司的人每月初一在铁砧巷口设卡收税。**没有其他关于衙门规模、掌印官或水勇的记载。**」
+ * 前半句是对的，后半句是汇报——这种句子会跟着 content 进提示词、进读者眼前。
+ *
+ * 靠提示词说「别写元话语」不可靠（它已经知道不要编，还是会交代自己没编）。
+ * 这里做确定性剥离：按句切，丢掉「交代缺什么」的句子，剩下的才是正文。
+ *
+ * 判据必须精确到「元话语」这一形态，不能见「没有」就删——
+ * 「赵屠没有接话」「沈砚没有抬头」是正文，删了就是毁内容。
+ */
+const META_TALK_PATTERNS = [
+  // 句首的无主汇报：「没有其他关于…的记载」。必须带「其他/更多/任何」或「关于」，
+  // 否则会把「县志没有记载这场大水」「沈砚没有交代」误判成元话语删掉。
+  /^(?:除此之外|另外|此外)?\s*(?:没有|未见|无)(?:其他|更多|任何)(?:关于|有关)?[^。！？]{0,40}(?:记载|记录|描述|说明|交代)/,
+  /^(?:除此之外|另外|此外)?\s*(?:没有|未见|无)(?:关于|有关)[^。！？]{0,40}(?:记载|记录|描述|说明|交代)/,
+  /^(?:原文|片段|上述文本|所给文本|文中)(?:里|中)?(?:并|也)?(?:未|没有|只)[^。！？]{0,24}/,
+  // 「无从得知 / 不得而知」只有独立成句（或接在「其余」后）才是模型汇报；
+  // 「沈砚无从得知真相」是正文，不能删。
+  /^(?:其余|其他|除此之外|另外)?\s*(?:无从|无法)(?:得知|考证|确认)/,
+  /^(?:其余|其他|除此之外|另外)?\s*不得而知/,
+  /^(?:此处|本条|这条|本轮)(?:没有|无)更多/,
+];
+
+export function stripMetaTalk(content: string): string {
+  const sentences = String(content ?? "")
+    .split(/(?<=[。！？…；])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return sentences
+    .filter((s) => !META_TALK_PATTERNS.some((re) => re.test(s)))
+    .join("")
+    .trim();
+}
+
+/**
+ * 把收窄结果并回去。三条硬规矩（都是防模型借「重写」之名扩写）：
+ *   ① 只认已有标题，**不许新增条目**——这是收窄，不是又一轮抽取；
+ *   ② 新内容不得超过原长 1.2 倍——超了说明它在补原文没有的东西，拒收；
+ *   ③ 短于 20 字不收——收窄不是删空，删空等于把这条取消，那该走剔除。
+ * 另外先过一遍元话语清洗，剥完与原句相同的算「没改」（unchanged），不计入改过。
+ */
+export function mergeShrunk<T extends { title: string; content: string }>(
+  base: T[],
+  patches: { title: string; content: string }[],
+): { merged: T[]; rewritten: number; shrunk: number; rejected: number; unchanged: number } {
+  const byTitle = new Map<string, number>();
+  base.forEach((e, i) => byTitle.set(clean(e.title), i));
+
+  const merged = [...base];
+  let rewritten = 0;
+  let shrunk = 0;
+  let rejected = 0;
+  let unchanged = 0;
+
+  for (const p of patches) {
+    const idx = byTitle.get(clean(p.title));
+    if (idx === undefined) {
+      rejected += 1; // 新增条目：不是这一轮该做的事
+      continue;
+    }
+    const content = stripMetaTalk(String(p.content ?? "").trim());
+    const cur = merged[idx]!;
+    if (content.length < 20) {
+      rejected += 1;
+      continue;
+    }
+    if (content.length > cur.content.length * 1.2) {
+      rejected += 1;
+      continue;
+    }
+    if (content === cur.content.trim()) {
+      unchanged += 1; // 原样返回：模型说改不动，不算改过
+      continue;
+    }
+    merged[idx] = { ...cur, content };
+    rewritten += 1;
+    if (content.length < cur.content.length) shrunk += 1;
+  }
+
+  return { merged, rewritten, shrunk, rejected, unchanged };
 }

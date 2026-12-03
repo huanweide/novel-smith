@@ -140,6 +140,15 @@ describe("formatStorylineEvents / buildStorylineDigest", () => {
     expect(out.indexOf("新城初醒")).toBeLessThan(out.indexOf("封印的回响"));
   });
 
+  it("写作计划不进长期剧情摘要", () => {
+    const out = formatStorylineEvents([
+      { kind: "PLAN", title: "第5章·写作计划", position: 5 },
+      { kind: "MILESTONE", title: "真正发生的事", position: 5 },
+    ]);
+    expect(out).not.toContain("写作计划");
+    expect(out).toContain("真正发生的事");
+  });
+
   it("buildStorylineDigest 拼接多条主线", () => {
     const mainLines = [
       { id: "m1", title: "龙陨之地·主线", description: "龙骨滩上的新城" },

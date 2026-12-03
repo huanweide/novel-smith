@@ -153,27 +153,34 @@ export async function applyChapterPlanToStorylines(
   try {
     const active = await prisma.storyline.findMany({
       where: { projectId, status: STORYLINE_STATUS.ACTIVE },
-      select: { id: true, type: true },
+      select: { id: true, type: true, parentId: true },
     });
-    for (const s of active) {
+    // 规划不是「所有线都在本章发生了进展」：主线必写；有明确隶属主线的支线才随主线记录。
+    // 其余独立支线只保留在规划提示里，不制造虚假的里程碑。
+    const main = active.find((s) => s.type === "main");
+    const targets = active.filter((s) => s.type === "main" || (main && s.parentId === main.id));
+    for (const s of targets) {
       // L3-003：按 storylineId 串行化创建，避免并发写不同章时彼此覆盖
       try {
         await withStorylineLock(s.id, async () => {
-          // v1.8.x：本章规划回写为时间轴大事件（StorylineEvent），保留"写作自动记录大事件"语义。
+          // 生成前规划只是「打算怎么写」，不是正文已经发生的事实。
+          // kind=PLAN + role=advance，注入时明确标成未发生；正文写完后的真实进展由
+          // storyline-writer 以 MILESTONE 写入。两者绝不共用「里程碑」语义。
           const summary = [
-            `推进：${safeJoin(plan.advance, "；") || "—"}`,
-            `障碍：${plan.obstacle || "—"}`,
-            plan.twist ? `转折：${plan.twist}` : "",
+            `计划推进：${safeJoin(plan.advance, "；") || "—"}`,
+            `预期障碍：${plan.obstacle || "—"}`,
+            plan.twist ? `备选转折：${plan.twist}` : "",
             `执行提示：${plan.note || "—"}`,
           ].filter(Boolean).join("\n");
           await prisma.storylineEvent.create({
             data: {
               storylineId: s.id,
-              kind: s.type === "main" ? "MILESTONE" : "EVENT",
-              title: `第${(chapterOrder ?? 0) + 1}章 · 规划`,
+              kind: "PLAN",
+              role: "advance",
+              title: `第${(chapterOrder ?? 0) + 1}章 · 写作计划`,
               content: summary,
               position: typeof chapterOrder === "number" ? chapterOrder : 0,
-              sourceRefs: JSON.stringify([{ type: "chapter", ref: null, chapterOrder: chapterOrder ?? null }]),
+              sourceRefs: JSON.stringify([{ type: "chapter", ref: null, chapterOrder: chapterOrder ?? null, status: "planned" }]),
             },
           });
         });
@@ -181,7 +188,7 @@ export async function applyChapterPlanToStorylines(
         console.warn("[plan-chapter] 单条剧情线回写失败:", e instanceof Error ? e.message : String(e));
       }
     }
-    console.log(`[plan-chapter] 剧情预设回写 project=${projectId} 条数=${active.length} 章序=${chapterOrder + 1}`);
+    console.log(`[plan-chapter] 剧情预设回写 project=${projectId} 条数=${targets.length} 章序=${chapterOrder + 1}`);
   } catch (e) {
     // 剧情线回写失败静默降级——不影响正文与填表交付
     console.warn("[plan-chapter] 剧情线回写失败:", e instanceof Error ? e.message : String(e));

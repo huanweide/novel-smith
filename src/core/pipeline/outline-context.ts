@@ -311,9 +311,14 @@ export function formatStorylines(storylines: any[], options: FormatStorylinesOpt
                 : e.role === "vote"
                   ? "[分支选择点]"
                   : "";
-          return `${roleLabel}${e.kind === "MILESTONE" ? "里程碑·" : "事件·"}${e.title || e.content?.slice(0, 40) || e.tag || "未命名"}`;
+          const kindLabel = e.kind === "PLAN"
+            ? "写作计划（尚未发生，不得当成既定事实）·"
+            : e.kind === "MILESTONE"
+              ? "里程碑·"
+              : "事件·";
+          return `${roleLabel}${kindLabel}${e.title || e.content?.slice(0, 40) || e.tag || "未命名"}`;
         });
-      if (timeline.length) parts.push("时间轴（已规划/已发生，方向：先发生 → 后导致）：" + timeline.join(" → "));
+      if (timeline.length) parts.push("时间轴（已发生事实 / 未来写作计划，方向：先发生 → 后导致）：" + timeline.join(" → "));
       return parts.join("\n");
     })
     .join("\n\n");

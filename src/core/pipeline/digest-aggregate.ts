@@ -147,7 +147,8 @@ export interface RawMainLine {
  */
 export function formatStorylineEvents(events: RawStorylineEvent[]): string {
   return (events as RawStorylineEvent[])
-    .filter((e) => e.kind !== "CLUE")
+    // 长期摘要只记已发生事实；未来写作计划由 outline-context 单独标注注入。
+    .filter((e) => e.kind !== "CLUE" && e.kind !== "PLAN")
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .slice(-24)
     .map((e) => {

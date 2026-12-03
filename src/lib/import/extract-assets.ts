@@ -113,6 +113,21 @@ const SPEECH_TAG = "(?:说道|说|道|问道|问|答道|答|喝道|喊|叫|笑�
 /** 明显不是人名的字（避免「他说」类噪声与常用词被当姓） */
 const NAME_STOP_CHARS = new Set(["说", "道", "问", "答", "笑", "的", "了", "着"]);
 
+/**
+ * 首字碰巧是姓的常用词。
+ *
+ * 真机（383 章导入本）：「时间、明白、居然、东海」靠姓氏首字 + 高频命中被建成角色，
+ * 还挤进前 8 个精修名额。通用姓氏判据无法区分「时间」和「时迁」，
+ * 这些词在中文里几乎只作名词/副词，精确挡词比放宽动词表更安全。
+ * 已建的旧卡不删，只是不再参与新的人物判定与精修候选。
+ */
+const NON_PERSON_WORDS = new Set([
+  "时间", "时候", "时刻", "时代", "空间", "世间", "世界", "天下", "东海", "西海", "南海", "北海",
+  "明白", "清楚", "居然", "竟然", "突然", "忽然", "果然", "当然", "虽然", "但是", "可是", "不过",
+  "于是", "因此", "因为", "所以", "如果", "已经", "正在", "现在", "过去", "未来", "刚才", "马上",
+  "左右", "前后", "上下", "内外", "中间", "其中", "其他", "其余", "自己", "这种", "那种", "什么",
+]);
+
 export interface CharacterCandidate {
   name: string;
   /** 0-1，投票得分归一 */
@@ -282,6 +297,7 @@ function collectHonorific(samples: SampledChapter[]): Map<string, number> {
 /** 是否像一个可入库的中文人名 */
 export function isPlausibleName(cand: string): boolean {
   if (cand.length < 2 || cand.length > 4) return false;
+  if (NON_PERSON_WORDS.has(cand)) return false;
   // 首字是代词/虚词 → 一定不是人名。
   // 这条挡掉了大量切分碎片（「他低声」「有人低」的「他/有」开头）。
   if (IMPOSSIBLE_HEAD.has(cand[0]!)) return false;

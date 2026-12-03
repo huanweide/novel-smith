@@ -76,6 +76,17 @@ describe("formatStorylines（#200 续写非孤立 · 主线三要素）", () => 
     events: [{ kind: "EVENT", position: 1, title: "支线事件A" }],
   };
 
+  it("写作计划明确标成尚未发生，不与真实里程碑混淆", () => {
+    const planned = {
+      ...main,
+      events: [{ kind: "PLAN", role: "advance", position: 4, title: "第5章 · 写作计划" }],
+    };
+    const out = formatStorylines([planned]);
+    expect(out).toContain("尚未发生");
+    expect(out).toContain("第5章 · 写作计划");
+    expect(out).not.toContain("里程碑·第5章");
+  });
+
   it("主线注入三要素且不含七要素标签", () => {
     const out = formatStorylines([main]);
     expect(out).toContain("三要素：");
@@ -121,7 +132,7 @@ describe("formatStorylines（#200 续写非孤立 · 主线三要素）", () => 
 
   it("时间轴注入全部已规划/已发生事件（含 EVENT，不止 MILESTONE）", () => {
     const out = formatStorylines([main]);
-    expect(out).toContain("时间轴（已规划/已发生，方向：先发生 → 后导致）：");
+    expect(out).toContain("时间轴（已发生事实 / 未来写作计划，方向：先发生 → 后导致）：");
     expect(out).toContain("事件·守墓人潜入");
     expect(out).toContain("里程碑·裂隙开启");
     // CLUE 不应进入时间轴，而应在线索集

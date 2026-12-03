@@ -12,7 +12,7 @@ const UNKNOWN_ERROR = "请求失败，请稍后重试";
 
 export interface StorylineEventData {
   id: string;
-  kind: "MILESTONE" | "EVENT" | "CLUE";
+  kind: "MILESTONE" | "EVENT" | "PLAN" | "CLUE";
   tag: string;
   title: string;
   content: string;

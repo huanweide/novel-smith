@@ -15,7 +15,7 @@ import { THREE_CARD_BOUNDARIES } from "@/core/settings";
 import { rateLimit, clientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { parseAIJson } from "@/lib/json-parser";
 import { decorateContent, normalizeReveal, revealKeys, stripRevealTag } from "@/core/parsing/reveal";
-import { buildGroundIndex, judgeEntry } from "@/lib/import/grounding";
+import { buildGroundIndex, judgeEntry, stripMetaTalk } from "@/lib/import/grounding";
 
 export const maxDuration = 300;
 
@@ -56,7 +56,7 @@ function normChar(c: Record<string, unknown>): Record<string, unknown> {
 
 function normLore(l: Record<string, unknown>): Record<string, unknown> {
   const title = String(l.title || "");
-  const rawContent = String(l.content || "");
+  const rawContent = stripMetaTalk(String(l.content || ""));
   // parse 阶段没有章号（请求体只有 rawText），时序字段只做初判；
   // 标记直接写进 content 前缀与 keys，这样 commit 不认识新字段也不会丢。
   const reveal = normalizeReveal(l, { text: `${title}。${rawContent}` });
@@ -374,6 +374,8 @@ ${loreText}
 开局时就存在、当时的人能知道的设定标 knownAtStart=true；后期才出现的组织、能力、人物、
 身份升级、终局形态与结局反转标 knownAtStart=false。isSpoiler 只给结局才揭晓的真相。
 本轮输入是采样文本，没有章号：firstChapter 找不到就给 null，不许猜章号。
+「三年前发过大水」这类**往事**若开局时人们就知道，仍算 knownAtStart=true——
+knownAtStart=false 只给「开局时还没发生 / 还没被人知道」的东西。
 
 【节标题不是设定】
 「创作背景 / 角色介绍 / 负面效果 / 第一部结局 / 登场角色」这类短行是**节标题**，只用于定位。

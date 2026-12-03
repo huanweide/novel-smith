@@ -46,6 +46,15 @@ const ENDGAME_RE =
 /** 明确的「后面才登场」提示词——百科简介里常见 */
 const LATER_HINT_RE = /后续|后来|之后才|后期|最终|结局|第二部|续作|开局时.*不在|尚未.*(?:相遇|出场|碰面|见面|登场|相识)|不在.{0,8}开场/;
 
+/** 过去时间表达：只用来救「往事被误判成后期」这一种，判定见 normalizeReveal 里的兜底 */
+const PAST_ONLY_RE = /(?:[一二三四五六七八九十百千数几两\d]+|多|数)(?:年|载|个月|月|天|日)(?:前|以前|之前)/;
+
+/**
+ * 隐藏往事：即使发生在过去，也不等于开局时的人都知道。
+ * 「三年前的真相 / 真凶 / 隐情」往往正是后期才揭开的东西，不能被 PAST_ONLY_RE 救回。
+ */
+const HIDDEN_PAST_RE = /真相|真凶|内情|隐情|秘密|谜底|幕后|实情|后来才知道|多年后才|直到.{0,12}才/;
+
 function toBool(v: unknown, fallback: boolean): boolean {
   if (typeof v === "boolean") return v;
   if (typeof v === "number") return v !== 0;
@@ -62,6 +71,12 @@ function toChapter(v: unknown): number | null {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null;
 }
 
+/** 首现章号落在全书前多少比例内，算开局；短样本放宽到前一半 */
+function openingChapterLimit(total: number): number | null {
+  if (total <= 0) return null;
+  return Math.max(1, Math.ceil(total * (total <= 6 ? 0.5 : 0.2)));
+}
+
 /**
  * 归一 LLM 输出 + 规则复核。opts.text 是这条设定的正文（用于终局词兜底），
  * opts.totalChapters 用于「前 20% 算开局」的章号判据。
@@ -76,13 +91,12 @@ export function normalizeReveal(
   const firstChapter = toChapter(
     box.firstChapter ?? box.firstAppearChapter ?? box["首次出现章节"] ?? box.chapter ?? box.appearAt,
   );
+  const openingLimit = openingChapterLimit(total);
   let knownAtStart = toBool(
     box.knownAtStart ?? box.knownAtOpening ?? box["开局已知"] ?? box.isOpeningKnown,
     // 模型没说时：长篇前 20% 算开局；短样本（≤6 段）放宽到前一半，
     // 否则百科节选里「角色介绍」被切成第 2 段，廷根的初始队友全被误判后期。
-    firstChapter !== null && total > 0
-      ? firstChapter <= Math.max(1, Math.ceil(total * (total <= 6 ? 0.5 : 0.2)))
-      : true,
+    openingLimit === null || firstChapter === null ? true : firstChapter <= openingLimit,
   );
   let isSpoiler = toBool(box.isSpoiler ?? box.spoiler ?? box["剧透"] ?? box.isEndgame, false);
 
@@ -93,6 +107,27 @@ export function normalizeReveal(
   }
   // 明显的「后续/后期才」提示，同样不许当开局常识。
   if (LATER_HINT_RE.test(text) && !/^(?:[A-Za-z]|\d)/.test(text.slice(0, 2))) knownAtStart = false;
+
+  /**
+   * 兜底（2026-12-03 真机）：模型把「三年前发过大水」这种**过去且众所周知**的往事
+   * 误判成「后期才可知」。时间锚点提示词要求写参照事件之后，这类句子变多，
+   * 结果主角脚下那条江被挡在开局之外（真机：灰江从「开局可知」掉成「后期揭示」）。
+   *
+   * 判据保守到只救这一种：自称不是剧透 + 正文没有「后来/结局」措辞 + 不是隐藏真相
+   * + 没有明确的后段首现章号 + 正文含过去时间表达（X 年前/以前）。
+   * 宁可多带一条真设定，也别把开局场景里的东西藏起来——藏了读者就看不见。
+   */
+  if (
+    !knownAtStart &&
+    !isSpoiler &&
+    PAST_ONLY_RE.test(text) &&
+    !LATER_HINT_RE.test(text) &&
+    !HIDDEN_PAST_RE.test(text) &&
+    // 明确的首现章号是更强证据：第 12 章才出现的东西，不能因句子里有「三年前」就拉回开局。
+    !(firstChapter !== null && openingLimit !== null && firstChapter > openingLimit)
+  ) {
+    knownAtStart = true;
+  }
 
   const stage: RevealStage = isSpoiler ? "endgame" : knownAtStart ? "opening" : "later";
   return { knownAtStart, firstChapter, isSpoiler, stage };

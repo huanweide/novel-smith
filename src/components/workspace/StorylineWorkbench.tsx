@@ -573,7 +573,7 @@ export function StorylineWorkbench({
                               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--nv-accent)]" />
                               <span className="line-clamp-2">
                                 <span className="font-medium text-[var(--nv-text-primary)]">
-                                  {b.title || (b.kind === "MILESTONE" ? "里程碑" : "事件")}
+                                  {b.title || (b.kind === "MILESTONE" ? "里程碑" : b.kind === "PLAN" ? "写作计划" : "事件")}
                                 </span>
                                 {b.content ? `：${(b.content || "").slice(0, 60)}` : ""}
                               </span>
@@ -587,7 +587,7 @@ export function StorylineWorkbench({
                             <li key={b.id} className="relative">
                               <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-[var(--nv-accent)] ring-2 ring-[var(--nv-surface-1)]" />
                               <div className="text-xs text-[var(--nv-text-tertiary)]">
-                                {b.title || (b.kind === "MILESTONE" ? "里程碑" : "事件")}
+                                {b.title || (b.kind === "MILESTONE" ? "里程碑" : b.kind === "PLAN" ? "写作计划" : "事件")}
                               </div>
                               <div className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--nv-text-secondary)]">
                                 {b.content}

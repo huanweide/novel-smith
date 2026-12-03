@@ -41,7 +41,8 @@ function clip(text: string | null | undefined, max = 80): string {
 // 取非 CLUE 事件，按时间轴排序，输出可作为要素素材的纯文本片段
 function toPoints(events: EventLike[]): string[] {
   return (events || [])
-    .filter((e) => e.kind !== "CLUE")
+    // 写作计划不是已发生剧情，不能拿来推导起因/结果/结局。
+    .filter((e) => e.kind !== "CLUE" && e.kind !== "PLAN")
     .slice()
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .map((e) => clip(e.content) || clip(e.tag) || clip(e.title))

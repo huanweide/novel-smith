@@ -16,7 +16,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const storyline = await prisma.storyline.findUnique({ where: { id } });
     if (!storyline) return NextResponse.json({ error: "故事线不存在" }, { status: 404 });
 
-    const kind = body.kind === "MILESTONE" ? "MILESTONE" : body.kind === "EVENT" ? "EVENT" : "CLUE";
+    const kind = body.kind === "MILESTONE" || body.kind === "EVENT" || body.kind === "PLAN"
+      ? body.kind
+      : "CLUE";
     const content = typeof body.content === "string" ? body.content : "";
     if (kind !== "MILESTONE" && !content.trim()) {
       return NextResponse.json({ error: "内容不能为空" }, { status: 400 });

@@ -25,6 +25,7 @@ import {
   type LoreCandidate,
 } from "@/lib/import/extract-assets";
 import { isNameAsSubject } from "@/lib/import/evidence";
+import { stripMetaTalk } from "@/lib/import/grounding";
 import { chainFromLoreTitles, formatGeoChain, parseGeoChain } from "@/core/game/geo-chain";
 import { FANFIC_PRESENT_KEY } from "@/core/game/fanfic-preset";
 import {
@@ -346,7 +347,12 @@ export function buildParsedBundle(text: string, opts: { openingText?: string } =
     assets.lore.push(e);
     known.add(e.name);
   }
-  const loreEntries = toLoreEntries(assets);
+  const loreEntries = toLoreEntries(assets).map((l) => ({
+    ...l,
+    // 统一在源头清洗：小说落库、游戏建本、同人实时预览共用同一份内容，
+    // 不能只在某一个转换出口清理，否则另一条入口仍会把模型汇报带进提示词。
+    content: stripMetaTalk(l.content),
+  }));
   const timeline = toTimeline(assets, chapters, text);
   // 两条路都要跑：规则提取器在百科文本里会给出「闻贴吧知/家族」这种导航碎片，
   // 若只看「有没有结果」就会误以为已经识别完，真名一个都进不来（真机打回）。

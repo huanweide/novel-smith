@@ -12,6 +12,15 @@ const ev = (
   kind: string = "EVENT",
 ): EventLike => ({ position, content, kind });
 
+describe("PLAN 不参与要素推导", () => {
+  it("只有写作计划时视为没有已发生事件", () => {
+    const r = deriveSevenElements("main", [ev(1, "计划：下一章揭开真相", "PLAN")]);
+    expect(r.origin).toContain("暂无事件");
+    expect(r.result).toContain("暂无事件");
+    expect(r.origin).not.toContain("下一章揭开真相");
+  });
+});
+
 describe("deriveSevenElements - 主线三要素", () => {
   it("无事件时给出可手动补充的占位（不编造噪声）", () => {
     const r = deriveSevenElements("main", []);

@@ -193,6 +193,11 @@ model LorebookEntry {
   parentId        String? // 父词条
   relatedEntryIds Json    @default(dbgenerated("'[]'"))
   reviewStatus    String  @default("approved") // 自动填表待审：pending=待确认 approved=已确认
+  // 导入解析的揭示时序（2026-12-03）：只作元数据与后续渐进注入依据。
+  // 默认 null 表示旧卡/手工卡未判定，不能把 null 当成「开局已知」。
+  revealKnownAtStart Boolean?
+  revealFirstChapter Int?
+  revealIsSpoiler    Boolean @default(false)
 
   // 向量嵌入（语义召回用）。可空 = 尚未向量化，不可与「语义不匹配」混淆。
   // 存 JSON 数组而非专用向量类型：SQLite 无原生向量；数百条设定全量余弦几十毫秒算完，

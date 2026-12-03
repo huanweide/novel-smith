@@ -9,9 +9,9 @@
  * 前端导入完成后立即跳角色卡界面挂进度条，不等本管线。
  *
  * 落库：
- *   - CharacterCard：role 改为固定 8 类枚举（标签收敛：不再自由发挥生成 tags），
- *     background / storyLine / relationships / personality 补齐，reviewStatus 保持
- *     pending（审核权在作者）。
+ *   - CharacterCard：role 改为固定 8 类枚举；保留导入来源标签，
+ *     background / storyLine / relationships / personality 补齐。
+ *     精修成功即 approved——没有人工审稿人，未通过/未执行的仍保持原状态。
  *   - Storyline：剧情脉络写为主线（type=main），七要素只填 overview 类字段，
  *     结局不预填。
  */
@@ -34,10 +34,12 @@ import {
   gatherPlotEvidence,
   gatherWorldEvidence,
   isNameAsSubject,
+  mentionCountFromBackground,
   sectionTitlesOf,
 } from "@/lib/import/evidence";
+import { isPlausibleName } from "@/lib/import/extract-assets";
 import { buildGleanPrompt, mergeGlean, shouldGlean, buildCharacterGleanPrompt, mergeCharacterGlean, shouldGleanCharacter, CHAR_GLEAN_MAX } from "@/lib/import/glean";
-import { buildGroundIndex, groundEntries } from "@/lib/import/grounding";
+import { buildGroundIndex, groundEntries, judgeEntry, buildShrinkPrompt, mergeShrunk, stripMetaTalk } from "@/lib/import/grounding";
 import { unanchoredTimes, TIME_ANCHOR_RULE } from "@/lib/import/time-anchor";
 import { decorateContent, revealKeys } from "@/core/parsing/reveal";
 
@@ -166,21 +168,45 @@ export async function POST(request: Request) {
         }
 
         // ── 3. 剧情线落库（1 条主线 + 分卷为支线占位） ──
+        // 同一项目重复精修/增量导入时按「导入主线」与卷标题复用，不能每次新建一套，
+        // 否则下一章规划会把同一份总纲当成多条活跃主线重复注入。
         if (plot.mainline) {
-          await prisma.storyline.create({
-            data: {
-              projectId,
-              type: "main",
-              title: `导入主线 · ${new Date().toLocaleDateString("zh-CN")}`,
-              description: plot.mainline,
-              status: "active",
-              order: -100,
-            },
+          const mainTitle = `导入主线 · ${new Date().toLocaleDateString("zh-CN")}`;
+          const existingMain = await prisma.storyline.findFirst({
+            where: { projectId, type: "main", title: { startsWith: "导入主线 ·" } },
+            orderBy: { order: "asc" },
           });
-          for (const [i, v] of (plot.volumes ?? []).entries()) {
-            await prisma.storyline.create({
-              data: { projectId, type: "side", title: v.title, description: v.summary, status: "active", order: -90 + i },
+          if (existingMain) {
+            await prisma.storyline.update({
+              where: { id: existingMain.id },
+              data: { description: plot.mainline, status: "active" },
             });
+          } else {
+            await prisma.storyline.create({
+              data: {
+                projectId,
+                type: "main",
+                title: mainTitle,
+                description: plot.mainline,
+                status: "active",
+                order: -100,
+              },
+            });
+          }
+          for (const [i, v] of (plot.volumes ?? []).entries()) {
+            const existingVolume = await prisma.storyline.findFirst({
+              where: { projectId, type: "side", title: v.title },
+            });
+            if (existingVolume) {
+              await prisma.storyline.update({
+                where: { id: existingVolume.id },
+                data: { description: v.summary, status: "active", order: -90 + i },
+              });
+            } else {
+              await prisma.storyline.create({
+                data: { projectId, type: "side", title: v.title, description: v.summary, status: "active", order: -90 + i },
+              });
+            }
           }
         }
 
@@ -199,9 +225,27 @@ export async function POST(request: Request) {
         const fullText = chapters.map((c) => c.content).join("\n");
         const skipped: { name: string; why: string }[] = [];
         const targets = ordered
-          // 先多取一倍候选：8 个名额不该按名字字母序发，要按戏份发（下面按证据量排序）。
+          // 先按导入时统计的提及量预筛，再计算证据量。旧实现先按名字字母序截 16 张，
+          // 40 个角色里排在后面的真主角会在第一步就失去资格，「按戏份排序」形同虚设。
+          .filter((card) => isPlausibleName(card.name))
+          .sort((a, b) => {
+            const pa = a.name === proto ? 1 : 0;
+            const pb = b.name === proto ? 1 : 0;
+            return pb - pa || mentionCountFromBackground(b.background) - mentionCountFromBackground(a.background);
+          })
           .slice(0, REFINE_MAX * 2)
           .map((card) => ({ card, ctx: gatherCharacterEvidence(chapters, card.name) }))
+          .filter(({ card, ctx }) => {
+            // 纯规则背景 + 没有正文证据：不该让模型根据名字编一份档案。
+            // 已有作者内容的卡仍可精修，因此只拦「导入自动识别」占位卡。
+            const bg = String(card.background || "");
+            const onlyDraft = !bg || bg.includes("导入原文自动识别");
+            if (onlyDraft && ctx.length < 40) {
+              skipped.push({ name: card.name, why: "没有取到该角色的正文证据，保留原卡" });
+              return false;
+            }
+            return true;
+          })
           // 证据不足的不精修（宁缺勿编）；垃圾卡（原文里从未以专名当主语）直接跳过，
           // 不浪费调用、不把「终前」「从那封信」扶正成角色。
           // 跳过的要记下来：静默从分母里消失，玩家会以为「识别不出角色」。
@@ -317,6 +361,9 @@ export async function POST(request: Request) {
           await prisma.characterCard.update({
             where: { id: card.id },
             data: {
+              // 没有人工审稿人：精修成功且证据来自原文的卡直接可用。
+              // 失败/跳过的卡不会走到这里，仍保持原状态，避免把规则空草稿放进正文。
+              reviewStatus: "approved",
               role: r.role,
               background: !card.background || isDraft(card.background) ? r.background : card.background,
               storyLine: !card.storyLine || isDraft(card.storyLine) ? r.storyLine : card.storyLine,
@@ -331,7 +378,12 @@ export async function POST(request: Request) {
                   : (card.personality as never);
               })(),
               relationships: mergedRel as never,
-              tags: [r.role] as string[], // 标签收敛：固定枚举派生，不再自由生成
+              // 只追加角色定位，不能用 [r.role] 覆盖「导入提炼/证据/已合并」等来源标记；
+              // 否则下一轮无法识别导入卡，自动填卡也会误走原创创作模式。
+              tags: [...new Set([
+                ...(Array.isArray(card.tags) ? card.tags.map(String) : []),
+                r.role,
+              ])] as never,
             },
           });
           refined.push(card.name);
@@ -363,7 +415,9 @@ export async function POST(request: Request) {
         const sectionTitles = sectionTitlesOf(chapters);
         const WORLD_LIMIT = 8;
         let worldRefined = 0;
-        let worldWeak = 0;
+        /** 弱依据被自审写短的条数（不是「标出来给人看」，是已经改过了） */
+        let worldShrunk = 0;
+        let worldShrinkRejected = 0;
         let worldGleaned = 0;
         const worldDropped: string[] = [];
         // 声明必须在外层：done 事件在块外读它（「声明位置决定功能是否存在」的老坑）
@@ -391,6 +445,8 @@ export async function POST(request: Request) {
             `只有开局章节就存在、且当时的人能知道的设定才标 knownAtStart=true；\n` +
             `后期才出现的组织、能力、人物、身份升级、终局形态与反转，一律 knownAtStart=false。\n` +
             `isSpoiler=true 只给「结局才揭晓的真相/终局形态」；单纯后期登场的人物给 false。\n` +
+            `「三年前发过大水」这类**往事**若开局时人们就知道，仍算 knownAtStart=true——\n` +
+            `knownAtStart=false 只给「开局时还没发生 / 还没被人知道」的东西。\n` +
             `firstChapter 取证据里最早出现这个设定的章号，找不到给 null。\n` +
             `【写法铁律】content 写「现在是什么样」，**若它和早先不一样，写明从什么变成什么**\n` +
             `（换了首领、迁了地盘、废了旧规矩都要写出来——只写终态，后续注入会把十几章前的旧状态当现在）。\n` +
@@ -496,30 +552,114 @@ export async function POST(request: Request) {
             // ── 接地回核：把每条对回全文，抓「原文没有的设定」──
             const report = groundEntries(survivors, groundIdx);
             for (const d of report.dropped) worldDropped.push(`${d.entry.title}（${d.why}）`);
-            worldWeak = report.weak.length;
+            let finalEntries = [...report.kept, ...report.weak].map((e) => ({
+              ...e,
+              // 普通精修结果也可能带「原文没有更多记载」这类汇报；所有落库条目统一清洗，
+              // 不能只清自审重写的那部分——它会跟着 content 进提示词、进读者眼前。
+              content: stripMetaTalk(e.content),
+            })).filter((e) => {
+              // 整条都只是模型汇报时，清洗会把内容掏空；不能留一张只有标题的空卡。
+              if (e.content.trim().length >= 20) return true;
+              worldDropped.push(`${e.title}（清洗后没有有效设定内容）`);
+              return false;
+            });
+
+            /**
+             * ── 弱依据自审收窄：AI 改 AI，不交给人 ──
+             *
+             * 产品前提是「没有人工审核，用户只当读者」。所以「把弱依据标出来给作者窗看」
+             * 这条路是死的——读者不会去作者窗，标了等于没标，weak 落库就是直接进读者眼前。
+             * 唯一站得住的做法：把判据的诊断（哪儿站不住）连同原文证据一起给模型，
+             * 要求它做减法，只留原文撑得住的部分。批量一次调用，与书大小无关。
+             */
+            if (report.weak.length > 0) {
+              send({
+                type: "progress",
+                stage: "world",
+                message: `自审收窄 ${report.weak.length} 条弱依据（原文只支撑得住一部分）…`,
+                pct: 96,
+              });
+              const shrinkRun = await callStableJson({
+                call: ({ temperature }) =>
+                  callLLM(
+                    buildShrinkPrompt({
+                      weak: report.weak.map((e) => ({
+                        title: e.title,
+                        content: e.content,
+                        why: judgeEntry(e, groundIdx).why,
+                      })),
+                      evidence: worldInput,
+                    }),
+                    "import_refine_world_shrink",
+                    temperature,
+                  ),
+                validate: checkWorldEntries,
+                attempts: 1,
+              });
+              if (shrinkRun.ok && shrinkRun.value.length > 0) {
+                const m = mergeShrunk(
+                  finalEntries,
+                  shrinkRun.value.map((e) => ({ title: e.title, content: e.content })),
+                );
+                finalEntries = m.merged;
+                worldShrunk = m.shrunk;
+                worldShrinkRejected = m.rejected;
+                // 收窄后仍站不住的（说明它连减法都做不成）才剔除——这是最后一道
+                const weakTitles = new Set(report.weak.map((e) => e.title));
+                finalEntries = finalEntries.filter((e) => {
+                  if (!weakTitles.has(e.title)) return true;
+                  if (judgeEntry(e, groundIdx).verdict === "fabricated") {
+                    worldDropped.push(`${e.title}（收窄后仍无依据）`);
+                    return false;
+                  }
+                  return true;
+                });
+                send({
+                  type: "progress",
+                  stage: "world",
+                  message:
+                    `收窄完成：${m.shrunk} 条写短了` +
+                    (m.rewritten - m.shrunk > 0 ? `、${m.rewritten - m.shrunk} 条等长修正` : "") +
+                    (m.rejected ? `、${m.rejected} 条被拒（想扩写或无对应条目）` : ""),
+                  pct: 97,
+                });
+              }
+            }
 
             // ── 时间锚点：相对时间得有参照事件，否则后续注入会把它当「当下的三年前」──
-            worldFloating = [...report.kept, ...report.weak].flatMap((e) =>
+            worldFloating = finalEntries.flatMap((e) =>
               unanchoredTimes(e.content).map((t) => `${e.title}·${t.phrase}`),
             );
 
-            for (const e of [...report.kept, ...report.weak]) {
+            for (const e of finalEntries) {
               // 匹配已有草稿（同名/同触发词）→ 就地补内容；没有才新建
               const draft = drafts.find(
                 (d) => d.title === e.title || (Array.isArray(d.keys) && (d.keys as string[]).some((k) => e.keys.includes(k))),
               );
-              // 时序标记随 content 前缀 + keys 落库（不新增 Prisma 列）：
-              // 正文注入只看「开局可知」的卡，后期卡留在作者窗与全量资料里。
+              // 时序同时写进可查询列与 content/keys：列供后续按章渐进解锁，
+              // 前缀/keys 兼容旧的关键词注入路径，两者不能互相替代。
               const content = decorateContent(e.content, e.reveal);
               const keys = [...e.keys, ...revealKeys(e.reveal)];
               if (draft) {
                 await prisma.lorebookEntry.update({
                   where: { id: draft.id },
-                  data: { content, category: e.category, keys },
+                  data: {
+                    content, category: e.category, keys,
+                    reviewStatus: "approved",
+                    revealKnownAtStart: e.reveal.knownAtStart,
+                    revealFirstChapter: e.reveal.firstChapter,
+                    revealIsSpoiler: e.reveal.isSpoiler,
+                  },
                 });
               } else {
                 await prisma.lorebookEntry.create({
-                  data: { projectId, title: e.title, category: e.category, keys, content },
+                  data: {
+                    projectId, title: e.title, category: e.category, keys, content,
+                    reviewStatus: "approved",
+                    revealKnownAtStart: e.reveal.knownAtStart,
+                    revealFirstChapter: e.reveal.firstChapter,
+                    revealIsSpoiler: e.reveal.isSpoiler,
+                  },
                 });
               }
               worldRefined += 1;
@@ -529,7 +669,8 @@ export async function POST(request: Request) {
             if (nameDropped) notes.push(`${nameDropped} 条是人物，已归到角色卡`);
             if (headingDropped) notes.push(`${headingDropped} 条是节标题`);
             if (report.dropped.length) notes.push(`${report.dropped.length} 条原文里查不到依据`);
-            if (worldWeak) notes.push(`${worldWeak} 条是归纳改写（已标弱依据）`);
+            if (worldShrunk) notes.push(`${worldShrunk} 条弱依据已自审写短`);
+            if (worldShrinkRejected) notes.push(`${worldShrinkRejected} 条收窄被拒（试图扩写）`);
             if (report.keyFixed) notes.push(`${report.keyFixed} 条触发词改成设定名`);
             if (worldFloating.length) notes.push(`${worldFloating.length} 处时间漂浮（如 ${worldFloating.slice(0, 2).join("、")}）`);
             if (notes.length) {
@@ -553,7 +694,8 @@ export async function POST(request: Request) {
           skipped,
           worldRefined,
           worldGleaned,
-          worldWeak,
+          worldShrunk,
+          worldShrinkRejected,
           worldDropped,
           worldFloating,
           charGleaned: charGleanFixed,
@@ -564,6 +706,7 @@ export async function POST(request: Request) {
             (skipped.length ? `，跳过 ${skipped.length} 张卡` : "") +
             `，世界卡 ${worldRefined} 条` +
             (worldGleaned ? `（补漏 +${worldGleaned}）` : "") +
+            (worldShrunk ? `，${worldShrunk} 条弱依据已写短` : "") +
             (worldDropped.length ? `，核掉 ${worldDropped.length} 条无依据` : ""),
         });
         controller.close();

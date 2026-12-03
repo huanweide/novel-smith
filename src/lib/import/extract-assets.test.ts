@@ -316,6 +316,16 @@ describe("真机 e2e 垃圾卡守卫（2026-12-02）", () => {
   });
 });
 
+describe("高频常用词不是人名（2026-12-03 妖刀记真机）", () => {
+  it("时间/明白/居然/东海被拒，沈砚/魏无音仍可通过", async () => {
+    const { isPlausibleName } = await import("./extract-assets");
+    for (const bad of ["时间", "明白", "居然", "东海"]) expect(isPlausibleName(bad)).toBe(false);
+    expect(isPlausibleName("沈砚")).toBe(true);
+    expect(isPlausibleName("魏无音")).toBe(true);
+    expect(isPlausibleName("阿箬")).toBe(true);
+  });
+});
+
 describe("现代题材识别（2026-12-02 真机）", () => {
   it("身份判断句与动作+说话句都能建角色卡（林岫 / 老陈）", () => {
     const text = [
