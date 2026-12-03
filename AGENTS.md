@@ -27,9 +27,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
 （判断标准：`git remote get-url origin` 返回 `novel-smith`，`package.json` 的 name 是 `novel-smith`）
 历史上还有几个同名/旧名副本（WorkBuddy 会话目录下的 `novel-forge` 停在 v3.1.135、`Projects\novel-forge` 停在 v0.26、Desktop 下若干旧克隆），**都别在上面改**。完整清单与状态见 `docs/internal/agent.md` 第一节。
 
-## 🔴 公告更新流程（强制 — 每次代码变更后必做）
+## 🔴 公告更新流程（强制 — 每次提交前必做）
 
-每次对代码做任何修改并 commit 后，必须同步更新公告系统。这是硬性要求，不可跳过。
+每次代码修改并准备 commit 前，必须先更新应用内「更新面板」，**不得等发版或事后补写**。
+没有面板内容的代码提交视为未完成。最新版本的标题、摘要和条目只写**用户看得懂的变化**：
+写「角色卡更完整、设定不会丢、剧情计划不会被当成已发生」，不写函数名、文件名、测试数、
+命令、提交哈希、接口状态或内部实现。技术细节留在 commit 与 `CHANGELOG.md` 的历史正文里，
+但面板 `VERSIONS[0]` 同样必须保持用户可读。
 
 ### 公告数据有两个文件，必须同时更新：
 

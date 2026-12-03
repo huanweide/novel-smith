@@ -1,6 +1,6 @@
 {
   "name": "novel-smith",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "private": true,
   "main": "src-electron/main.js",
   "scripts": {
