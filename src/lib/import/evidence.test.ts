@@ -4,6 +4,7 @@ import {
   gatherPlotEvidence,
   gatherWorldEvidence,
   isNameAsSubject,
+  sectionTitlesOf,
 } from "./evidence";
 
 const chapters = [
@@ -152,5 +153,49 @@ describe("角色证据 · 跨段指代上下文", () => {
     const ev = gatherCharacterEvidence(two, "沈砚");
     expect(ev).toContain("〔上文〕");
     expect(ev.split("〔上文〕").length - 1).toBe(1);
+  });
+});
+
+/**
+ * 节标题降级为背景（2026-12-03，借 LightRAG `prompt.py:105`）。
+ * 百科/设定集的节标题（「负面效果」「第一部结局」）不是设定本身；
+ * 旧做法是黑名单事后删，现在改成把节名当**定位上下文**喂进去，并让提示词禁止从标题抽。
+ */
+describe("节标题 —— 只当背景不当证据", () => {
+  it("世界证据带节名作定位上下文", () => {
+    const ev = gatherWorldEvidence([
+      { title: "第一章 铁砧巷", content: "铁砧巷在灰江东岸，巷口那家铁匠铺的炉子三年没灭过。" },
+    ]);
+    expect(ev).toContain("·铁砧巷】");
+  });
+
+  it("自动编号的「片段 N」不算节名（那不是标题，是分块产物）", () => {
+    const ev = gatherWorldEvidence([{ title: "片段 3", content: "铁砧巷在灰江东岸，巷口的铁匠铺三年没灭过炉子。" }]);
+    expect(ev).not.toContain("片段");
+    expect(ev).toContain("【第1章】");
+  });
+
+  it("sectionTitlesOf 收集本书自己的节标题并剥掉章号", () => {
+    const s = sectionTitlesOf([
+      { title: "第一章 渡口", content: "" },
+      { title: "负面效果", content: "" },
+      { title: "片段 3", content: "" },
+      { title: "第一部结局", content: "" },
+    ]);
+    expect(s.has("渡口")).toBe(true);
+    expect(s.has("负面效果")).toBe(true);
+    expect(s.has("第一部结局")).toBe(true);
+    expect(s.has("片段 3")).toBe(false);
+  });
+
+  it("章名在正文里进过句子的，不算纯节标题（真机：铁砧巷/黑铁令既是章名也是真设定）", () => {
+    const s = sectionTitlesOf([
+      { title: "第一章 铁砧巷", content: "铁砧巷在灰江东岸，巷口的铁匠铺三年没灭过炉子。" },
+      { title: "第二章 黑铁令", content: "黑铁令是块巴掌大的铁牌，镇水司把它按在炉门上。" },
+      { title: "负面效果", content: "本章列出封炉带来的后果。" },
+    ]);
+    expect(s.has("铁砧巷")).toBe(false);
+    expect(s.has("黑铁令")).toBe(false);
+    expect(s.has("负面效果")).toBe(true);
   });
 });

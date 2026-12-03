@@ -169,6 +169,11 @@ export function gatherWorldEvidence(chapters: EvidenceChapter[], budget = 8000):
   const seen = new Set<string>();
   let total = 0;
   for (let ci = 0; ci < chapters.length && total < budget; ci++) {
+    // 节名进方括号当**定位上下文**，不是证据（借 LightRAG `prompt.py:105`：
+    // "Use it only as background… Do NOT extract entities from the section heading text itself"）。
+    // 百科/设定集的节标题（「负面效果」「第一部结局」「创作背景」）本身不是设定，
+    // 旧实现把它们当普通段落喂进去，模型就照着标题编一条——这一层先把语境说清。
+    const name = chapterLabel(chapters[ci] ?? { title: "", content: "" });
     for (const p of splitParas(chapters[ci]!.content)) {
       if (!WORLD_RE.test(p) || p.length < 12) continue;
       const key = p.slice(0, 24);
@@ -176,9 +181,45 @@ export function gatherWorldEvidence(chapters: EvidenceChapter[], budget = 8000):
       seen.add(key);
       const piece = p.slice(0, 220);
       if (total + piece.length > budget) break;
-      out.push(`【第${ci + 1}章】${piece}`);
+      out.push(`【第${ci + 1}章${name ? `·${name}` : ""}】${piece}`);
       total += piece.length;
     }
   }
   return out.join("\n");
+}
+
+/** 章名剥掉章号前缀当节名——「第一章 渡口」→「渡口」；「片段 3」这类自动编号不算节名 */
+function chapterLabel(ch: EvidenceChapter): string {
+  const t = (ch.title ?? "").trim();
+  if (!t || /^片段\s*\d+$/.test(t)) return "";
+  const bare = t.replace(/^(?:第[\d一二三四五六七八九十百零〇两]+[章节回卷篇]|Chapter\s*\d+|\d+[、.．])\s*/, "").trim();
+  return bare.length >= 2 && bare.length <= 14 ? bare : "";
+}
+
+/**
+ * 全书**只当标题、没进过正文**的节名集合。
+ *
+ * 用途：世界卡落库前判「这条是从节标题抽出来的」——百科里的「负面效果」「第一部结局」
+ * 「创作背景」都在这个集合里。旧做法是黑名单硬编码几个词（真机打回两次才补全），
+ * 现在改成**数据驱动**：集合来自本书自己的章节名，不用猜；换一本书不用改代码。
+ *
+ * 真机打回（2026-12-03 首次真跑）：只看「名字在章名集合里」会把**真设定**一起杀掉——
+ * 小说章名常常就是设定名（「第一章 铁砧巷」「第二章 黑铁令」），而那两条正是全书
+ * 最重要的地理与物品。所以判据必须加第二个条件：**这个名字在正文里从未作为句子
+ * 成分出现过**。百科的「负面效果」只以独立行存在；小说的「铁砧巷」一定进过句子
+ * （「铁砧巷在灰江东岸」）。两条都满足才是纯节标题。
+ */
+export function sectionTitlesOf(chapters: EvidenceChapter[]): Set<string> {
+  const body = chapters.map((c) => c.content ?? "").join("\n");
+  const s = new Set<string>();
+  for (const ch of chapters) {
+    const t = (ch.title ?? "").trim();
+    if (!t || /^片段\s*\d+$/.test(t)) continue;
+    // 去掉章号前缀：「第一章 渡口」→「渡口」；「第一部结局」整体保留（见下）
+    const bare = t.replace(/^(?:第[\d一二三四五六七八九十百零〇两]+[章节回卷篇]|Chapter\s*\d+|\d+[、.．])\s*/, "").trim();
+    if (bare.length < 2 || bare.length > 14) continue;
+    if (body.includes(bare)) continue; // 进过正文＝它是内容，不是纯标题
+    s.add(bare);
+  }
+  return s;
 }

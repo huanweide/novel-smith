@@ -27,7 +27,10 @@ import {
   gatherPlotEvidence,
   gatherWorldEvidence,
   isNameAsSubject,
+  sectionTitlesOf,
 } from "@/lib/import/evidence";
+import { buildGleanPrompt, mergeGlean, shouldGlean } from "@/lib/import/glean";
+import { buildGroundIndex, groundEntries } from "@/lib/import/grounding";
 import { decorateContent, revealKeys } from "@/core/parsing/reveal";
 
 export const maxDuration = 300;
@@ -305,10 +308,19 @@ export async function POST(request: Request) {
           }),
         );
 
-        // ── 5. 世界卡精修（1 次调用，失败重试 ≤2 次）：规则草稿 → 原文坐实的具体设定 ──
+        // ── 5. 世界卡精修：规则草稿 → 抽取 → 补漏 → 回核 → 落库 ──
         send({ type: "progress", stage: "world", message: "精修世界卡设定…", pct: 94 });
         const worldEvidence = gatherWorldEvidence(chapters);
+        // 全文核验索引（不是拿证据核）：证据只是喂给模型的采样，判定要对着整本书。
+        // 一次 O(字数) 建索，之后每条 O(内容长)——几百万字也就多几百毫秒。
+        const groundIdx = buildGroundIndex(fullText);
+        // 节标题集合来自本书自己的章节名（数据驱动，不是黑名单）
+        const sectionTitles = sectionTitlesOf(chapters);
+        const WORLD_LIMIT = 8;
         let worldRefined = 0;
+        let worldWeak = 0;
+        let worldGleaned = 0;
+        const worldDropped: string[] = [];
         // 兜底：设定词典一段都没命中时，用剧情采样顶上——同一批章节，零额外调用。
         // 静默跳过是旧账（真机：市井题材「铁砧巷/灰江/镇水司」全不在词典里，
         // 采样 0 段，世界卡 0 条，界面还什么都不说）。
@@ -320,26 +332,39 @@ export async function POST(request: Request) {
           send({ type: "progress", stage: "world", message: "设定词典未命中段落，改用剧情采样提炼世界卡…", pct: 93 });
         }
         {
+          // 提示词三处借鉴（都在 PROCESS/research-LLM解析/maxlearn 笔记里有原文行号）：
+          // ① 节标题只作背景——LightRAG `prompt.py:105` 明写不得从标题抽实体；
+          // ② 不要凑满——LightRAG `prompt.py:95-99` "Do not try to fill the limit"；
+          // ③ 写状态迁移而不是终态——mem0 v3 `prompts.py:612-619`
+          //    "Bad: 'prefers oat milk' / Good: 'switched from almond to oat after an allergy'"。
+          const worldRules =
+            `【时序铁律——同人开局按这个判定，不得偷懒】\n` +
+            `证据段带【第N章·节名】。方括号里的节名**只用于定位，不是设定本身**——\n` +
+            `绝不从节标题（「负面效果」「第一部结局」「创作背景」「角色介绍」这类）提炼条目。\n` +
+            `只有开局章节就存在、且当时的人能知道的设定才标 knownAtStart=true；\n` +
+            `后期才出现的组织、能力、人物、身份升级、终局形态与反转，一律 knownAtStart=false。\n` +
+            `isSpoiler=true 只给「结局才揭晓的真相/终局形态」；单纯后期登场的人物给 false。\n` +
+            `firstChapter 取证据里最早出现这个设定的章号，找不到给 null。\n` +
+            `【写法铁律】content 写「现在是什么样」，**若它和早先不一样，写明从什么变成什么**\n` +
+            `（换了首领、迁了地盘、废了旧规矩都要写出来——只写终态，后续注入会把十几章前的旧状态当现在）。\n` +
+            `最多 ${WORLD_LIMIT} 条，只写原文明确存在的设定；不写空泛的「这个世界很神奇」；\n` +
+            `**没有那么多就少给，不要为了凑满上限硬编**；一条都没有就给空数组。`;
+
+          const worldPrompt = (reject?: string, evidence = worldInput) =>
+            `你是小说世界观分析师。只从原文片段提炼真实设定，每条必须能在片段里找到依据。\n` +
+            `输出 JSON：{"entries":[{"title":"设定名","category":"geography|faction|power|organization|culture|item","keys":["触发词1","触发词2"],` +
+            `"content":"60-140字具体内容：这个设定是什么、怎么运转、原文里的具体表现",` +
+            `"knownAtStart":true/false,"firstChapter":最早出现的章号或null,"isSpoiler":true/false}]}\n` +
+            worldRules +
+            (reject ? `\n${reject}\n` : "") +
+            `\n${evidence}`;
+
           const worldRun = await callStableJson({
-            call: ({ temperature, reject }) =>
-              callLLM(
-                `你是小说世界观分析师。只从原文片段提炼真实设定，每条必须能在片段里找到依据。\n` +
-                  `输出 JSON：{"entries":[{"title":"设定名","category":"geography|faction|power|organization|culture|item","keys":["触发词1","触发词2"],` +
-                  `"content":"60-140字具体内容：这个设定是什么、怎么运转、原文里的具体表现",` +
-                  `"knownAtStart":true/false,"firstChapter":最早出现的章号或null,"isSpoiler":true/false}]}\n` +
-                  `【时序铁律——同人开局按这个判定，不得偷懒】\n` +
-                  `证据段带【第N章】。只有开局章节就存在、且当时的人能知道的设定才标 knownAtStart=true；\n` +
-                  `后期才出现的组织、能力、人物、身份升级、终局形态与反转，一律 knownAtStart=false。\n` +
-                  `isSpoiler=true 只给「结局才揭晓的真相/终局形态」；单纯后期登场的人物给 false。\n` +
-                  `firstChapter 取证据里最早出现这个设定的章号，找不到给 null。\n` +
-                  `最多 8 条，只写原文明确存在的设定；不写空泛的「这个世界很神奇」；没有就给空数组。\n` +
-                  (reject ? `${reject}\n` : "") +
-                  `\n${worldInput}`,
-                "import_refine_world",
-                temperature,
-              ),
+            call: ({ temperature, reject }) => callLLM(worldPrompt(reject), "import_refine_world", temperature),
             validate: checkWorldEntries,
           });
+
+          let entries = worldRun.ok ? worldRun.value : [];
 
           if (!worldRun.ok) {
             send({
@@ -350,8 +375,51 @@ export async function POST(request: Request) {
               }`,
               pct: 96,
             });
-          } else if (worldRun.value.length === 0) {
-            send({ type: "progress", stage: "world", message: "世界卡：原文采样里没提炼出可坐实的具体设定（规则草稿保留）", pct: 96 });
+          } else if (shouldGlean(entries.length, WORLD_LIMIT)) {
+            // ── 补漏：首轮没抽满才追一次（graphrag 默认 max_gleanings=1）──
+            send({
+              type: "progress",
+              stage: "world",
+              message: `世界卡首轮 ${entries.length} 条，追问一次漏掉的设定…`,
+              pct: 95,
+            });
+            const gleanRun = await callStableJson({
+              call: ({ temperature, reject }) =>
+                callLLM(
+                  buildGleanPrompt({
+                    existing: entries.map((e) => e.title),
+                    evidence: worldInput,
+                    limit: WORLD_LIMIT - entries.length,
+                    extra: `字段与上一轮完全一致（title/category/keys/content/knownAtStart/firstChapter/isSpoiler）。\n${worldRules}`,
+                  }) + (reject ? `\n${reject}` : ""),
+                  "import_refine_world_glean",
+                  // 追问不需要多轮试错：一次不成就收手，首轮结果照用
+                  0.25,
+                ),
+              validate: checkWorldEntries,
+              attempts: 1,
+            });
+            if (gleanRun.ok && gleanRun.value.length) {
+              const m = mergeGlean(entries, gleanRun.value, WORLD_LIMIT);
+              entries = m.merged;
+              worldGleaned = m.added.length;
+              send({
+                type: "progress",
+                stage: "world",
+                message:
+                  `补漏 +${m.added.length} 条` +
+                  (m.duplicates ? `（去重 ${m.duplicates} 条）` : "") +
+                  (m.improved ? `（补齐 ${m.improved} 条）` : "") +
+                  `，现 ${entries.length} 条`,
+                pct: 96,
+              });
+            }
+          }
+
+          if (entries.length === 0) {
+            if (worldRun.ok) {
+              send({ type: "progress", stage: "world", message: "世界卡：原文采样里没提炼出可坐实的具体设定（规则草稿保留）", pct: 96 });
+            }
           } else {
             const drafts = await prisma.lorebookEntry.findMany({
               where: { projectId, content: { contains: "导入原文自动识别" } },
@@ -362,11 +430,27 @@ export async function POST(request: Request) {
             // 注入时角色栏与世界书栏互相打架。
             const nameSet = new Set(cards.map((c) => c.name));
             let nameDropped = 0;
-            for (const e of worldRun.value) {
+            let headingDropped = 0;
+            const survivors = entries.filter((e) => {
               if (nameSet.has(e.title)) {
                 nameDropped += 1;
-                continue;
+                return false;
               }
+              // 节标题不是设定（数据驱动：本书自己的章名集合）
+              if (sectionTitles.has(e.title)) {
+                headingDropped += 1;
+                worldDropped.push(`${e.title}（这是节标题，不是设定）`);
+                return false;
+              }
+              return true;
+            });
+
+            // ── 接地回核：把每条对回全文，抓「原文没有的设定」──
+            const report = groundEntries(survivors, groundIdx);
+            for (const d of report.dropped) worldDropped.push(`${d.entry.title}（${d.why}）`);
+            worldWeak = report.weak.length;
+
+            for (const e of [...report.kept, ...report.weak]) {
               // 匹配已有草稿（同名/同触发词）→ 就地补内容；没有才新建
               const draft = drafts.find(
                 (d) => d.title === e.title || (Array.isArray(d.keys) && (d.keys as string[]).some((k) => e.keys.includes(k))),
@@ -387,11 +471,18 @@ export async function POST(request: Request) {
               }
               worldRefined += 1;
             }
-            if (nameDropped) {
+
+            const notes: string[] = [];
+            if (nameDropped) notes.push(`${nameDropped} 条是人物，已归到角色卡`);
+            if (headingDropped) notes.push(`${headingDropped} 条是节标题`);
+            if (report.dropped.length) notes.push(`${report.dropped.length} 条原文里查不到依据`);
+            if (worldWeak) notes.push(`${worldWeak} 条是归纳改写（已标弱依据）`);
+            if (report.keyFixed) notes.push(`${report.keyFixed} 条触发词改成设定名`);
+            if (notes.length) {
               send({
                 type: "progress",
                 stage: "world",
-                message: `${nameDropped} 条是人物，已归到角色卡（不重复进世界书）`,
+                message: `世界卡落库 ${worldRefined} 条：${notes.join("；")}`,
                 pct: 97,
               });
             }
@@ -407,11 +498,16 @@ export async function POST(request: Request) {
           failed,
           skipped,
           worldRefined,
+          worldGleaned,
+          worldWeak,
+          worldDropped,
           message:
             `精修完成：剧情线 ${plot.mainline ? "1" : "0"} 条，角色 ${refined.length}/${targets.length}` +
             (failed.length ? `（${failed.length} 个未成，保留规则草稿）` : "") +
             (skipped.length ? `，跳过 ${skipped.length} 张卡` : "") +
-            `，世界卡 ${worldRefined} 条`,
+            `，世界卡 ${worldRefined} 条` +
+            (worldGleaned ? `（补漏 +${worldGleaned}）` : "") +
+            (worldDropped.length ? `，核掉 ${worldDropped.length} 条无依据` : ""),
         });
         controller.close();
       } catch (err) {

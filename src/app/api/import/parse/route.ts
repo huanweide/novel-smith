@@ -14,7 +14,8 @@ import { countTokens } from "@/core/assembly/tokenizer";
 import { THREE_CARD_BOUNDARIES } from "@/core/settings";
 import { rateLimit, clientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { parseAIJson } from "@/lib/json-parser";
-import { decorateContent, normalizeReveal, revealKeys } from "@/core/parsing/reveal";
+import { decorateContent, normalizeReveal, revealKeys, stripRevealTag } from "@/core/parsing/reveal";
+import { buildGroundIndex, judgeEntry } from "@/lib/import/grounding";
 
 export const maxDuration = 300;
 
@@ -374,6 +375,17 @@ ${loreText}
 身份升级、终局形态与结局反转标 knownAtStart=false。isSpoiler 只给结局才揭晓的真相。
 本轮输入是采样文本，没有章号：firstChapter 找不到就给 null，不许猜章号。
 
+【节标题不是设定】
+「创作背景 / 角色介绍 / 负面效果 / 第一部结局 / 登场角色」这类短行是**节标题**，只用于定位。
+绝不从标题本身提炼一条设定——只有当正文里确实有具体内容支撑时，这个名字才配当一条词条。
+
+【写法——写现在的样子，也写怎么变成现在这样】
+content 写「现在是什么样」；如果它和早先不一样（换了首领、迁了地盘、废了旧规矩），
+写明**从什么变成什么**。只写终态，后续注入会把十几章前的旧状态当现在。
+
+【数量】
+高价值设定少就少给，**不要为了凑满上限硬编**；一条都没有就给空数组。
+
 【输出格式——纯JSON，无markdown】
 {"lore":[{"title":"","category":"geography|faction|magic_system|history|culture|creature|item|custom","keys":[],"content":"","knownAtStart":true,"firstChapter":null,"isSpoiler":false}],"style":{"povType":"third_person_limited","narrativeDistance":"medium","avgSentenceLength":25,"shortSentenceRatio":0.3,"longSentenceRatio":0.15,"dialogueRatio":0.35,"descriptionRatio":0.25,"actionRatio":0.25,"innerThoughtRatio":0.15,"tonalMarkers":{},"lexicalFeatures":{},"styleDescription":"","sampleText":""}}`;
 
@@ -485,6 +497,42 @@ ${loreText}
           await Promise.all([aPromise, bPromise]);
         }
 
+        // ── 接地回核（借 google/langextract `resolver.py:359-432` 的容错对齐思路）──
+        // 解析完立刻把每条设定对回原文：设定名在原文查不到、或内容在原文几乎无依据 → 不落库。
+        // 纯本地字符串比对（O(字数) 建索引 + 每条 O(内容长)），零额外 LLM 调用——
+        // 这一步能挡掉模型最毒的一种错误：从节标题（「负面效果」「第一部结局」）
+        // 或者名字的联想里凭空造一条设定，触发词编了、内容编了，注入时还永远不触发。
+        const loreDropped: { title: string; why: string }[] = [];
+        if (lore.length) {
+          const gIdx = buildGroundIndex(text);
+          const kept: Record<string, unknown>[] = [];
+          for (const l of lore) {
+            const title = String(l.title ?? "");
+            // 先剥时序标记再核——标记是我们自己加的，不该参与覆盖率
+            const content = stripRevealTag(String(l.content ?? ""));
+            const keys = Array.isArray(l.keys) ? (l.keys as unknown[]).map(String) : [];
+            const g = judgeEntry({ title, keys, content }, gIdx);
+            if (g.verdict === "fabricated") {
+              loreDropped.push({ title, why: g.why });
+              continue;
+            }
+            if (keys.length > 0 && g.keyHits === 0) l.keys = [title];
+            kept.push(l);
+          }
+          if (loreDropped.length) {
+            send({
+              type: "progress",
+              stage: "ground",
+              message: `接地回核：${loreDropped.length} 条设定在原文里查不到依据，已剔除（${loreDropped
+                .slice(0, 3)
+                .map((d) => d.title)
+                .join("、")}）`,
+              pct: 92,
+            });
+          }
+          lore = kept;
+        }
+
         // ── 去重 ──
         const charMap = new Map<string, Record<string, unknown>>();
         for (const c of chars) { const k = String(c.name || "").toLowerCase().trim(); if (k && !charMap.has(k)) charMap.set(k, c); }
@@ -508,7 +556,7 @@ ${loreText}
           extractedCharacters: finalChars,
           extractedLoreEntries: finalLore,
           extractedStyle: style,
-          meta: { importMode, chapterCount: 0, characterCount: finalChars.length, loreCount: finalLore.length, inputTokens: countTokens(text), rawCharCount: text.length, modelUsed: model, extractTimeSeconds: parseFloat(totalSec), totalTimeSeconds: parseFloat(totalSec), estimatedTotal: estimatedCount, failedChunks, skippedChunks, worldFailed, chunked: needsChunking, worldCoverage: needsChunking ? "sampled" : "full" },
+          meta: { importMode, chapterCount: 0, characterCount: finalChars.length, loreCount: finalLore.length, loreDropped: loreDropped.length, loreDroppedTitles: loreDropped.slice(0, 8).map((d) => d.title), inputTokens: countTokens(text), rawCharCount: text.length, modelUsed: model, extractTimeSeconds: parseFloat(totalSec), totalTimeSeconds: parseFloat(totalSec), estimatedTotal: estimatedCount, failedChunks, skippedChunks, worldFailed, chunked: needsChunking, worldCoverage: needsChunking ? "sampled" : "full" },
         });
         if (taskId) {
           void prisma.importTask.update({ where: { id: taskId }, data: { status: importStatus, progress: 100, result: { characters: finalChars, lore: finalLore, style, failedChunks, skippedChunks, worldFailed } as any } }).catch(() => {});
