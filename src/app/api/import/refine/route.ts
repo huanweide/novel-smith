@@ -28,6 +28,7 @@ import {
   gatherWorldEvidence,
   isNameAsSubject,
 } from "@/lib/import/evidence";
+import { decorateContent, revealKeys } from "@/core/parsing/reveal";
 
 export const maxDuration = 300;
 
@@ -324,7 +325,13 @@ export async function POST(request: Request) {
               callLLM(
                 `你是小说世界观分析师。只从原文片段提炼真实设定，每条必须能在片段里找到依据。\n` +
                   `输出 JSON：{"entries":[{"title":"设定名","category":"geography|faction|power|organization|culture|item","keys":["触发词1","触发词2"],` +
-                  `"content":"60-140字具体内容：这个设定是什么、怎么运转、原文里的具体表现"}]}\n` +
+                  `"content":"60-140字具体内容：这个设定是什么、怎么运转、原文里的具体表现",` +
+                  `"knownAtStart":true/false,"firstChapter":最早出现的章号或null,"isSpoiler":true/false}]}\n` +
+                  `【时序铁律——同人开局按这个判定，不得偷懒】\n` +
+                  `证据段带【第N章】。只有开局章节就存在、且当时的人能知道的设定才标 knownAtStart=true；\n` +
+                  `后期才出现的组织、能力、人物、身份升级、终局形态与反转，一律 knownAtStart=false。\n` +
+                  `isSpoiler=true 只给「结局才揭晓的真相/终局形态」；单纯后期登场的人物给 false。\n` +
+                  `firstChapter 取证据里最早出现这个设定的章号，找不到给 null。\n` +
                   `最多 8 条，只写原文明确存在的设定；不写空泛的「这个世界很神奇」；没有就给空数组。\n` +
                   (reject ? `${reject}\n` : "") +
                   `\n${worldInput}`,
@@ -364,14 +371,18 @@ export async function POST(request: Request) {
               const draft = drafts.find(
                 (d) => d.title === e.title || (Array.isArray(d.keys) && (d.keys as string[]).some((k) => e.keys.includes(k))),
               );
+              // 时序标记随 content 前缀 + keys 落库（不新增 Prisma 列）：
+              // 正文注入只看「开局可知」的卡，后期卡留在作者窗与全量资料里。
+              const content = decorateContent(e.content, e.reveal);
+              const keys = [...e.keys, ...revealKeys(e.reveal)];
               if (draft) {
                 await prisma.lorebookEntry.update({
                   where: { id: draft.id },
-                  data: { content: e.content, category: e.category, keys: e.keys },
+                  data: { content, category: e.category, keys },
                 });
               } else {
                 await prisma.lorebookEntry.create({
-                  data: { projectId, title: e.title, category: e.category, keys: e.keys, content: e.content },
+                  data: { projectId, title: e.title, category: e.category, keys, content },
                 });
               }
               worldRefined += 1;

@@ -14,6 +14,7 @@ import { countTokens } from "@/core/assembly/tokenizer";
 import { THREE_CARD_BOUNDARIES } from "@/core/settings";
 import { rateLimit, clientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { parseAIJson } from "@/lib/json-parser";
+import { decorateContent, normalizeReveal, revealKeys } from "@/core/parsing/reveal";
 
 export const maxDuration = 300;
 
@@ -53,7 +54,20 @@ function normChar(c: Record<string, unknown>): Record<string, unknown> {
 }
 
 function normLore(l: Record<string, unknown>): Record<string, unknown> {
-  return { title: String(l.title || ""), category: String(l.category || "custom"), keys: Array.isArray(l.keys) ? l.keys.filter((k: unknown) => typeof k === "string") : [String(l.title || "")], content: String(l.content || ""), subFields: (typeof l.subFields === "object" && l.subFields !== null && !Array.isArray(l.subFields)) ? l.subFields : {} };
+  const title = String(l.title || "");
+  const rawContent = String(l.content || "");
+  // parse 阶段没有章号（请求体只有 rawText），时序字段只做初判；
+  // 标记直接写进 content 前缀与 keys，这样 commit 不认识新字段也不会丢。
+  const reveal = normalizeReveal(l, { text: `${title}。${rawContent}` });
+  const keys = Array.isArray(l.keys) ? l.keys.filter((k: unknown) => typeof k === "string") as string[] : [title];
+  return {
+    title,
+    category: String(l.category || "custom"),
+    keys: [...keys, ...revealKeys(reveal)],
+    content: decorateContent(rawContent, reveal),
+    reveal,
+    subFields: (typeof l.subFields === "object" && l.subFields !== null && !Array.isArray(l.subFields)) ? l.subFields : {},
+  };
 }
 
 // ─── 角色边界扫描 ──────────────────────────────
@@ -354,8 +368,14 @@ ${THREE_CARD_BOUNDARIES}
 【设定文本】
 ${loreText}
 
+【时序判定——同人开局按这个走】
+每条设定额外输出 knownAtStart / firstChapter / isSpoiler。
+开局时就存在、当时的人能知道的设定标 knownAtStart=true；后期才出现的组织、能力、人物、
+身份升级、终局形态与结局反转标 knownAtStart=false。isSpoiler 只给结局才揭晓的真相。
+本轮输入是采样文本，没有章号：firstChapter 找不到就给 null，不许猜章号。
+
 【输出格式——纯JSON，无markdown】
-{"lore":[{"title":"","category":"geography|faction|magic_system|history|culture|creature|item|custom","keys":[],"content":""}],"style":{"povType":"third_person_limited","narrativeDistance":"medium","avgSentenceLength":25,"shortSentenceRatio":0.3,"longSentenceRatio":0.15,"dialogueRatio":0.35,"descriptionRatio":0.25,"actionRatio":0.25,"innerThoughtRatio":0.15,"tonalMarkers":{},"lexicalFeatures":{},"styleDescription":"","sampleText":""}}`;
+{"lore":[{"title":"","category":"geography|faction|magic_system|history|culture|creature|item|custom","keys":[],"content":"","knownAtStart":true,"firstChapter":null,"isSpoiler":false}],"style":{"povType":"third_person_limited","narrativeDistance":"medium","avgSentenceLength":25,"shortSentenceRatio":0.3,"longSentenceRatio":0.15,"dialogueRatio":0.35,"descriptionRatio":0.25,"actionRatio":0.25,"innerThoughtRatio":0.15,"tonalMarkers":{},"lexicalFeatures":{},"styleDescription":"","sampleText":""}}`;
 
           const resB = await callFlash(
             dsConfigB,

@@ -17,6 +17,7 @@
  * 这也是为什么它能复用现有整条建本链而不需要新后端。
  */
 import type { AdoptedItem } from "@/core/explore/types";
+import { LATER_MARK, OPENING_MARK } from "@/core/parsing/reveal";
 
 export const FANFIC_PRESET_ID = "lotm-fanfic";
 export const FANFIC_PRESET_TITLE = "诡秘之主 · 同人开演";
@@ -260,7 +261,14 @@ export const FANFIC_PRESET_STATS = {
 
 /** 完整的预设卡片集合（原作角色 + 世界设定 + 蝴蝶效应规则 + 脉络锚点） */
 export function buildFanficAdopted(): AdoptedItem[] {
-  return [...CHARACTERS, ...WORLD, BUTTERFLY_RULE_CARD, ...THREADS];
+  const all = [...CHARACTERS, ...WORLD, BUTTERFLY_RULE_CARD, ...THREADS];
+  // 角色卡补时序标记：开局在场 4 人只带开局形态，其余 8 人留世界书等人去遇见。
+  // 预设卡本身已经只写开局那一刻的身份与位置，这里只加标记供闸门与界面分组。
+  return all.map((c) => {
+    if (c.kind !== "character") return c;
+    const present = (c.keys ?? []).includes(FANFIC_PRESENT_KEY);
+    return { ...c, keys: [...(c.keys ?? []), present ? OPENING_MARK : LATER_MARK] };
+  });
 }
 
 /** 取得一条脉络锚点卡，用于把用户自定义开局节点替换进去 */

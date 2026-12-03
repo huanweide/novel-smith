@@ -13,6 +13,7 @@ import type { AdoptedItem } from "@/core/explore/types";
 import type { ParsedCharacter, ParsedLoreEntry } from "@/core/settings/parser";
 import type { ParsedBundle } from "@/core/parsing/unified";
 import { bundleToAdopted } from "@/core/parsing/unified";
+import { decorateContent, isOpeningKnown, revealKeys, type RevealInfo } from "@/core/parsing/reveal";
 import {
   buildFanficAdopted,
   customRoleCard,
@@ -31,6 +32,8 @@ export interface ImportedCharacter {
   storyLine?: string;
   /** 是否开场就在场（用户可勾；默认按 role 判断） */
   present?: boolean;
+  /** 时序判据：后期人物即使被勾了在场也不放行 */
+  reveal?: RevealInfo;
   /** 是否采纳进这次同人（默认 true） */
   selected?: boolean;
 }
@@ -40,6 +43,8 @@ export interface ImportedLore {
   category?: string;
   keys?: string[];
   content?: string;
+  /** 后期揭示的设定带标记，不进开局正文 */
+  reveal?: RevealInfo;
   selected?: boolean;
 }
 
@@ -83,35 +88,43 @@ export function characterToAdopted(c: ImportedCharacter): AdoptedItem {
   if (c.background) lines.push(`人设：${c.background}`);
   if (c.storyLine) lines.push(`原作位置：${c.storyLine}`);
   lines.push("（以上来自原作解析，仅作人设与位置参考；具体剧情不写入世界。）");
+  const m = c.reveal;
   return {
     id: `imported-char-${c.name}`,
     step: "protagonist",
     title: c.name,
-    content: lines.join("\n"),
+    content: m ? decorateContent(lines.join("\n"), m) : lines.join("\n"),
     timestamp: 1,
     kind: "character",
-    keys: [c.name, ...(c.aliases ?? []), ...(c.present ? [FANFIC_PRESENT_KEY] : [])].slice(0, 8),
+    keys: [
+      c.name,
+      ...(c.aliases ?? []),
+      ...(m ? revealKeys(m) : []),
+      ...(c.present && (!m || m.knownAtStart) ? [FANFIC_PRESENT_KEY] : []),
+    ].slice(0, 12),
   };
 }
 
 /** 解析结果里的世界设定 → 同人卡片 */
 export function loreToAdopted(l: ImportedLore): AdoptedItem {
+  const m = l.reveal;
   return {
     id: `imported-lore-${l.title}`,
     step: "worldview",
     title: l.title,
-    content: l.content ?? "",
+    content: m ? decorateContent(l.content ?? "", m) : (l.content ?? ""),
     timestamp: 1,
     kind: "world",
     category: l.category || "custom",
-    keys: (l.keys ?? []).slice(0, 8),
+    keys: [...(l.keys ?? []), ...(m ? revealKeys(m) : [])].slice(0, 12),
   };
 }
 
 /**
  * 开场在场闸门（纯函数，可单测）：
- * 只有打了「开场在场」标记的原作角色 + 玩家自创角色 + 玩家指定扮演的人进角色池；
+ * 只有打了「开场在场」标记、且时序判据允许的原作角色 + 玩家自创角色 + 玩家指定扮演的人进角色池；
  * 其余角色改挂 world/category=character 留世界书——人设有据可查，但开场不会一起冒出来。
+ * 后期人物即使被误勾「开场在场」也不放行：开场就相遇会让渐进式剧情直接穿帮。
  */
 export function gateOpeningCast(cards: AdoptedItem[], playAs?: string): AdoptedItem[] {
   return cards.map((c) => {
@@ -119,7 +132,8 @@ export function gateOpeningCast(cards: AdoptedItem[], playAs?: string): AdoptedI
     const present = (c.keys ?? []).includes(FANFIC_PRESENT_KEY);
     const isCustom = c.id.includes(":custom-");
     const isPlayAs = Boolean(playAs?.trim()) && c.title.includes(playAs!.trim());
-    if (present || isCustom || isPlayAs) return c;
+    const openingKnown = isOpeningKnown(c);
+    if (openingKnown && (present || isCustom || isPlayAs)) return c;
     return { ...c, kind: "world" as const, category: c.category || "character" };
   });
 }

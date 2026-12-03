@@ -180,3 +180,5 @@ node_modules/
 # 本地构建/服务日志（不进仓）
 .build-log.txt
 .server.log
+
+.test-log.txt

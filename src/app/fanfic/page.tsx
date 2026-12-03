@@ -72,6 +72,8 @@ export default function FanficPage() {
   const [addText, setAddText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLDivElement>(null);
+  // 开局节点存在 ref 里，避免改一个字就把实时解析的回调换掉、反复触发解析
+  const openingRef = useRef(FANFIC_DEFAULT_OPENING);
 
   // 同人需求
   const [titleTouched, setTitleTouched] = useState(false);
@@ -82,6 +84,12 @@ export default function FanficPage() {
   const [direction, setDirection] = useState("");
   const [customs, setCustoms] = useState<Array<{ name: string; description: string }>>([]);
   const [confirmedCast, setConfirmedCast] = useState<string[]>([]);
+
+  useEffect(() => {
+    openingRef.current = [landingPlace.trim(), openingNode.trim(), FANFIC_DEFAULT_OPENING]
+      .filter(Boolean)
+      .join(" · ");
+  }, [landingPlace, openingNode]);
 
   const [entering, setEntering] = useState<"novel" | "game" | null>(null);
 
@@ -111,7 +119,7 @@ export default function FanficPage() {
       const res = await fetch("/api/parsing/unified", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: src.slice(0, 200_000) }),
+        body: JSON.stringify({ text: src.slice(0, 200_000), openingText: openingRef.current }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok || !data.bundle) {
@@ -121,18 +129,24 @@ export default function FanficPage() {
       const next = data.bundle as ParsedBundle;
       setBundle((prev) => (merge && prev ? mergeBundles(prev, next) : next));
 
-      const nextChars: ImportedCharacter[] = next.characters.map((c) => ({
-        name: c.name,
-        role: c.role,
-        background: c.background,
-        present: c.role === "protagonist",
-        selected: true,
-      }));
+      const nextChars: ImportedCharacter[] = next.characters.map((c) => {
+        const r = next.reveal?.[`char:${c.name}`];
+        return {
+          name: c.name,
+          role: c.role,
+          background: c.background,
+          // 后期人物即使 role=protagonist 也不给开场在场——渐进式剧情的第一道闸
+          present: c.role === "protagonist" && r?.knownAtStart !== false,
+          reveal: r,
+          selected: true,
+        };
+      });
       const nextLore: ImportedLore[] = next.loreEntries.map((l) => ({
         title: l.title,
         category: l.category,
         keys: l.keys,
         content: l.content,
+        reveal: next.reveal?.[`lore:${l.title}`],
         selected: true,
       }));
       setChars((prev) => (merge ? mergeBy(prev, nextChars, (c) => c.name) : nextChars));
@@ -524,6 +538,9 @@ export default function FanficPage() {
                 <div className="mb-1.5 flex items-center justify-between text-[10.5px] text-[var(--nv-text-muted)]">
                   <span>
                     已提取：角色 {selectedChars}/{chars.length} · 世界 {selectedLore}/{lore.length}
+                    {chars.some((c) => c.reveal?.knownAtStart === false) || lore.some((l) => l.reveal?.knownAtStart === false)
+                      ? ` · 后期揭示 ${chars.filter((c) => c.reveal?.knownAtStart === false).length + lore.filter((l) => l.reveal?.knownAtStart === false).length} 条（不进开局正文）`
+                      : ""}
                   </span>
                   <span>取消勾选 = 不带进这次同人</span>
                 </div>
@@ -546,17 +563,27 @@ export default function FanficPage() {
                             <span className="rounded bg-[var(--nv-surface-3)] px-1.5 py-0.5 text-[9.5px] text-[var(--nv-text-tertiary)]">
                               {ROLE_LABEL[c.role ?? ""] ?? c.role ?? "角色"}
                             </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[9.5px] ${
+                                c.reveal?.knownAtStart === false
+                                  ? "bg-[var(--nv-surface-3)] text-[var(--nv-accent)]"
+                                  : "bg-[var(--nv-surface-3)] text-[var(--nv-text-tertiary)]"
+                              }`}
+                            >
+                              {c.reveal?.isSpoiler ? "终局人物" : c.reveal?.knownAtStart === false ? "后期登场" : "开局在场"}
+                            </span>
                             <label className="ml-auto flex items-center gap-1 text-[9.5px] text-[var(--nv-text-muted)]">
                               <input
                                 type="checkbox"
                                 checked={c.present !== false}
+                                disabled={c.reveal?.knownAtStart === false}
                                 onChange={(e) =>
                                   setChars((prev) => prev.map((x, j) => (j === i ? { ...x, present: e.target.checked } : x)))
                                 }
                                 aria-label={`${c.name} 开场在场`}
-                                className="accent-[var(--nv-accent)]"
+                                className="accent-[var(--nv-accent)] disabled:opacity-40"
                               />
-                              开场在场
+                              {c.reveal?.knownAtStart === false ? "后期人物" : "开场在场"}
                             </label>
                           </div>
                           <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed text-[var(--nv-text-tertiary)]">
@@ -585,6 +612,11 @@ export default function FanficPage() {
                           <span className="rounded bg-[var(--nv-surface-3)] px-1.5 py-0.5 text-[9.5px] text-[var(--nv-text-tertiary)]">
                             {l.category || "设定"}
                           </span>
+                          {l.reveal?.knownAtStart === false && (
+                            <span className="rounded bg-[var(--nv-surface-3)] px-1.5 py-0.5 text-[9.5px] text-[var(--nv-accent)]">
+                              {l.reveal.isSpoiler ? "终局形态" : "后期揭示"}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed text-[var(--nv-text-tertiary)]">
                           {l.content || "（空）"}

@@ -307,7 +307,12 @@ export function buildSagaPayload(
       background: card.content || "",
     });
   };
-  for (const c of pick(list, ["protagonist"])) pushCharacter(c, c === protagonist);
+  // 闸门补丁：同人页把后期人物降级成 kind="world" 后，若这里只看 step 不看 kind，
+  // 它们会借 protagonist 这个 step 绕回开场角色池（真机：导入的原作人物全员登场）。
+  for (const c of pick(list, ["protagonist"])) {
+    // kind 缺省的旧卡片仍按原口径放行，只挡明确降成 world 的后期人物
+    if (!c.kind || c.kind === "character") pushCharacter(c, c === protagonist);
+  }
   for (const c of list) {
     if (c.step === "protagonist") continue;
     if (detectCardKind({ kind: c.kind, title: c.title, content: c.content, step: c.step }) === "character") {

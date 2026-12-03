@@ -27,6 +27,14 @@ import {
 import { isNameAsSubject } from "@/lib/import/evidence";
 import { chainFromLoreTitles, formatGeoChain, parseGeoChain } from "@/core/game/geo-chain";
 import { FANFIC_PRESENT_KEY } from "@/core/game/fanfic-preset";
+import {
+  decorateContent,
+  normalizeReveal,
+  OPENING_REVEAL,
+  revealKeys,
+  splitRevealText,
+  type RevealInfo,
+} from "@/core/parsing/reveal";
 
 /* ────────────────────────── 统一数据契约 ────────────────────────── */
 
@@ -55,6 +63,11 @@ export interface ParsedBundle {
   storylines: ParsedStorylineDraft[];
   /** 未兑现的账（伏笔）——下一章要顺着写的东西 */
   hooks: string[];
+  /**
+   * 时序注解：key 形如 char:名字 / lore:标题 / time:章:题 / story:题。
+   * 作者窗看全量，开局正文只放行 knownAtStart 的条目——后期能力与终局人物不提前出现。
+   */
+  reveal: Record<string, RevealInfo>;
   digest: { timeline: string; storyline: string };
   meta: { chapters: number; words: number; elapsedMs: number };
 }
@@ -67,6 +80,7 @@ export function emptyBundle(): ParsedBundle {
     timeline: [],
     storylines: [],
     hooks: [],
+    reveal: {},
     digest: { timeline: "", storyline: "" },
     meta: { chapters: 0, words: 0, elapsedMs: 0 },
   };
@@ -312,7 +326,7 @@ function toStorylines(assets: ExtractedAssets, chapters: ParsedChapter[], timeli
 
 /* ────────────────────────── 对外唯一入口 ────────────────────────── */
 
-export function buildParsedBundle(text: string): ParsedBundle {
+export function buildParsedBundle(text: string, opts: { openingText?: string } = {}): ParsedBundle {
   const t0 = Date.now();
   const chapters = textToChapters(text);
   if (!chapters.length) return emptyBundle();
@@ -344,14 +358,77 @@ export function buildParsedBundle(text: string): ParsedBundle {
     const prev = byName.get(c.name);
     if (!prev || c.background.length > prev.background.length) byName.set(c.name, c);
   }
+  // 两路合并后再清一次半截名字：rules 路也可能给出「莫雷蒂」这类切片。
+  const allNames = [...byName.keys()];
+  for (const n of allNames) {
+    // 「莫雷蒂后」这类切片的共同点是尾巴挂虚词，真名不会这么起。
+    if (/后$|来$|时$|的$|说$|在$|把$|从$|被$/.test(n)) byName.delete(n);
+    if (allNames.some((o) => o !== n && o.length - n.length >= 2 && o.includes(n))) byName.delete(n);
+  }
   let characters = [...byName.values()];
+  const storylines = toStorylines(assets, chapters, timeline);
+  // 时序注解：规则层只靠章号 + 终局词判，不依赖 LLM。
+  // 角色只看名字首次出现的章节——背景里写了「序列0」不代表开局就身处序列0，
+  // 那是后期形态，应该拆成后期卡而不是把人整张判成剧透。
+  const reveal: Record<string, RevealInfo> = {};
+  for (const c of characters) {
+    const ch = chapters.find((x) => x.content.includes(c.name));
+    const at = ch ? chapters.indexOf(ch) + 1 : null;
+    // 百科式人物表把全书人物都写在第一章，光靠章号会全判开局；
+    // 取名字所在的那句话，「尚未与主角碰面 / 不在廷根开场」这类提示才认得出后期人物。
+    const sentences = ch?.content.split(/(?<=[。！？\n])/) ?? [];
+    const hit = sentences.findIndex((s) => s.includes(c.name));
+    // 百科式人物条常把「开局位置：贝克兰德」写在名字那句的下一句，
+    // 只看命中句会把后期人物误判开局。
+    const around = hit >= 0 ? sentences.slice(hit, hit + 2).join("") : "";
+    const mark = normalizeReveal(
+      { firstChapter: at || null },
+      // 角色背景常写「后来成为序列0」——那是后期形态，不能把人整张判成剧透；
+      // 但「尚未与主角碰面 / 不在开局地点」这类提示必须拦住。
+      { text: `${c.background} ${around}`, totalChapters: chapters.length, ignoreEndgame: true },
+    );
+    // 百科把全书人物都塞在「角色介绍」一节，章号全等于 1。改看地点：
+    // 角色所在句明确写了开局节点里没有的地方（贝克兰德/外海/神弃之地），
+    // 说明此时他在别处，只能在世界书里等人去遇见，不能进开场池。
+    const openingText = (opts.openingText ?? "").trim();
+    if (openingText && around) {
+      const places = [
+        ...[...around.matchAll(/[\u4e00-\u9fa5]{2,8}(?:市|城|群岛|王国|帝国|教会|学院|大学|港|海域)/g)].map((m) => m[0]!),
+        ...[...around.matchAll(/(?:位置|所在|驻地|来自)[：:]?\s*([\u4e00-\u9fa5]{2,8})/g)].map((m) => m[1]!),
+      ];
+      if (places.some((p) => !openingText.includes(p))) {
+        mark.knownAtStart = false;
+        mark.stage = mark.isSpoiler ? "endgame" : "later";
+      }
+    }
+    reveal[`char:${c.name}`] = mark;
+  }
+  for (const l of loreEntries) {
+    // 规则草稿的 content 是占位句（「出现约 N 次，详情待补」），不含判据；
+    // 必须读该词条在原文里的那一句，否则「后期才成立」的组织会被判开局已知。
+    const sourceLine = chapters.flatMap((c) => c.content.split(/(?<=[。！？\n])/)).find((s) => s.includes(l.title)) ?? "";
+    reveal[`lore:${l.title}`] = normalizeReveal(
+      {},
+      { text: `${l.title}。${l.content} ${sourceLine}`, totalChapters: chapters.length },
+    );
+  }
+  for (const t of timeline) {
+    reveal[`time:${t.chapter}:${t.title}`] = normalizeReveal(
+      { firstChapter: t.chapter },
+      { text: t.title, totalChapters: chapters.length },
+    );
+  }
+  for (const s of storylines) {
+    reveal[`story:${s.title}`] = normalizeReveal({}, { text: `${s.title}。${s.description}`, totalChapters: chapters.length });
+  }
   return {
     characters,
     loreEntries,
     geoChain: toGeoChain(text, loreEntries),
     timeline,
-    storylines: toStorylines(assets, chapters, timeline),
+    storylines,
     hooks: assets.commitments.map((c) => c.description).slice(0, 20),
+    reveal,
     digest: { timeline: assets.timelineDigest, storyline: assets.storylineDigest },
     meta: {
       chapters: chapters.length,
@@ -378,29 +455,37 @@ export function bundleToAdopted(
   parts: { characters?: boolean; lore?: boolean; map?: boolean; timeline?: boolean; storylines?: boolean } = {},
 ): AdoptedItem[] {
   const want = (k: keyof typeof parts): boolean => parts[k] !== false;
+  const markOf = (key: string): RevealInfo => bundle.reveal?.[key] ?? OPENING_REVEAL;
   const cards: AdoptedItem[] = [];
   if (want("characters")) bundle.characters.forEach((c, i) => {
+    const m = markOf(`char:${c.name}`);
+    // 开场角色只写开局形态：预设/百科常把「序列0」「结局」写进同一段，
+    // 整段注入会让开局就拥有终局能力。后期人物卡保留全文，留作者窗可读。
+    const openingOnly = splitRevealText(c.background).opening;
+    const body = m.knownAtStart && openingOnly ? openingOnly : c.background;
     cards.push({
       id: `bundle-char-${c.name}`,
       step: i === 0 ? "protagonist" : "worldview",
       title: c.name,
-      content: `名字：${c.name}。${c.background || "（原作未提供更多描述）"}\n定位：${c.role}。`,
+      content: decorateContent(`名字：${c.name}。${body || "（原作未提供更多描述）"}\n定位：${c.role}。`, m),
       timestamp: 1,
       kind: "character",
       category: c.role === "antagonist" ? "character" : undefined,
-      keys: [c.name, ...c.aliases, ...(i === 0 ? [FANFIC_PRESENT_KEY] : [])],
+      // 只有开局可知的第一位角色进开场池；后期人物即使排第一也不放行
+      keys: [c.name, ...c.aliases, ...revealKeys(m), ...(i === 0 && m.knownAtStart ? [FANFIC_PRESENT_KEY] : [])],
     });
   });
   if (want("lore")) for (const l of bundle.loreEntries) {
+    const m = markOf(`lore:${l.title}`);
     cards.push({
       id: `bundle-lore-${l.title}`,
       step: l.category === "geography" ? "map" : "worldview",
       title: l.title,
-      content: l.content,
+      content: decorateContent(l.content, m),
       timestamp: 1,
       kind: "world",
       category: l.category,
-      keys: l.keys,
+      keys: [...l.keys, ...revealKeys(m)],
     });
   }
   if (want("map") && bundle.geoChain) {
@@ -416,27 +501,29 @@ export function bundleToAdopted(
     });
   }
   if (want("timeline")) for (const t of bundle.timeline.slice(0, 12)) {
+    const m = markOf(`time:${t.chapter}:${t.title}`);
     cards.push({
       id: `bundle-timeline-${t.chapter}-${t.title}`,
       step: "plot_thread",
       title: `时间线 · ${t.title}`,
-      content: `${t.summary}\n（原作脉络锚点，可被蝴蝶效应改写）`,
+      content: decorateContent(`${t.summary}\n（原作脉络锚点，可被蝴蝶效应改写）`, m),
       timestamp: 1,
       kind: "world",
       category: "story",
-      keys: [t.title.slice(0, 12), "时间线"],
+      keys: [t.title.slice(0, 12), "时间线", ...revealKeys(m)],
     });
   }
   if (want("storylines")) for (const s of bundle.storylines.slice(0, 10)) {
+    const m = markOf(`story:${s.title}`);
     cards.push({
       id: `bundle-story-${s.title}`,
       step: "plot_thread",
       title: `${s.type === "main" ? "主线" : s.type === "thread" ? "未了之线" : "分线"} · ${s.title}`,
-      content: `${s.description}\n（脉络不是剧本，玩家改变成因即按蝴蝶效应演化）`,
+      content: decorateContent(`${s.description}\n（脉络不是剧本，玩家改变成因即按蝴蝶效应演化）`, m),
       timestamp: 1,
       kind: "world",
       category: "story",
-      keys: [s.title.slice(0, 12), "剧情走向"],
+      keys: [s.title.slice(0, 12), "剧情走向", ...revealKeys(m)],
     });
   }
   return cards;
@@ -482,13 +569,23 @@ function fallbackCharacters(text: string): ParsedCharacter[] {
   // 小说格式：名字 + 状语 + 动词（真机短篇全靠这条）
   for (const m of String(text).matchAll(PERSON_ANCHOR)) {
     const raw = m[1]!;
+    // 带中点的全名（克莱恩·莫雷蒂）已由百科人物行认出，这里再切片
+    // 只会造出「莫雷蒂后」这种半截名字——整段跳过。
+    if (raw.includes("·")) continue;
     for (const name of [raw.slice(0, 2), raw.slice(0, 3), raw.slice(0, 4)]) {
       if (NOT_A_PERSON.test(name) || !isPlausibleName(name)) continue;
       if (!isNameAsSubject(text, name)) continue;
       add(name);
     }
   }
+  // 长名优先：中点全名「克莱恩·莫雷蒂」会把「莫雷」「莫雷蒂」也切进候选，
+  // 只留更长的那个——同一个人的半截名字进角色卡比漏掉更糟（真机打回）。
+  const names = [...found.keys()];
+  const kept = names.filter(
+    (n) => !names.some((other) => other !== n && other.length - n.length >= 2 && other.includes(n)),
+  );
   return [...found.entries()]
+    .filter(([n]) => kept.includes(n))
     .sort((a, b) => b[1] - a[1])
     .slice(0, 12)
     .map(([name, n], i) => ({
@@ -527,6 +624,8 @@ export function mergeBundles(base: ParsedBundle, extra: ParsedBundle): ParsedBun
     timeline: uniq(base.timeline, extra.timeline, (t) => `${t.chapter}-${t.title}`),
     storylines: uniq(base.storylines, extra.storylines, (s) => s.title),
     hooks: uniq(base.hooks, extra.hooks, (h) => h),
+    // 时序注解同源合并：先来的判定优先（同名不覆盖），新增段落的判定按 key 补进
+    reveal: { ...extra.reveal, ...base.reveal },
     geoChain: [...new Set([base.geoChain, extra.geoChain].filter(Boolean).flatMap((s) => s.split("｜")))].join("｜"),
     digest: {
       timeline: [base.digest.timeline, extra.digest.timeline].filter(Boolean).join("\n"),

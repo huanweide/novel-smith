@@ -175,7 +175,16 @@ export function checkCharacterDossier(raw: unknown): Verdict<CharacterDossier> {
   return { ok: true, value: dossier };
 }
 
-export type WorldEntry = { title: string; category: string; keys: string[]; content: string };
+import { normalizeReveal, type RevealInfo } from "@/core/parsing/reveal";
+
+export type WorldEntry = {
+  title: string;
+  category: string;
+  keys: string[];
+  content: string;
+  /** 时序判据：后期形态不进开局正文 */
+  reveal: RevealInfo;
+};
 
 const WORLD_CATEGORIES = ["geography", "faction", "power", "organization", "culture", "item"] as const;
 
@@ -203,6 +212,9 @@ export function checkWorldEntries(raw: unknown): Verdict<WorldEntry[]> {
       category: WORLD_CATEGORIES.includes(cat as (typeof WORLD_CATEGORIES)[number]) ? cat : "culture",
       keys: Array.isArray(it.keys) ? it.keys.map(str).filter(Boolean).slice(0, 4) : [title],
       content,
+      // 模型给的时序字段只当判定，规则层再用终局词复核一遍——
+      // 「克莱恩开局就序列0」这种错标必须在这里挡住，不能靠界面遮。
+      reveal: normalizeReveal(it, { text: `${title}。${content}` }),
     });
   }
   if (entries.length === 0) {

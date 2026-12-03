@@ -202,7 +202,10 @@ describe("世界书选卡 · node 路径与游戏本共用一套", () => {
     expect(engine).toContain("sagaCardPool(");
     expect(engine).toContain("pickSagaLore(");
     expect(engine).toContain("skipWorldCards: true");
-    expect(engine).toContain("selectByDepthKeys(loreAll, loreTicket, { max: 15, fallback: 3 })");
+    // 同人信息差闸门：正文选卡只能从「开局可知」的池子里取，后期卡留作者窗
+    expect(engine).toContain("const loreForText = loreAll.filter(");
+    expect(engine).toContain("selectByDepthKeys(loreForText, loreTicket, { max: 15, fallback: 3 })");
+    expect(engine).toContain("const openingLorePool = loreEntries.filter(");
     expect(engine).toContain("const openingLore = selectByDepthKeys(");
     expect(engine).toContain("fallback: 5,");
     // 开局票据用「章节纲 + 玩家设定 + 前传简介 + 原正文开头」，不是裸取前 15 条
@@ -213,7 +216,7 @@ describe("世界书选卡 · node 路径与游戏本共用一套", () => {
   it("接线：node 路径不再 take:15 截断，且真的调了选卡函数", () => {
     const engine = read("src/core/game/game-engine.ts");
     expect(engine).toMatch(/getApprovedLore\(prisma, projectId, \{\s*take: 200,/);
-    expect(engine).toContain("selectByDepthKeys(loreAll, loreTicket, { max: 15, fallback: 3 })");
+    expect(engine).toContain("selectByDepthKeys(loreForText, loreTicket, { max: 15, fallback: 3 })");
     expect(engine).not.toContain("getApprovedLore(prisma, projectId, { take: 15 })");
     // 三处（世界卡 / 世界书 / 小说正文）不许各写一份选法
     const wc = read("src/core/game/narrative/worldcard.ts");
