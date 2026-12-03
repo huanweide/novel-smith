@@ -91,8 +91,8 @@ import {
 import { readNarrative, writeEnvelope, envelopeSeeds } from "./narrative/ledger";
 import { noteNpcChapter } from "./narrative/storyline";
 import { buildNarrativeContext } from "./narrative/context";
-import { selectByDepthKeys, type DepthKeyItem } from "./narrative/worldcard";
-import { isOpeningKnown } from "../parsing/reveal";
+import { selectByDepthKeys, withLoreDepth, type DepthKeyItem } from "./narrative/worldcard";
+import { isOpeningKnown, isRevealUnlocked } from "../parsing/reveal";
 import { buildLoreTicketText, type LoreTicketState } from "./narrative/lore-ticket";
 // 世界素材池（2026-11-28）：账本里的世界卡是唯一来源，账本空才现场从素材构造
 import { cardsFromMaterials, mergeMaterials } from "./materials";
@@ -992,9 +992,19 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
   const loreNodePlace = parseExtensions(session.extensions).places?.current || "";
   const loreTicket = buildLoreTicketText(states as unknown as LoreTicketState[], { place: loreNodePlace });
   // fallback 3：一条都没命中时（玩家说「往东走」）按 insertionOrder 补总纲级底色，不给白板
-  // 同人信息差：后期揭示的世界卡不进正文提示词（作者窗仍可读全量）。
-  // 标记随 keys/content 落库，所以这里不需要新增数据库列。
-  const loreForText = loreAll.filter((l) => isOpeningKnown(l as { keys?: unknown; content?: unknown }));
+  // 同人信息差（2026-12-03 改为渐进解锁）：后期卡不是永久封存，玩家在处境/最近两轮正文里
+  // 触到它（地名、人名、势力名出现）就放行；终局卡另需回合达到下限。
+  // 开局那一轮仍走严格闸门（见 startGame 的 openingLorePool）——开局不该被剧透。
+  const loreRound = states.length > 0 ? Number(states[states.length - 1]!.round ?? states.length) : 0;
+  const loreForText = loreAll
+    .filter((l) =>
+      isRevealUnlocked(l as { title?: unknown; keys?: unknown; content?: unknown }, {
+        round: loreRound,
+        recentText: loreTicket,
+      }),
+    )
+    // 类型 → 常驻：力量体系/律令这类「忘了就写错」的设定每轮都带，其余提到才带。
+    .map((l) => withLoreDepth(l as { category?: unknown; depth?: unknown } & typeof l));
   const lorePicked = selectByDepthKeys(loreForText, loreTicket, { max: 15, fallback: 3 });
 
   return {
@@ -3285,7 +3295,10 @@ export async function* processGameStart(
   ].filter(Boolean).join("\n");
   // 开局只放行「开局可知」的设定：终局形态、后期组织、后期人物不能提前进入正文。
   // 后期卡仍留在作者窗与全量素材池，玩家推进到那一段再按脉络自然引出。
-  const openingLorePool = loreEntries.filter((l) => isOpeningKnown(l as { keys?: unknown; content?: unknown }));
+  const openingLorePool = loreEntries
+    .filter((l) => isOpeningKnown(l as { keys?: unknown; content?: unknown }))
+    // 类型 → 常驻：力量体系/律令开局也带够，别等玩家先说出「序列」才给规则。
+    .map((l) => withLoreDepth(l as { category?: unknown; depth?: unknown } & typeof l));
   const openingLore = selectByDepthKeys(openingLorePool as unknown as Array<DepthKeyItem & { content: string }>, openingTicket, {
     max: 15,
     fallback: 5,

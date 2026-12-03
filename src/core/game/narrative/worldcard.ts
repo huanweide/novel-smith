@@ -226,6 +226,32 @@ export function hitsText(item: DepthKeyItem, text: string): boolean {
 }
 
 /**
+ * 实体类型 → 是否常驻（2026-12-03，借 universal-lorebook-creator 的 constant 决策）。
+ *
+ * 只取它最保守的一条：**类型决定要不要每轮都在**。它那套 position 0-4 / order 六档
+ * 没有可对照的实现（那个仓库只有一份 md、零测试），不引。
+ *
+ * 判据：忘了就会写错的「世界如何运转」，必须常驻——力量体系、律令、规则。
+ * 具体的人、势力、物品都是「提到才该出现」，常驻反而挤掉本轮真正相关的那条。
+ * geography 刻意不常驻：开局另有一段「地理全带」的旁路，重复常驻会把 15 条预算吃光
+ * （一本百万字的小说光地理就能有几十条）。
+ *
+ * 只在 depth 仍是默认值 3 时生效——作者手调过 0/1/2/4 的一律尊重他的选择。
+ */
+const RESIDENT_CATEGORIES = new Set(["law", "rule", "power", "magic_system", "system"]);
+
+export function loreResidentDepth(category?: string | null): number {
+  const c = String(category ?? "").trim().toLowerCase();
+  return RESIDENT_CATEGORIES.has(c) ? 2 : 3;
+}
+
+/** 把「类型默认值」折算进 depth：显式设置过（≠3）的不动 */
+export function withLoreDepth<T extends { category?: unknown; depth?: unknown }>(item: T): T & { depth: number } {
+  const depth = typeof item.depth === "number" && item.depth !== 3 ? item.depth : loreResidentDepth(String(item.category ?? ""));
+  return { ...item, depth };
+}
+
+/**
  * 通用选卡：常驻（depth ≤ residentDepth）全带 + 触发（depth 更高且命中文本）带，封顶 max。
  *
  * **为什么是泛型而不是给世界卡和世界书各写一份**（2026-11-27）：

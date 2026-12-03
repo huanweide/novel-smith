@@ -134,6 +134,82 @@ export function isOpeningKnown(
 }
 
 /**
+ * 渐进解锁（2026-12-03，借 SillyTavern 的 delayed effects 改写）。
+ *
+ * 上一版是二值闸门：后期卡永远不进正文。真跑起来才发现这是「封存」不是「渐进」——
+ * 玩家第一章走进塔罗会据点，卡还是被挡着，于是模型只能编。
+ *
+ * SillyTavern 用「消息数」当时间（delay/sticky/cooldown）。我们不能照搬：
+ * L1 已定「时间由叙事决定，一跳五百年是常态」。所以把「第 N 条消息」换成
+ * 「玩家在正文/处境里触到了它」——地名、人名、势力名真的出现了，才算这一刻他站在它面前。
+ *
+ * 终局卡（序列0/成神/结局）另加一道回合下限制动：触到书名不等于知道结局。
+ */
+export const SPOILER_UNLOCK_ROUND = 12;
+
+/** 后期卡的兜底回合：触不到（标题是整句、keys 全是通用词）也不能永久封存 */
+export const LATER_UNLOCK_ROUND = 6;
+
+/**
+ * 触发词黑名单：这些词进不了「玩家已触及」的判据。
+ * 它们要么是系统标记，要么是任何一本书都会反复出现的通用词；
+ * 用它们解锁等于没有闸门（真机：card.keys 里有「时间线」，一贴故事线就全放行）。
+ */
+const GENERIC_TOUCH = new Set([
+  "开局可知", "后期揭示", "原作剧透", "时间线", "剧情走向", "设定", "世界", "组织",
+  "人物", "角色", "力量体系", "货币", "语言", "历史", "规则", "体系", "背景", "势力",
+]);
+
+function touchKeysOf(source: { title?: unknown; keys?: unknown }): string[] {
+  const out: string[] = [];
+  const title = typeof source.title === "string" ? source.title.trim() : "";
+  if (title) out.push(title);
+  if (Array.isArray(source.keys)) {
+    for (const k of source.keys) if (typeof k === "string") out.push(k.trim());
+  }
+  // 超过 16 字或带句读的「标题」其实是整句话（故事线卡常这样，keys 还会截前 12 字），
+  // 正文永远不会原样出现，当触发词用等于把卡永久封死——交给回合兜底。
+  return [...new Set(out)].filter(
+    (k) => k.length >= 2 && k.length <= 16 && !GENERIC_TOUCH.has(k) && !/[，。；：！？、,.;:!?]/.test(k),
+  );
+}
+
+/**
+ * 这条设定此刻能不能进正文。
+ *
+ * - 开局可知 → 永远可以；
+ * - 后期揭示 → 玩家在 recentText（当前处境 + 最近两轮正文）里触到卡名/触发词才放行；
+ * - 原作剧透 → 触到之外，还要 round ≥ SPOILER_UNLOCK_ROUND（防第一轮点破结局）。
+ *
+ * 只接受对象形态：字符串没有 title，无法判定「触到」，一律按封存处理。
+ */
+export function isRevealUnlocked(
+  source: { title?: unknown; keys?: unknown; content?: unknown; reveal?: RevealInfo } | string,
+  ctx: { round?: number; recentText?: string } = {},
+): boolean {
+  if (typeof source === "string") return !source.includes(LATER_TAG) && !source.includes(SPOILER_TAG);
+  if (isOpeningKnown(source)) return true;
+  const keys = Array.isArray(source.keys) ? (source.keys as unknown[]).filter((k): k is string => typeof k === "string") : [];
+  const endgame =
+    source.reveal?.stage === "endgame" ||
+    keys.includes(SPOILER_MARK) ||
+    String(source.content ?? "").includes(SPOILER_TAG);
+  const round = ctx.round ?? 0;
+  /**
+   * 触不到就没有「触到才放行」可言——典型是故事线/时间线卡：
+   * 标题是整句话（「塔罗会由克莱恩创立，最终成为序列0…」），正文永远不会原样出现。
+   * 这类卡按回合兜底放行，否则等于永久封存（真机：12 轮提到「诡秘之主」仍全封存）。
+   */
+  const touches = touchKeysOf(source);
+  if (touches.length === 0) return round >= (endgame ? SPOILER_UNLOCK_ROUND : LATER_UNLOCK_ROUND);
+  const hay = ctx.recentText ?? "";
+  if (!hay) return false;
+  if (!touches.some((k) => hay.includes(k))) return false;
+  if (!endgame) return true;
+  return round >= SPOILER_UNLOCK_ROUND;
+}
+
+/**
  * 把卡面正文拆成「开局可知」与「后期揭示」两段。
  * 预设卡常把全书结局写进同一段（克莱恩的开场卡就写了序列0），
  * 开局注入只取前者，后者单独做成后期卡留在作者窗。

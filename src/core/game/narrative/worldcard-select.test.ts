@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { selectCardsForContext, registerCard, approvedCards, selectByDepthKeys } from "./worldcard";
+import { selectCardsForContext, registerCard, approvedCards, selectByDepthKeys, loreResidentDepth, withLoreDepth } from "./worldcard";
 import type { SagaWorldCard } from "./types";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
@@ -202,10 +202,16 @@ describe("世界书选卡 · node 路径与游戏本共用一套", () => {
     expect(engine).toContain("sagaCardPool(");
     expect(engine).toContain("pickSagaLore(");
     expect(engine).toContain("skipWorldCards: true");
-    // 同人信息差闸门：正文选卡只能从「开局可知」的池子里取，后期卡留作者窗
-    expect(engine).toContain("const loreForText = loreAll.filter(");
+    // 同人信息差闸门（2026-12-03 改为渐进解锁）：正文选卡走「开局可知 + 触到才放行」，
+    // 终局卡另加回合下限；开局那一轮仍是严格闸门，后期卡留作者窗。
+    expect(engine).toContain("const loreForText = loreAll");
+    expect(engine).toContain("isRevealUnlocked(l as { title?: unknown; keys?: unknown; content?: unknown }");
+    expect(engine).toContain("recentText: loreTicket");
+    expect(engine).toContain("round: loreRound");
+    // 类型 → 常驻：力量体系/律令每轮都带，其余提到才带
+    expect(engine).toContain("withLoreDepth(l as { category?: unknown; depth?: unknown }");
     expect(engine).toContain("selectByDepthKeys(loreForText, loreTicket, { max: 15, fallback: 3 })");
-    expect(engine).toContain("const openingLorePool = loreEntries.filter(");
+    expect(engine).toContain("const openingLorePool = loreEntries");
     expect(engine).toContain("const openingLore = selectByDepthKeys(");
     expect(engine).toContain("fallback: 5,");
     // 开局票据用「章节纲 + 玩家设定 + 前传简介 + 原正文开头」，不是裸取前 15 条
@@ -222,5 +228,41 @@ describe("世界书选卡 · node 路径与游戏本共用一套", () => {
     const wc = read("src/core/game/narrative/worldcard.ts");
     expect(wc).toContain("export function selectByDepthKeys");
     expect(wc).toContain("return selectByDepthKeys(approvedCards(cards), text, opts);");
+  });
+});
+
+/**
+ * 类型 → 常驻（2026-12-03，借 universal-lorebook-creator 的 constant 决策）。
+ * 只借「类型决定要不要每轮都在」这一条：忘了就写错的世界运转规则必须常驻，
+ * 具体的人/势力/物品提到才出现。geography 故意不常驻——开局另有全带旁路。
+ */
+describe("类型 → 常驻表", () => {
+  it("力量体系/律令常驻，地理与势力不常驻", () => {
+    expect(loreResidentDepth("power")).toBe(2);
+    expect(loreResidentDepth("magic_system")).toBe(2);
+    expect(loreResidentDepth("law")).toBe(2);
+    expect(loreResidentDepth("Rule")).toBe(2);
+    expect(loreResidentDepth("geography")).toBe(3);
+    expect(loreResidentDepth("faction")).toBe(3);
+    expect(loreResidentDepth("item")).toBe(3);
+    expect(loreResidentDepth(null)).toBe(3);
+  });
+
+  it("只在 depth 还是默认值 3 时才折算，作者手调过的尊重原值", () => {
+    expect(withLoreDepth({ category: "power", depth: 3 }).depth).toBe(2);
+    expect(withLoreDepth({ category: "power", depth: 4 }).depth).toBe(4);
+    expect(withLoreDepth({ category: "power", depth: 1 }).depth).toBe(1);
+    expect(withLoreDepth({ category: "geography", depth: 3 }).depth).toBe(3);
+  });
+
+  it("常驻条目在没有关键词命中时也进池，触发条目必须命中", () => {
+    const power = { title: "序列体系", keys: ["序列"], depth: 2 };
+    const place = { title: "贝克兰德", keys: ["贝克兰德"], depth: 3 };
+    const picked = selectByDepthKeys([power, place], "你沿着河走", { max: 10 });
+    expect(picked.map((x) => x.title)).toEqual(["序列体系"]);
+    expect(selectByDepthKeys([power, place], "雾都贝克兰德", { max: 10 }).map((x) => x.title)).toEqual([
+      "序列体系",
+      "贝克兰德",
+    ]);
   });
 });

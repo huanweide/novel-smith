@@ -539,7 +539,7 @@ export default function FanficPage() {
                   <span>
                     已提取：角色 {selectedChars}/{chars.length} · 世界 {selectedLore}/{lore.length}
                     {chars.some((c) => c.reveal?.knownAtStart === false) || lore.some((l) => l.reveal?.knownAtStart === false)
-                      ? ` · 后期揭示 ${chars.filter((c) => c.reveal?.knownAtStart === false).length + lore.filter((l) => l.reveal?.knownAtStart === false).length} 条（不进开局正文）`
+                      ? ` · 后期揭示 ${chars.filter((c) => c.reveal?.knownAtStart === false).length + lore.filter((l) => l.reveal?.knownAtStart === false).length} 条（开局不进正文，演到那里才解锁）`
                       : ""}
                   </span>
                   <span>取消勾选 = 不带进这次同人</span>

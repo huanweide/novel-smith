@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   decorateContent,
   isOpeningKnown,
+  isRevealUnlocked,
   LATER_MARK,
   normalizeReveal,
   OPENING_MARK,
   revealKeys,
+  SPOILER_MARK,
+  SPOILER_UNLOCK_ROUND,
   splitRevealText,
 } from "./reveal";
 import { buildParsedBundle, bundleToAdopted } from "./unified";
 import { gateOpeningCast } from "@/lib/fanfic/cards";
+import { selectByDepthKeys, withLoreDepth } from "@/core/game/narrative/worldcard";
 import { FANFIC_PRESENT_KEY } from "@/core/game/fanfic-preset";
 
 describe("时序判据 —— 规则层兜底不信任模型", () => {
@@ -110,5 +114,91 @@ describe("统一解析包带时序注解", () => {
     expect(card.content.startsWith("[原作剧透·终局形态]")).toBe(true);
     expect(isOpeningKnown(card)).toBe(false);
     expect(revealKeys(mark)).toContain(LATER_MARK);
+  });
+});
+
+/**
+ * 渐进解锁（2026-12-03）：把「按消息数放行」改写成「按叙事触碰放行」。
+ * 真机要求：后期卡不能永久封存（玩家走进塔罗会据点却拿不到卡，模型只能编），
+ * 也不能因为书名出现就点破结局。
+ */
+describe("渐进解锁 —— 触到才放行，触碰不算知道", () => {
+  const laterCard = { title: "塔罗会", keys: ["塔罗会", LATER_MARK], content: "[后期揭示·开局不知]隐秘组织" };
+  const endgameCard = {
+    title: "诡秘之主",
+    keys: ["诡秘之主", LATER_MARK, SPOILER_MARK],
+    content: "[原作剧透·终局形态]克莱恩容纳三条唯一性后的位格",
+  };
+
+  it("开局可知的卡永远放行，不看触碰也不看回合", () => {
+    expect(isRevealUnlocked({ title: "廷根", keys: ["廷根", OPENING_MARK], content: "城市" }, {})).toBe(true);
+  });
+
+  it("后期卡：没触到就封存", () => {
+    expect(isRevealUnlocked(laterCard, { round: 30, recentText: "你沿着灰江往东走" })).toBe(false);
+  });
+
+  it("后期卡：处境里出现卡名才放行（第 1 轮也放）", () => {
+    expect(isRevealUnlocked(laterCard, { round: 1, recentText: "你推开塔罗会的门" })).toBe(true);
+  });
+
+  it("终局卡：触到也要够回合，第 1 轮不放", () => {
+    expect(isRevealUnlocked(endgameCard, { round: 1, recentText: "墙上的书叫诡秘之主" })).toBe(false);
+    expect(isRevealUnlocked(endgameCard, { round: SPOILER_UNLOCK_ROUND, recentText: "墙上的书叫诡秘之主" })).toBe(true);
+  });
+
+  it("通用词不算触碰：keys 里带「时间线」不会一贴故事线就放行整库", () => {
+    const generic = { title: "灰雾之上的聚会", keys: ["时间线", "剧情走向", LATER_MARK], content: "[后期揭示·开局不知]…" };
+    expect(isRevealUnlocked(generic, { round: 5, recentText: "下面是本章的时间线与剧情走向" })).toBe(false);
+  });
+
+  it("没有任何处境文本时一律封存，不做「空票据默认放行」", () => {
+    expect(isRevealUnlocked(laterCard, { round: 5 })).toBe(false);
+  });
+});
+
+describe("渐进解锁 · 兜底", () => {
+  it("标题是整句、keys 全是通用词的故事线卡按回合兜底，不永久封存", () => {
+    const storyCard = {
+      title: "塔罗会由克莱恩创立，最终成为序列0诡秘之主的核心组织。",
+      keys: ["塔罗会由克莱恩创立，最", "剧情走向", LATER_MARK],
+      content: "[后期揭示·开局不知]…",
+    };
+    expect(isRevealUnlocked(storyCard, { round: 1, recentText: "你在廷根" })).toBe(false);
+    expect(isRevealUnlocked(storyCard, { round: 6, recentText: "你在廷根" })).toBe(true);
+  });
+});
+
+/**
+ * 组合管线：时序闸门 + 类型常驻 + 选卡，三步连起来才是引擎真正跑的那条路。
+ * 只测单函数不够——真正的失效往往发生在「各自都对、接起来漏」。
+ */
+describe("组合管线：闸门 → 常驻 → 选卡", () => {
+  const lore = [
+    { title: "黑夜教会", category: "faction", keys: ["黑夜教会", OPENING_MARK], content: "廷根的正神教会", depth: 3 },
+    { title: "塔罗会", category: "faction", keys: ["塔罗会", LATER_MARK, SPOILER_MARK], content: "[原作剧透·终局形态]…", depth: 3 },
+    { title: "序列体系", category: "power", keys: ["序列"], content: "22 条途径，靠扮演法消化魔药", depth: 3 },
+  ];
+  const pick = (round: number, recentText: string): string[] => {
+    const pool = lore
+      .filter((l) => isRevealUnlocked(l, { round, recentText }))
+      .map((l) => withLoreDepth(l));
+    return selectByDepthKeys(pool, recentText, { max: 10 }).map((x) => x.title);
+  };
+
+  it("开局：力量体系常驻，后期势力不在池里", () => {
+    const got = pick(1, "你在廷根的巷子里，黑夜教会的钟响了");
+    expect(got).toContain("序列体系");
+    expect(got).toContain("黑夜教会");
+    expect(got).not.toContain("塔罗会");
+  });
+
+  it("第 1 轮就推门进塔罗会也不放行——终局卡要回合", () => {
+    expect(pick(1, "你推开塔罗会的门")).not.toContain("塔罗会");
+  });
+
+  it("第 12 轮触到才进池，没触到仍不进", () => {
+    expect(pick(12, "你在廷根的巷子里")).not.toContain("塔罗会");
+    expect(pick(12, "你推开塔罗会的门")).toContain("塔罗会");
   });
 });
