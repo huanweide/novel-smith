@@ -15,6 +15,7 @@ import { buildDeclaredFactsContext } from "./declare-fact";
 import { buildGoalsContext } from "./goals";
 import { resolveAttempt, type AttemptResult } from "./attempt";
 import { isEntityTypeWord } from "./state-proposal";
+import { stripRevealTag } from "../parsing/reveal";
 
 // ─── 操作归一化（阿游 P0：唯一归一化点）────────────────────────────
 // AI 产出中文操作（CI|获得|…/CI|消耗|/CI|装备|/CI|丢弃|），而引擎(game-engine.ts)、
@@ -512,7 +513,7 @@ export function buildGameSystemPrompt(ctx: GameSessionContext): string {  const 
     ctx.worldLore.length > 0
       ? `\n## 世界观设定\n${ctx.worldLore
           .slice(0, 8)
-          .map((l) => `- **${l.title}**：${l.content.slice(0, 150)}`)
+          .map((l) => `- **${l.title}**：${stripRevealTag(l.content).slice(0, 150)}`)
           .join("\n")}`
       : "";
 

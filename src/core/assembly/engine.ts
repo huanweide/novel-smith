@@ -34,6 +34,7 @@ import { formatEventsForPrompt } from "@/core/distillation";
 // world 卡板块标签（emoji + 文案）统一派生自分类器权威常量 WORLD_CATEGORY_SECTIONS，
 // 与 catLabel（sync-global-prompt）共用同一 WORLD_CATEGORY_LABELS 源，杜绝手抄漂移（Round-5 / NEW-UI-WC-1）。
 import { WORLD_CATEGORY_SECTIONS, type WorldCategory } from "@/lib/world-category-classifier";
+import { stripRevealTag } from "@/core/parsing/reveal";
 
 // ─── 配置常量 ───────────────────────────────────────────────
 
@@ -239,7 +240,7 @@ export function buildLoreSection(
     const sec = WORLD_CATEGORY_SECTIONS[cat as WorldCategory] || WORLD_CATEGORY_SECTIONS.custom;
     const lines = items.map((t) => {
       const title = t.entry.title;
-      const content = (t.entry.content || "").replace(/\n/g, "；");
+      const content = stripRevealTag(t.entry.content || "").replace(/\n/g, "；");
       return `- ${title}：${content}`;
     });
     sections.push(`【${sec.emoji} ${sec.label}】\n${lines.join("\n")}`);
@@ -265,7 +266,7 @@ export function renderLoreEntries(entries: { title: string; content: string; cat
   const sections: string[] = [];
   for (const [cat, items] of grouped) {
     const sec = WORLD_CATEGORY_SECTIONS[cat as WorldCategory] || WORLD_CATEGORY_SECTIONS.custom;
-    const lines = items.map((e) => `- ${e.title}：${(e.content || "").replace(/\n/g, "；")}`);
+    const lines = items.map((e) => `- ${e.title}：${stripRevealTag(e.content || "").replace(/\n/g, "；")}`);
     sections.push(`【${sec.emoji} ${sec.label}】\n${lines.join("\n")}`);
   }
   return sections.join("\n\n");

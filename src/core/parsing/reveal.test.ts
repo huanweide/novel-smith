@@ -10,6 +10,7 @@ import {
   SPOILER_MARK,
   SPOILER_UNLOCK_ROUND,
   splitRevealText,
+  stripRevealTag,
 } from "./reveal";
 import { buildParsedBundle, bundleToAdopted } from "./unified";
 import { gateOpeningCast } from "@/lib/fanfic/cards";
@@ -134,8 +135,8 @@ describe("渐进解锁 —— 触到才放行，触碰不算知道", () => {
     expect(isRevealUnlocked({ title: "廷根", keys: ["廷根", OPENING_MARK], content: "城市" }, {})).toBe(true);
   });
 
-  it("后期卡：没触到就封存", () => {
-    expect(isRevealUnlocked(laterCard, { round: 30, recentText: "你沿着灰江往东走" })).toBe(false);
+  it("后期卡：没触到就封存（在二级兜底回合之前）", () => {
+    expect(isRevealUnlocked(laterCard, { round: 5, recentText: "你沿着灰江往东走" })).toBe(false);
   });
 
   it("后期卡：处境里出现卡名才放行（第 1 轮也放）", () => {
@@ -200,5 +201,45 @@ describe("组合管线：闸门 → 常驻 → 选卡", () => {
   it("第 12 轮触到才进池，没触到仍不进", () => {
     expect(pick(12, "你在廷根的巷子里")).not.toContain("塔罗会");
     expect(pick(12, "你推开塔罗会的门")).toContain("塔罗会");
+  });
+});
+
+describe("注入前剥标记 —— 元数据不许进提示词", () => {
+  it("三种前缀都能剥掉，且重复调用不变", () => {
+    expect(stripRevealTag("[开局可知]廷根的正神教会")).toBe("廷根的正神教会");
+    expect(stripRevealTag("[后期揭示·开局不知]隐秘组织")).toBe("隐秘组织");
+    expect(stripRevealTag("[原作剧透·终局形态]序列0")).toBe("序列0");
+    const once = stripRevealTag("[后期揭示·开局不知][开局可知]混合");
+    expect(once).toBe("混合");
+    expect(stripRevealTag(once)).toBe("混合");
+  });
+
+  it("正文中间出现的方括号不动——只剥开头", () => {
+    expect(stripRevealTag("他念出[开局可知]四个字")).toBe("他念出[开局可知]四个字");
+  });
+});
+
+describe("二级兜底 —— 没人提也不能永久封死", () => {
+  const later = { title: "贝克兰德", keys: ["贝克兰德", LATER_MARK], content: "[后期揭示·开局不知]雾都" };
+  const endgame = { title: "诡秘之主", keys: ["诡秘之主", SPOILER_MARK], content: "[原作剧透·终局形态]…" };
+
+  it("后期卡：触不到，但轮次够了自己放行", () => {
+    expect(isRevealUnlocked(later, { round: 5, recentText: "你在廷根" })).toBe(false);
+    expect(isRevealUnlocked(later, { round: 12, recentText: "你在廷根" })).toBe(true);
+  });
+
+  it("终局卡不享受这条：轮次够了没触到仍然封存", () => {
+    expect(isRevealUnlocked(endgame, { round: 99, recentText: "你在廷根" })).toBe(false);
+  });
+});
+
+describe("渲染边界：提示词里不许出现时序标记", () => {
+  it("renderLoreEntries 把前缀剥掉再拼「- 标题：内容」", async () => {
+    const { renderLoreEntries } = await import("@/core/assembly/engine");
+    const out = renderLoreEntries([
+      { title: "黑夜教会", content: "[开局可知]廷根的正神教会，值夜者隶属其中。", category: "faction" },
+    ]);
+    expect(out).toContain("黑夜教会：廷根的正神教会");
+    expect(out).not.toContain("开局可知");
   });
 });

@@ -8,7 +8,9 @@
  * 设计：
  *  - 三字段 knownAtStart / firstChapter / isSpoiler 由 LLM 判定，规则层兜底复核；
  *  - 不新增数据库列——标记走 keys[] + content 前缀，写库链与作者窗都不用改 schema；
- *  - 正文注入见 game-prompts 的时序闸门：带「后期揭示」的卡只作作者窗资料。
+ *  - 正文注入分两道：开局那一轮严格只放「开局可知」，之后按**触到才放行**渐进解锁；
+ *  - 标记只给作者窗看，注入提示词前必须 stripRevealTag 剥掉（否则模型会读到
+ *    「开局不知」四个字，与它此刻正要写的场景自相矛盾）。
  *
  * 铁律：宁可把后期设定标成「不知」，也不要让开局角色提前知道。
  * 判定错了只是少一条信息，漏判一次就是剧情穿帮。
@@ -202,11 +204,31 @@ export function isRevealUnlocked(
    */
   const touches = touchKeysOf(source);
   if (touches.length === 0) return round >= (endgame ? SPOILER_UNLOCK_ROUND : LATER_UNLOCK_ROUND);
+  /**
+   * 二级兜底：不是「触不到」而是「就是没人提」。
+   * 后期卡不能因为玩家没去那个地方就永久封死——故事走了十几轮，世界该动的地方得动。
+   * 终局卡不享受这条：它必须真的被触到，否则结局设定会随着轮次自己泄漏。
+   */
+  if (!endgame && round >= SPOILER_UNLOCK_ROUND) return true;
   const hay = ctx.recentText ?? "";
   if (!hay) return false;
   if (!touches.some((k) => hay.includes(k))) return false;
   if (!endgame) return true;
   return round >= SPOILER_UNLOCK_ROUND;
+}
+
+/**
+ * 剥掉注入标记。标记是给作者窗看的元数据，不是正文——
+ * 直接拼进提示词会变成「- **塔罗会**：[后期揭示·开局不知]…」，模型读到就会
+ * 把已经解锁的东西当成不该知道的事，或者把这行当正文风格模仿。
+ */
+export function stripRevealTag(content: string): string {
+  let s = String(content ?? "");
+  for (const tag of [LATER_TAG, SPOILER_TAG, OPENING_TAG]) {
+    const esc = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    s = s.replace(new RegExp(`^\\s*${esc}\\s*`), "");
+  }
+  return s;
 }
 
 /**
