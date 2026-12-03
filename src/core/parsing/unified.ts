@@ -76,6 +76,13 @@ export function emptyBundle(): ParsedBundle {
 
 const CHAPTER_HEAD = /^\s*(?:第[0-9一二三四五六七八九十百零〇两]+[章节回卷部篇][^\n]{0,40}|Chapter\s+\d+[^\n]{0,40}|[0-9]+[、.．][^\n]{0,30})\s*$/;
 
+/** 网页/百科的导航词不是章节，也不该进时间线 */
+const NOISE_SECTION = new Set([
+  "百度首页", "百度百科", "播报", "编辑", "讨论", "收藏赞", "首页", "消息", "商城", "设置",
+  "进入词条", "全站搜索", "国际版", "帮助", "登录", "注册", "订阅更新", "樊志勇0411",
+  "进入词条全站搜索国际版帮助", "百度百科诡秘之主", "播报编辑讨论", "全站搜索国际版帮助",
+]);
+
 /** 按章标切；没有章标时按字数分块——实时解析对「只贴了一段设定」也要有结果 */
 export function textToChapters(text: string, perChapter = 1800): ParsedChapter[] {
   const src = String(text ?? "").replace(/\r\n/g, "\n").trim();
@@ -97,29 +104,33 @@ export function textToChapters(text: string, perChapter = 1800): ParsedChapter[]
     }
     return out.slice(0, 400);
   }
-  // 无章标：按空行段落攒块，超过 perChapter 就切一块
+  // 无章标：百科/设定文本有「创作背景 / 角色介绍 / 黑夜教会 / 封印物」这类节标题，
+  // 拿它当章名；真机旧实现一律叫「片段 N」，时间线里全是「片段 1/2/3」，等于没解析。
   const out: ParsedChapter[] = [];
   let buf = "";
-  for (const para of lines) {
-    if (buf.length + para.length > perChapter && buf.trim()) {
-      out.push({
-        index: out.length + 1,
-        title: `片段 ${out.length + 1}`,
-        content: buf.trim(),
-        wordCount: buf.trim().length,
-      });
-      buf = "";
-    }
-    buf += `${para}\n`;
-  }
-  if (buf.trim()) {
+  let title = "";
+  const flush = () => {
+    if (!buf.trim()) return;
     out.push({
       index: out.length + 1,
-      title: `片段 ${out.length + 1}`,
+      title: title || `片段 ${out.length + 1}`,
       content: buf.trim(),
       wordCount: buf.trim().length,
     });
+    buf = "";
+    title = "";
+  };
+  for (const para of lines) {
+    const t = para.trim();
+    if (/^[一-龥·]{2,14}$/.test(t) && !NOISE_SECTION.has(t)) {
+      flush();
+      title = t;
+      continue;
+    }
+    if (buf.length + para.length > perChapter && buf.trim()) flush();
+    buf += `${para}\n`;
   }
+  flush();
   return out.slice(0, 400);
 }
 
@@ -142,7 +153,7 @@ function toLoreCategory(t: string): ParsedLoreEntry["category"] {
 const NEGATIVE_CONTEXT = /反派|敌人|敌方|凶手|宿敌|对手|追杀|通缉|恶徒|魔头/;
 
 /** 职称/泛称不是人名：真机里「镇水司」被切成「水司」，「司吏」也混进角色卡 */
-const NOT_A_PERSON = /司$|吏$|官$|卒$|兵$|者$|徒$|夫$|人$|们$|处$|部$|局$|会$|院$|队$|没$|把$|从$|被$|说$|的$|又$|也$|就$|都$|还$|在$|有$|是$|不$|了$|着$|过$/;
+const NOT_A_PERSON = /司$|吏$|官$|卒$|兵$|者$|徒$|夫$|人$|们$|处$|部$|局$|会$|院$|队$|族$|没$|把$|从$|被$|说$|的$|又$|也$|就$|都$|还$|在$|有$|是$|不$|了$|着$|过$|网页|贴吧|知道|新闻|网盘|图片|视频|地图|文库|资讯|采购|百科/;
 
 function toCharacters(assets: ExtractedAssets, chapters: ParsedChapter[]): ParsedCharacter[] {
   const allText = chapters.map((c) => c.content).join("\n");
@@ -203,12 +214,15 @@ function fallbackLore(text: string): LoreCandidate[] {
     }));
 }
 
+/** 百科里的字段名与句子切片不是世界卡：真机混进「负面效果 / 第一部结局 / 神教会」 */
+const BAD_LORE_TITLE = /(?:效果|结局|简介|称号|尊名|身份|职位|外貌|外形|来历|次数|描述|特性|能力|势力|人物|作品|作者|目录)$|^神教会$|^封印$|^古斯塔$/;
+
 function toLoreEntries(assets: ExtractedAssets): ParsedLoreEntry[] {
   const seen = new Set<string>();
   const list: ParsedLoreEntry[] = [];
   for (const c of assets.lore as LoreCandidate[]) {
     const title = c.name.trim().slice(0, 60);
-    if (!title || seen.has(title)) continue;
+    if (!title || seen.has(title) || BAD_LORE_TITLE.test(title)) continue;
     seen.add(title);
     list.push({
       title,
@@ -235,7 +249,9 @@ function toGeoChain(text: string, lore: ParsedLoreEntry[]): string {
   const lines = String(text ?? "")
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => /[›»>→》]/.test(l) && l.length <= 120);
+    // 百科里的视频标题、日期区间、章节区间也会带箭头/短横，别当地图。
+    // 地名必须汉字起头，且整行没有数字、冒号、感叹号这类标题/时间标记。
+    .filter((l) => /[›»>→》]/.test(l) && l.length <= 120 && /^[一-龥]/.test(l) && !/[\d:：!！?？]/.test(l));
   const fromText = parseGeoChain(lines).chains.map((c) => formatGeoChain(c));
   return [...new Set([...fromText, ...fromCards])].slice(0, 8).join("｜");
 }
@@ -244,7 +260,11 @@ function toTimeline(assets: ExtractedAssets, chapters: ParsedChapter[], text: st
   const out: ParsedTimelineItem[] = [];
   const digestLines = assets.timelineDigest.split("\n").filter(Boolean);
   for (const line of digestLines.slice(0, 40)) {
+    if (NOISE_SECTION.has(line.trim())) continue;
     const m = line.match(/^第(\d+)章《([^》]*)》[:：]\s*(.*)$/);
+    const rawTitle = (m?.[2] ?? line).trim();
+    // 目录项（2内容情节）/ 项目符号行（▪塔罗会）是原书的排版，不是故事事件
+    if (NOISE_SECTION.has(rawTitle) || /^\d+[\u4e00-\u9fa5]/.test(rawTitle) || /^[▪·•\-]/.test(rawTitle)) continue;
     out.push({
       title: m ? `${m[1]}. ${m[2]}` : line.slice(0, 40),
       summary: (m?.[3] ?? line).slice(0, 120),
@@ -314,9 +334,17 @@ export function buildParsedBundle(text: string): ParsedBundle {
   }
   const loreEntries = toLoreEntries(assets);
   const timeline = toTimeline(assets, chapters, text);
-  let characters = toCharacters(assets, chapters);
-  // 规则提取器没给人物时，用主语判据兜底（短篇常态）；给了就不动，避免重复。
-  if (characters.length === 0) characters = fallbackCharacters(text);
+  // 两条路都要跑：规则提取器在百科文本里会给出「闻贴吧知/家族」这种导航碎片，
+  // 若只看「有没有结果」就会误以为已经识别完，真名一个都进不来（真机打回）。
+  // 百科格式认出的真名优先，碎片经 NOT_A_PERSON 过滤后按名去重。
+  const fromRules = toCharacters(assets, chapters);
+  const fromWiki = fallbackCharacters(text);
+  const byName = new Map<string, ParsedCharacter>();
+  for (const c of [...fromRules, ...fromWiki]) {
+    const prev = byName.get(c.name);
+    if (!prev || c.background.length > prev.background.length) byName.set(c.name, c);
+  }
+  let characters = [...byName.values()];
   return {
     characters,
     loreEntries,
@@ -421,14 +449,43 @@ export function bundleToAdopted(
  */
 const PERSON_ANCHOR = /(?<![一-龥])([\u4e00-\u9fa5]{2,6})(?=(?:从|把|将|蹲|站|走|看|劝|拆|说|问|道|抬|转|拿|点|摇|皱|接|告诉|提醒|警告|在|对|跟|和|坐|靠|指|催|拦))/g;
 
+/**
+ * 百科词条里的角色写法不是小说对话，而是「名字：称号：简介：」或
+ * 「名字，主角，由…」。真机：整篇百科只有导航碎片「闻贴吧知」被认成人，
+ * 克莱恩/奥黛丽一个没中——必须按百科格式另开一条路。
+ */
+const WIKI_PERSON_LINE = /^([\u4e00-\u9fa5]{2,4}(?:·[\u4e00-\u9fa5]{2,4})?)[：:]/;
+const WIKI_PROTAG_LINE = /^([\u4e00-\u9fa5]{2,4}(?:·[\u4e00-\u9fa5]{2,4})?)[，,](?:主角|主人公|主要角色)/;
+const WIKI_FIELD = /^(?:简介|称号|尊名|身份|职位|外貌|能力|外形|来历|持有者|对应特性|负面效果|非凡能力|作品|作者|目录|简介|持有势力|组织|架构|总部|阵营|简介)[：:]/;
+const NOT_A_NAME = /网页|新闻|贴吧|知道|网盘|图片|视频|地图|文库|资讯|采购|百科|首页|播报|编辑|收藏|家族|教会|学派|途径|序列|效果|结局|称号|尊名|身份|职位|外貌|能力|外形|来历|封印|物品|组织|势力|体系|简介|人物|角色|作品|作者|目录|魔药|扮演法|唯一性|非凡特性|源质|锚|仪式|神话生物|神奇物品|大陆|海域|群岛|五海|之地|王国|帝国|城市|地区|经济|状况|问题|社会|人文|风俗|物价$/;
+
+/** 百科名字允许中点（克莱恩·莫雷蒂），但每一段都得是 2-4 字真名 */
+function isWikiPersonName(name: string): boolean {
+  const n = name.trim();
+  if (n.length < 2 || n.length > 12 || NOT_A_NAME.test(n)) return false;
+  return n.split("·").every((part) => part.length >= 2 && part.length <= 4 && /^[一-龥]+$/.test(part));
+}
+
 function fallbackCharacters(text: string): ParsedCharacter[] {
   const found = new Map<string, number>();
+  const add = (name: string) => {
+    if (!isWikiPersonName(name) || NOT_A_PERSON.test(name)) return;
+    found.set(name, (found.get(name) ?? 0) + 1);
+  };
+  // 百科格式：名字：称号：… / 名字，主角，…
+  for (const line of String(text).split("\n")) {
+    const l = line.trim();
+    if (!l || WIKI_FIELD.test(l)) continue;
+    const m = l.match(WIKI_PERSON_LINE) ?? l.match(WIKI_PROTAG_LINE);
+    if (m?.[1]) add(m[1]);
+  }
+  // 小说格式：名字 + 状语 + 动词（真机短篇全靠这条）
   for (const m of String(text).matchAll(PERSON_ANCHOR)) {
     const raw = m[1]!;
     for (const name of [raw.slice(0, 2), raw.slice(0, 3), raw.slice(0, 4)]) {
-      if (name.length < 2 || NOT_A_PERSON.test(name) || !isPlausibleName(name)) continue;
+      if (NOT_A_PERSON.test(name) || !isPlausibleName(name)) continue;
       if (!isNameAsSubject(text, name)) continue;
-      found.set(name, (found.get(name) ?? 0) + 1);
+      add(name);
     }
   }
   return [...found.entries()]

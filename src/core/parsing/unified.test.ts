@@ -88,6 +88,55 @@ describe("短文本也不能把角色抹成 0（真机打回）", () => {
   });
 });
 
+describe("百科/设定文本（真实长文打回）", () => {
+  const wiki = `网页新闻贴吧知道网盘图片视频地图文库资讯采购百科
+百度首页
+播报编辑讨论
+6分钟看懂《诡秘之主》！了解诡秘世界的前因后果！
+目录
+角色介绍
+塔罗会
+克莱恩·莫雷蒂：“愚者”（基石）、“门”、“错误”途径。
+称号：“愚者”
+简介：“源堡”第三位苏醒者，原身克莱恩·莫雷蒂自杀后被周明瑞附体重生。
+奥黛丽·霍尔：《诡秘之主》：普通人→“空想家”途径序列3“织梦人”
+称号：“正义”
+简介：鲁恩王国东切斯特郡霍尔伯爵之女，心地善良。
+阿尔杰·威尔逊：《诡秘之主》：“暴君”途径序列8“暴怒之民”
+称号：“倒吊人”
+简介：故事开始时身为“幽蓝复仇者号”的船长，隶属于“风暴教会”。
+力量体系
+魔药：魔药不是商店商品，配方、材料、仪式都有门槛。
+扮演法：行为贴合该序列的核心意象才能真正掌控能力。
+唯一性：同途径高位只能有一个。
+封印物
+0-05 许愿神灯：简介：第一纪被封印的旧日“灯神”。
+负面效果：要么以扭曲的形式完成，要么附带难以预知的后果。
+地理划分
+北大陆：鲁恩王国、因蒂斯共和国等主要国家所在。
+神弃之地：一片无人知晓的禁区。`;
+
+  it("百科格式认出真名，不把导航词、设定概念、地名当人", () => {
+    const names = buildParsedBundle(wiki).characters.map((c) => c.name);
+    expect(names).toContain("克莱恩·莫雷蒂");
+    expect(names).toContain("奥黛丽·霍尔");
+    expect(names).toContain("阿尔杰·威尔逊");
+    expect(names.some((n) => /贴吧|知道|魔药|扮演法|唯一性|北大陆|神弃之地/.test(n))).toBe(false);
+  });
+
+  it("世界卡剔除字段名切片", () => {
+    const titles = buildParsedBundle(wiki).loreEntries.map((l) => l.title);
+    expect(titles.some((t) => /负面效果|^封印$|^神教会$/.test(t))).toBe(false);
+  });
+
+  it("节标题当章节名，不把导航词和目录项当时间线", () => {
+    const b = buildParsedBundle(wiki);
+    expect(b.meta.chapters).toBeGreaterThan(3);
+    const titles = b.timeline.map((t) => t.title);
+    expect(titles.some((t) => /百度首页|6分钟看懂|^\d+内容情节/.test(t))).toBe(false);
+  });
+});
+
 describe("三入口转换 —— 同一 bundle 不重解析", () => {
   const bundle = buildParsedBundle(NOVEL);
 
