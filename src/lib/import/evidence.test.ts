@@ -113,3 +113,44 @@ describe("世界证据 —— 市井与古装机构（2026-12-02 晚间探针）
     expect(ev.length).toBeGreaterThan(50);
   });
 });
+
+/**
+ * 跨段指代上下文（2026-12-03，借 langextract 的 ContextAwarePromptBuilder）。
+ * 中文小说里「他/她」跨段是常态：命中段若没有名字，模型只能猜指谁。
+ * 规则：命中段不是段首时补一句〔上文〕；已经带过的不重复带。
+ */
+describe("角色证据 · 跨段指代上下文", () => {
+  const ch = [
+    {
+      title: "第一章 炉边",
+      content: [
+        "铁砧巷在东岸，天亮前最安静。",
+        "沈砚把炉门关上，火星溅到脚边。",
+        "他抹了把脸，又去看那块黑铁令。",
+        "巷口的狗叫了一声，随后没了动静。",
+      ].join("\n"),
+    },
+  ];
+
+  it("命中段不是段首时，带上前一段的末句", () => {
+    const ev = gatherCharacterEvidence(ch, "沈砚");
+    expect(ev).toContain("〔上文〕");
+    expect(ev).toContain("沈砚把炉门关上，火星溅到脚边。");
+  });
+
+  it("同一句不会被带两遍", () => {
+    const ev = gatherCharacterEvidence(ch, "沈砚");
+    const hits = ev.split("沈砚把炉门关上").length - 1;
+    expect(hits).toBe(1);
+  });
+
+  it("段首命中且上一章有内容时，接上一章尾句", () => {
+    const two = [
+      { title: "第一章", content: "夜深了，灰江起了雾。\n沈砚把炉子熄了。" },
+      { title: "第二章", content: "沈砚一早又点了火。\n巷子里都是烟。" },
+    ];
+    const ev = gatherCharacterEvidence(two, "沈砚");
+    expect(ev).toContain("〔上文〕");
+    expect(ev.split("〔上文〕").length - 1).toBe(1);
+  });
+});

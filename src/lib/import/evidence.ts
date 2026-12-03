@@ -77,7 +77,23 @@ function splitParas(text: string): string[] {
     .filter((p) => p.length >= 8);
 }
 
-/** 角色证据：说话标签 + 名字段后续段（代称）+ 心理段，带章号 */
+/** 取一段话的最后一句（指代上下文只要这一句，不整段搬） */
+function tailSentence(para: string, max = 60): string {
+  const sentences = para.split(/(?<=[。！？…])/).filter(Boolean);
+  const tail = (sentences[sentences.length - 1] ?? para).trim();
+  return tail.length > max ? `…${tail.slice(-max)}` : tail;
+}
+
+/**
+ * 角色证据：说话标签 + 名字段后续段（代称）+ 心理段，带章号。
+ *
+ * 2026-12-03（借 langextract 的 ContextAwarePromptBuilder）：命中段前补一句上文。
+ * 真机问题：中文小说的指代跨段——「沈砚把炉门关上。/ 他抹了把脸。」第二段没有名字，
+ * 模型读到孤零零的「他」只能猜。langextract 的做法是把上一块**尾部**接在当前块前面
+ * （它注释写得很直白：让 "She" 能接回上一块的 "Dr. Sarah Johnson"）。
+ * 这里同理：命中段不是段首时，把前一段的末句以〔上文〕前缀带上；已经带过的（连续命中
+ * 的窗口）不重复带，避免同一句在证据里出现两遍。
+ */
 export function gatherCharacterEvidence(
   chapters: EvidenceChapter[],
   name: string,
@@ -85,10 +101,12 @@ export function gatherCharacterEvidence(
 ): string {
   const out: string[] = [];
   let total = 0;
-  const push = (chapterIdx: number, para: string) => {
-    if (total + para.length > budget) return false;
-    out.push(`【第${chapterIdx + 1}章·${chapters[chapterIdx]?.title ?? ""}】${para}`);
-    total += para.length;
+  const pushed = new Set<string>();
+  const push = (chapterIdx: number, paraIdx: number, body: string) => {
+    if (total + body.length > budget) return false;
+    out.push(`【第${chapterIdx + 1}章·${chapters[chapterIdx]?.title ?? ""}】${body}`);
+    total += body.length;
+    pushed.add(`${chapterIdx}:${paraIdx}`);
     return true;
   };
 
@@ -101,9 +119,24 @@ export function gatherCharacterEvidence(
       const mind = named && MIND_RE.test(p);
       if (!named && !speech && !mind) continue;
       // 命中段本身 + 后续 3 段（对话里的「他」往往没名字）
-      if (!push(ci, p)) return out.join("\n");
+      const body = (() => {
+        if (pi > 0 && !pushed.has(`${ci}:${pi - 1}`)) {
+          const prev = paras[pi - 1]!;
+          const tail = tailSentence(prev);
+          return tail && !p.startsWith(tail) ? `〔上文〕${tail}${p}` : p;
+        }
+        if (pi === 0 && ci > 0) {
+          const prevParas = splitParas(chapters[ci - 1]!.content);
+          const lastIdx = prevParas.length - 1;
+          const tail = lastIdx >= 0 ? tailSentence(prevParas[lastIdx]!) : "";
+          const key = `${ci - 1}:${lastIdx}`;
+          return tail && !pushed.has(key) && !p.startsWith(tail) ? `〔上文〕${tail}${p}` : p;
+        }
+        return p;
+      })();
+      if (!push(ci, pi, body)) return out.join("\n");
       for (let k = 1; k <= 3 && pi + k < paras.length; k++) {
-        if (!push(ci, paras[pi + k]!)) return out.join("\n");
+        if (!push(ci, pi + k, paras[pi + k]!)) return out.join("\n");
       }
     }
   }
