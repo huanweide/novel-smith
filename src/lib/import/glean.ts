@@ -130,3 +130,99 @@ export function mergeGlean<T extends GleanItem>(
 
   return { merged: merged.slice(0, limit), added, duplicates, improved };
 }
+
+/* ───────────────────── 角色侧的补漏（语义不同，别照搬世界卡） ───────────────────── */
+
+/**
+ * 角色卡的「漏」不是「少一条条目」，是**档案结构性缺角**：
+ * 关系只写了一条（书里他跟五个人有往来）、台词是 0 句（性格无从佐证）。
+ * 所以判据不按条数，按缺口：
+ *   · 关系 < 2 条 → 漏
+ *   · 台词示例 = 0 句 → 漏
+ *
+ * 成本纪律比世界卡更紧：角色是逐个精修的，8 张卡各追一次＝调用翻倍。
+ * 因此只追**明显缺角**的卡，且全局上限 2 次（`CHAR_GLEAN_MAX`）。
+ */
+export interface CharacterGleanInput {
+  relationships: { name: string; relation: string; note: string }[];
+  dialogueStyle: { description: string; examples: string[] };
+}
+
+export function shouldGleanCharacter(d: CharacterGleanInput): boolean {
+  return d.relationships.length < 2 || d.dialogueStyle.examples.length === 0;
+}
+
+/** 全局上限：一次精修最多追 2 张卡（成本可预期，不随角色数增长） */
+export const CHAR_GLEAN_MAX = 2;
+
+/**
+ * 角色补漏的提示词。
+ * 与世界卡的区别：**不许碰主体**。第二轮模型最爱把已经写好的性格改写成
+ * 更漂亮的空话，那是负收益。这一轮只要两样：没写的关系、没引的原话。
+ */
+export function buildCharacterGleanPrompt(opts: {
+  name: string;
+  existingRelations: string[];
+  existingExamples: number;
+  evidence: string;
+}): string {
+  const rel = opts.existingRelations.length ? opts.existingRelations.join("、") : "（还没写任何关系）";
+  return (
+    `你刚才给「${opts.name}」写的档案漏了很多东西。\n\n` +
+    `【已经写过的关系】${rel}\n【已经引过的原话】${opts.existingExamples} 句\n\n` +
+    `【这一轮只补两类，别的一个字都不要改】\n` +
+    `1) 还没写的关系：原文里他跟谁有过**具体的一次互动**（说话、动手、交易、相救、结仇），\n` +
+    `   写成 {"name":"对方名字","relation":"关系","note":"那次互动的具体事"}。\n` +
+    `   只在旁白里并列出现过、没互动的不算。\n` +
+    `2) 还没引的原话：他真正说出口的句子，逐字抄，不要改写、不要拼接。\n\n` +
+    `身世、性格、剧情弧、说话方式——**一个字都不要重写**，这轮不负责那些。\n` +
+    `输出 {"relationships":[],"examples":[]}；补不到就给两个空数组，空数组是合法答案。\n\n` +
+    `${opts.evidence}`
+  );
+}
+
+export interface CharacterGleanPatch {
+  relationships: { name: string; relation: string; note: string }[];
+  examples: string[];
+}
+
+/**
+ * 把补漏并回档案。三条纪律：
+ *   ① 关系按名字去重，已有的人**不覆盖**（首轮那条是看过更多上下文写的）；
+ *   ② 台词去重后最多留 3 句（再多挤占提示词预算）；
+ *   ③ 主体字段（身世/性格/剧情弧）从接口上就不接受——merge 返回的补丁只有这两个字段。
+ */
+export function mergeCharacterGlean(
+  first: CharacterGleanInput,
+  patch: CharacterGleanPatch,
+): { merged: CharacterGleanInput; addedRel: number; addedExample: number } {
+  const seen = new Set(first.relationships.map((r) => r.name.trim()));
+  const rel = [...first.relationships];
+  let addedRel = 0;
+  for (const r of patch.relationships) {
+    const name = String(r.name ?? "").trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    rel.push({ name, relation: r.relation, note: r.note });
+    addedRel += 1;
+  }
+
+  const examples = [...first.dialogueStyle.examples];
+  let addedExample = 0;
+  for (const e of patch.examples) {
+    const s = String(e ?? "").trim();
+    if (s.length < 4 || examples.includes(s)) continue;
+    if (examples.length >= 3) break;
+    examples.push(s);
+    addedExample += 1;
+  }
+
+  return {
+    merged: {
+      relationships: rel.slice(0, 6),
+      dialogueStyle: { ...first.dialogueStyle, examples },
+    },
+    addedRel,
+    addedExample,
+  };
+}

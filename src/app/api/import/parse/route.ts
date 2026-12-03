@@ -386,6 +386,10 @@ content 写「现在是什么样」；如果它和早先不一样（换了首领
 【数量】
 高价值设定少就少给，**不要为了凑满上限硬编**；一条都没有就给空数组。
 
+【时间锚点】写相对时间（三年前 / 半月后 / 数日后）必须在同一句里交代参照事件：
+「三年前灰江发大水，沈砚独自撑住半座桥」可以；「三年前的一场变故让他不再打铁」不行——
+三年的起点是什么？换本书换个读者都定位不了。近指（当日 / 次日 / 当夜）不必交代。
+
 【输出格式——纯JSON，无markdown】
 {"lore":[{"title":"","category":"geography|faction|magic_system|history|culture|creature|item|custom","keys":[],"content":"","knownAtStart":true,"firstChapter":null,"isSpoiler":false}],"style":{"povType":"third_person_limited","narrativeDistance":"medium","avgSentenceLength":25,"shortSentenceRatio":0.3,"longSentenceRatio":0.15,"dialogueRatio":0.35,"descriptionRatio":0.25,"actionRatio":0.25,"innerThoughtRatio":0.15,"tonalMarkers":{},"lexicalFeatures":{},"styleDescription":"","sampleText":""}}`;
 

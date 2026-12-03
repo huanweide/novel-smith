@@ -228,9 +228,7 @@ export type PlotDossier = {
   volumes: { title: string; summary: string }[];
   hooks: string[];
   protagonist: string;
-};
-
-/** 剧情判据：主线一句话或至少一卷分卷，二者有一个就算成 */
+};/** 剧情判据：主线一句话或至少一卷分卷，二者有一个就算成 */
 export function checkPlot(raw: unknown): Verdict<PlotDossier> {
   if (!isRecord(raw)) return { ok: false, why: "empty", reason: "没输出 JSON 对象" };
   const plot: PlotDossier = {
@@ -247,4 +245,40 @@ export function checkPlot(raw: unknown): Verdict<PlotDossier> {
     return { ok: false, why: "no_plot", reason: "mainline 与 volumes 都空，等于没提炼出主线" };
   }
   return { ok: true, value: plot };
+}
+
+/* ───────────────────── 角色补漏的判据 ───────────────────── */
+
+export type CharacterGlean = {
+  relationships: { name: string; relation: string; note: string }[];
+  examples: string[];
+};
+
+/**
+ * 角色补漏的判据：**只要是个 JSON 对象就算合格**。
+ *
+ * 与前面几个判据相反，这里刻意不设「至少要有 X 条」的门槛——
+ * 补漏补不到是常态（这个人的关系首轮已经写全了），空数组是合法答案。
+ * 设门槛会逼模型为了过关硬编一段没发生过的互动，比补不到更糟。
+ * 所以这里只做字段归一，不做质量判定。
+ */
+export function checkCharacterGlean(raw: unknown): Verdict<CharacterGlean> {
+  if (!isRecord(raw)) return { ok: false, why: "empty", reason: "没输出 JSON 对象" };
+  const relBox = Array.isArray(raw.relationships) ? raw.relationships : [];
+  const exampleBox = Array.isArray(raw.examples)
+    ? raw.examples
+    : isRecord(raw.dialogueStyle) && Array.isArray(raw.dialogueStyle.examples)
+      ? raw.dialogueStyle.examples
+      : [];
+  return {
+    ok: true,
+    value: {
+      relationships: relBox
+        .filter(isRecord)
+        .map((x) => ({ name: pick(x, "name", "target", "who"), relation: pick(x, "relation", "rel"), note: pick(x, "note", "detail") }))
+        .filter((x) => x.name)
+        .slice(0, 6),
+      examples: exampleBox.map(str).filter(Boolean).slice(0, 3),
+    },
+  };
 }

@@ -21,7 +21,14 @@ import { prisma } from "@/lib/prisma";
 import { badRequest } from "@/lib/validators";
 import { getSettings, recordLlmCall } from "@/lib/llm";
 import { parseAIJson } from "@/lib/json-parser";
-import { callStableJson, checkCharacterDossier, checkPlot, checkWorldEntries, type PlotDossier } from "@/lib/import/stable-json";
+import {
+  callStableJson,
+  checkCharacterDossier,
+  checkCharacterGlean,
+  checkPlot,
+  checkWorldEntries,
+  type PlotDossier,
+} from "@/lib/import/stable-json";
 import {
   gatherCharacterEvidence,
   gatherPlotEvidence,
@@ -29,8 +36,9 @@ import {
   isNameAsSubject,
   sectionTitlesOf,
 } from "@/lib/import/evidence";
-import { buildGleanPrompt, mergeGlean, shouldGlean } from "@/lib/import/glean";
+import { buildGleanPrompt, mergeGlean, shouldGlean, buildCharacterGleanPrompt, mergeCharacterGlean, shouldGleanCharacter, CHAR_GLEAN_MAX } from "@/lib/import/glean";
 import { buildGroundIndex, groundEntries } from "@/lib/import/grounding";
+import { unanchoredTimes, TIME_ANCHOR_RULE } from "@/lib/import/time-anchor";
 import { decorateContent, revealKeys } from "@/core/parsing/reveal";
 
 export const maxDuration = 300;
@@ -227,6 +235,10 @@ export async function POST(request: Request) {
 
         const refined: string[] = [];
         const failed: { name: string; why: string }[] = [];
+        // 角色补漏：只追「结构缺角」的卡（关系<2 或 台词 0 句），全局上限 2 次——
+        // 8 张卡各追一次等于调用翻倍，而缺角是少数（真机 4 张里 1–2 张）。
+        let charGleanUsed = 0;
+        const charGleanFixed: string[] = [];
         const total = Math.max(1, targets.length);
         let finished = 0;
         const tick = (message: string) =>
@@ -260,7 +272,40 @@ export async function POST(request: Request) {
             return;
           }
 
-          const r = run.value;
+          let r = run.value;
+          let gleanNote = "";
+
+          // ── 角色补漏：档案结构性缺角才追一次（关系 <2 条 或 台词 0 句）──
+          // 与世界卡的 gleaning 语义不同：那里补「少了一条设定」，这里补「这个人的
+          // 关系网与说话方式没写全」。第二轮只许补这两样，主体（身世/性格/弧线）
+          // 一个字都不许改——模型第二轮最爱把它们改写成更漂亮的空话。
+          if (shouldGleanCharacter(r) && charGleanUsed < CHAR_GLEAN_MAX) {
+            charGleanUsed += 1;
+            const glean = await callStableJson({
+              call: ({ temperature }) =>
+                callLLM(
+                  buildCharacterGleanPrompt({
+                    name: card.name,
+                    existingRelations: r.relationships.map((x) => x.name),
+                    existingExamples: r.dialogueStyle.examples.length,
+                    evidence: ctx,
+                  }),
+                  "import_refine_char_glean",
+                  temperature,
+                ),
+              validate: checkCharacterGlean,
+              // 补漏一次不成就收手——空数组本就是合法答案，重试只会逼它硬编
+              attempts: 1,
+            });
+            if (glean.ok) {
+              const m = mergeCharacterGlean(r, glean.value);
+              if (m.addedRel || m.addedExample) {
+                r = { ...r, relationships: m.merged.relationships, dialogueStyle: m.merged.dialogueStyle };
+                charGleanFixed.push(`${card.name}（+${m.addedRel} 关系 / +${m.addedExample} 台词）`);
+                gleanNote = `，补漏 +${m.addedRel} 关系 / +${m.addedExample} 台词`;
+              }
+            }
+          }
           const newRel = r.relationships
             .filter((x) => x.name && x.name !== card.name)
             .map((x) => ({ target: x.name, relation: x.relation, note: x.note ?? "", source: "import-refine" }));
@@ -291,7 +336,7 @@ export async function POST(request: Request) {
           });
           refined.push(card.name);
           finished += 1;
-          tick(`角色 ${finished}/${targets.length} 完成：${card.name}`);
+          tick(`角色 ${finished}/${targets.length} 完成：${card.name}${gleanNote}`);
         };
 
         // 并发 2：角色之间互不依赖，串行 8 个要等 8 轮；并发后总时长接近一半。
@@ -321,6 +366,8 @@ export async function POST(request: Request) {
         let worldWeak = 0;
         let worldGleaned = 0;
         const worldDropped: string[] = [];
+        // 声明必须在外层：done 事件在块外读它（「声明位置决定功能是否存在」的老坑）
+        let worldFloating: string[] = [];
         // 兜底：设定词典一段都没命中时，用剧情采样顶上——同一批章节，零额外调用。
         // 静默跳过是旧账（真机：市井题材「铁砧巷/灰江/镇水司」全不在词典里，
         // 采样 0 段，世界卡 0 条，界面还什么都不说）。
@@ -348,7 +395,8 @@ export async function POST(request: Request) {
             `【写法铁律】content 写「现在是什么样」，**若它和早先不一样，写明从什么变成什么**\n` +
             `（换了首领、迁了地盘、废了旧规矩都要写出来——只写终态，后续注入会把十几章前的旧状态当现在）。\n` +
             `最多 ${WORLD_LIMIT} 条，只写原文明确存在的设定；不写空泛的「这个世界很神奇」；\n` +
-            `**没有那么多就少给，不要为了凑满上限硬编**；一条都没有就给空数组。`;
+            `**没有那么多就少给，不要为了凑满上限硬编**；一条都没有就给空数组。\n` +
+            TIME_ANCHOR_RULE;
 
           const worldPrompt = (reject?: string, evidence = worldInput) =>
             `你是小说世界观分析师。只从原文片段提炼真实设定，每条必须能在片段里找到依据。\n` +
@@ -450,6 +498,11 @@ export async function POST(request: Request) {
             for (const d of report.dropped) worldDropped.push(`${d.entry.title}（${d.why}）`);
             worldWeak = report.weak.length;
 
+            // ── 时间锚点：相对时间得有参照事件，否则后续注入会把它当「当下的三年前」──
+            worldFloating = [...report.kept, ...report.weak].flatMap((e) =>
+              unanchoredTimes(e.content).map((t) => `${e.title}·${t.phrase}`),
+            );
+
             for (const e of [...report.kept, ...report.weak]) {
               // 匹配已有草稿（同名/同触发词）→ 就地补内容；没有才新建
               const draft = drafts.find(
@@ -478,6 +531,7 @@ export async function POST(request: Request) {
             if (report.dropped.length) notes.push(`${report.dropped.length} 条原文里查不到依据`);
             if (worldWeak) notes.push(`${worldWeak} 条是归纳改写（已标弱依据）`);
             if (report.keyFixed) notes.push(`${report.keyFixed} 条触发词改成设定名`);
+            if (worldFloating.length) notes.push(`${worldFloating.length} 处时间漂浮（如 ${worldFloating.slice(0, 2).join("、")}）`);
             if (notes.length) {
               send({
                 type: "progress",
@@ -501,9 +555,12 @@ export async function POST(request: Request) {
           worldGleaned,
           worldWeak,
           worldDropped,
+          worldFloating,
+          charGleaned: charGleanFixed,
           message:
             `精修完成：剧情线 ${plot.mainline ? "1" : "0"} 条，角色 ${refined.length}/${targets.length}` +
             (failed.length ? `（${failed.length} 个未成，保留规则草稿）` : "") +
+            (charGleanFixed.length ? `（补漏 ${charGleanFixed.length} 张）` : "") +
             (skipped.length ? `，跳过 ${skipped.length} 张卡` : "") +
             `，世界卡 ${worldRefined} 条` +
             (worldGleaned ? `（补漏 +${worldGleaned}）` : "") +
