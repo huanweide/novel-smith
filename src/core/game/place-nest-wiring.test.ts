@@ -305,7 +305,8 @@ describe("地点生图开关（2026-12-02 用户令「设置可开此生图项�
 
   it("搬家与改名不丢图：travelTo 全账摊开、简称升级全账改名", () => {
     const ledger = read("src/core/game/place-ledger.ts");
-    expect(ledger).toContain("...p,\r\n      current: to,");
+    // 换行符因平台而异（CI 是 LF，本地 Windows 检出常是 CRLF）：断言只认代码本身
+    expect(ledger.replace(/\r\n/g, "\n")).toContain("...p,\n      current: to,");
     expect(ledger).toContain("const avatars = renameKey(p.avatars) as PlaceState[\"avatars\"];");
   });
 });
