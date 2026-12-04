@@ -154,9 +154,6 @@ export function CharacterSheetPanel({
       游戏本没有「主角/重要/配角/龙套」这种定位字段——role 是身份（铁匠、探子），
       所以筛的是更贴游戏的三件事：我 / 活着的人 / 已殁 / 手上有事。 */
   const [q, setQ] = useState("");
-  const [flt, setFlt] = useState<"all" | "self" | "live" | "dead" | "busy">("all");
-  /** 收起来的势力组（默认全展开：藏人比挤人更糟） */
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
   /** 名录底部的「+ 新建人物」 */
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState("");
@@ -332,7 +329,7 @@ export function CharacterSheetPanel({
   const [avatarPrompt, setAvatarPrompt] = useState("");
   const [promptOpen, setPromptOpen] = useState(false);
   /**
-   * 补全设定的确认态（2026-12-02 用户令「不知道要补哪里→智能检测；要确认态+提示词」）：
+   * 补全档案的确认态（2026-12-02 用户令「不知道要补哪里→智能检测；要确认态+提示词」）：
    * 与后端同一张字段清单，缺哪几样摆出来给人看——补的是设定，按钮写清楚。
    */
   const AF_FIELDS: Array<{ key: string; label: string }> = [
@@ -457,7 +454,7 @@ export function CharacterSheetPanel({
           setSheets((prev) => ({ ...prev, [newName]: fd.sheet }));
           toastSubtle(fd.message || `已创建《${newName}》并按描述生成设定`);
         } else {
-          toastSubtle(`已创建《${newName}》，设定未补全；可在角色卡使用「补全设定」`);
+          toastSubtle(`已创建《${newName}》，设定未补全；可在角色卡使用「补全档案」`);
         }
       } finally {
         setAutofilling(false);
@@ -520,10 +517,6 @@ export function CharacterSheetPanel({
     const kw = q.trim();
     return roster.filter((n) => {
       const sh = sheets[n];
-      if (flt === "self" && n !== playAsName) return false;
-      if (flt === "live" && sh?.dead) return false;
-      if (flt === "dead" && !sh?.dead) return false;
-      if (flt === "busy" && !(sh?.pursuit?.what || "").trim()) return false;
       if (!kw) return true;
       return (
         n.includes(kw) ||
@@ -533,28 +526,17 @@ export function CharacterSheetPanel({
       );
     });
   })();
-  const nameGroups = (() => {
-    const m = new Map<string, string[]>();
-    for (const n of visibleNames) {
-      const g = (sheets[n]?.faction || "").trim() || "未写归属";
-      if (!m.has(g)) m.set(g, []);
-      m.get(g)!.push(n);
-    }
-    return [...m.entries()]
-      .map(([g, list]) => [
-        g,
-        [...list].sort((a, b) => {
-          if (a === playAsName) return -1;
-          if (b === playAsName) return 1;
-          return a.localeCompare(b, "zh");
-        }),
-      ] as [string, string[]])
-      .sort((a, b) => {
-        if (a[0] === "未写归属") return 1;
-        if (b[0] === "未写归属") return -1;
-        return b[1].length - a[1].length || a[0].localeCompare(b[0], "zh");
-      });
-  })();
+  /** 名册只排一次：我 → 在世 → 已殁；同组按名字。不再按势力分组，避免一屏三段组头。
+      注意：这里不能放 useMemo——上面 `if (!open) return null` 之后再加 hook 会触发 React #310。 */
+  const orderedNames = [...visibleNames].sort((a, b) => {
+    const sa = sheets[a];
+    const sb = sheets[b];
+    if (a === playAsName) return -1;
+    if (b === playAsName) return 1;
+    if (!!sa?.dead !== !!sb?.dead) return sa?.dead ? 1 : -1;
+    if (!!sa?.marked !== !!sb?.marked) return sa?.marked ? -1 : 1;
+    return a.localeCompare(b, "zh");
+  });
   const isSelf = !!name && name === playAsName;
 
   return (
@@ -569,16 +551,16 @@ export function CharacterSheetPanel({
       >
         {/* ── 头部：只放名字与动作。身份/位置不在这儿重复（左栏与右栏各有归属） ── */}
         <div className="flex shrink-0 items-center gap-2 border-b border-[var(--nv-border-2)] px-4 py-2.5">
-          <h3 className="min-w-0 truncate text-[15px] font-bold tracking-wide text-[var(--nv-text-primary)]">
+          <h3 className="min-w-0 truncate text-[17px] font-bold tracking-wide text-[var(--nv-text-primary)]">
             {name || "角色卡"}
           </h3>
           {isSelf && (
-            <span className="shrink-0 rounded-full bg-[var(--nv-primary)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--nv-primary)]">
+            <span className="shrink-0 rounded-full bg-[var(--nv-primary)]/12 px-2 py-0.5 text-[11.5px] font-medium text-[var(--nv-primary)]">
               当前扮演
             </span>
           )}
           {sheet?.dead && (
-            <span className="shrink-0 rounded-full bg-[var(--nv-danger)]/12 px-2 py-0.5 text-[10px] text-[var(--nv-danger)]">
+            <span className="shrink-0 rounded-full bg-[var(--nv-danger)]/12 px-2 py-0.5 text-[11.5px] text-[var(--nv-danger)]">
               已殁
             </span>
           )}
@@ -586,9 +568,9 @@ export function CharacterSheetPanel({
             {!editing && (
               <button
                 onClick={startEdit}
-                className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[11px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
+                className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[12px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
               >
-                编辑角色卡
+                编辑档案
               </button>
             )}
             <button
@@ -602,13 +584,13 @@ export function CharacterSheetPanel({
 
         <div className="flex min-h-0 flex-1">
           {/* ── 左栏：认人的东西。不滚、不重复、不抢正文 ── */}
-          <aside className="hidden w-[240px] shrink-0 overflow-y-auto border-r border-[var(--nv-border-2)] px-3 py-3 md:block">
+          <aside className="hidden w-[292px] shrink-0 overflow-y-auto border-r border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/40 px-3.5 py-3.5 md:block">
             {/* 脸：44px 的缩略图是上一版最大的浪费，这里给它整栏宽 */}
             <button
               onClick={() => void drawAvatar()}
               disabled={avatarBusy || !name}
-              title={sheet?.avatarVersion ? "重画一张" : "画一张"}
-              className="group relative block w-full overflow-hidden rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] disabled:opacity-60"
+              title={sheet?.avatarVersion ? "重绘立绘" : "绘制立绘"}
+              className="group relative block w-full overflow-hidden rounded-xl border border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-2)] to-[var(--nv-surface-1)] shadow-[inset_0_1px_0_rgba(255,255,255,.45),0_14px_30px_-20px_rgba(0,0,0,.45)] disabled:opacity-60"
             >
               {sheet?.avatarVersion && name ? (
                 /* 有图显示图；图挂了（被清、生成失败）也回退成色块，不留一个破图图标 */
@@ -617,7 +599,7 @@ export function CharacterSheetPanel({
                   name={name}
                   alt={`${name} 的头像`}
                   shape="frame"
-                  imgClassName="aspect-[3/4] w-full object-cover"
+                  imgClassName="aspect-[3/4] w-full object-cover object-top"
                 />
               ) : (
                 /* 没画脸也留一个**竖的画框**（3:4）——鬼谷的角色卡左侧永远是一张立绘，
@@ -625,16 +607,19 @@ export function CharacterSheetPanel({
                    2026-11-30 用户：「图片自动用首字，随机颜色代替……别太单调」：
                    框里给这个人的色块 + 姓（同名同色），点一下才画。 */
                 <span className="relative block aspect-[3/4] w-full overflow-hidden">
-                  <NameGlyph name={name || "?"} kind="person" shape="frame" size={40} />
-                  <span className="absolute inset-x-0 bottom-1.5 text-center font-[var(--zm-kai,serif)] text-[9px] tracking-[0.18em] text-black/45">
-                    点一下画一张
+                  <NameGlyph name={name || "?"} kind="person" shape="frame" size={66} />
+                  <span className="absolute inset-x-0 bottom-2 text-center font-[var(--zm-kai,serif)] text-[10.5px] tracking-[0.18em] text-black/50">
+                    点一下，绘一张立绘
                   </span>
-                  <i className="absolute left-1 top-1 h-2 w-2 border-l border-t border-black/25" />
-                  <i className="absolute bottom-1 right-1 h-2 w-2 border-b border-r border-black/25" />
+                  <i className="absolute left-1.5 top-1.5 h-3 w-3 border-l-2 border-t-2 border-[rgba(155,58,44,.4)]" />
+                  <i className="absolute bottom-1.5 right-1.5 h-3 w-3 border-b-2 border-r-2 border-[rgba(155,58,44,.4)]" />
+                  <i className="absolute left-1.5 top-0 flex items-center gap-1 rounded-b-md bg-black/35 px-1.5 py-0.5 text-[10.5px] tracking-wider text-white/80">
+                    {isSelf ? "当前扮演" : sheet?.dead ? "已殁" : "在世"}
+                  </i>
                 </span>
               )}
-              <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center text-[9px] text-white opacity-0 transition-opacity group-hover:opacity-100">
-                {avatarBusy ? "画着…" : sheet?.avatarVersion ? "重画" : "画一张"}
+              <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center text-[10.5px] text-white opacity-0 transition-opacity group-hover:opacity-100">
+                {avatarBusy ? "绘制中…" : sheet?.avatarVersion ? "重绘" : "绘立绘"}
               </span>
             </button>
 
@@ -644,9 +629,9 @@ export function CharacterSheetPanel({
               <button
                 onClick={() => void drawAvatar()}
                 disabled={avatarBusy || !name}
-                className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-creative)]/50 hover:text-[var(--nv-creative)] disabled:opacity-50"
+                className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-creative)]/50 hover:text-[var(--nv-creative)] disabled:opacity-50"
               >
-                {avatarBusy ? "画着…" : sheet?.avatarVersion ? "重 roll" : "画一张"}
+                {avatarBusy ? "绘制中…" : sheet?.avatarVersion ? "重绘" : "绘立绘"}
               </button>
             </div>
             {promptOpen && (
@@ -658,35 +643,46 @@ export function CharacterSheetPanel({
                     if (e.key === "Enter" && !avatarBusy && name) void drawAvatar();
                   }}
                   placeholder="写一句画面提示（可空，回车就画）：雪夜，青衫，半张脸在灯影里"
-                  className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                  className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
                 />
                 <button
                   onClick={() => void drawAvatar()}
                   disabled={avatarBusy || !name}
-                  className="shrink-0 rounded border border-[var(--nv-creative)]/50 px-1.5 py-0.5 text-[10px] text-[var(--nv-creative)] disabled:opacity-50"
+                  className="shrink-0 rounded border border-[var(--nv-creative)]/50 px-1.5 py-0.5 text-[11.5px] text-[var(--nv-creative)] disabled:opacity-50"
                 >
                   {avatarBusy ? "画着…" : sheet?.avatarVersion ? "按这句重画" : "就按这句画"}
                 </button>
               </div>
             )}
 
-            {/* 势力 · 境界 · 身份 · 年龄 全部挪进右栏「属性 → 名牒」：
-                左栏只认人（脸 / 名录 / 世界开关），不再重复一遍身份。 */}
+            {/* 人物速览：左栏不再只有一张脸和名单，一行能认出「他是谁、跟谁、多强」 */}
+            {(sheet?.faction || sheet?.realm || sheet?.role || sheet?.age) && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {[sheet?.faction, sheet?.realm, sheet?.age].filter(Boolean).map((v, i) => (
+                  <span
+                    key={`${v}-${i}`}
+                    className="rounded-md border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/70 px-1.5 py-0.5 text-[10.5px] leading-none text-[var(--nv-text-tertiary)]"
+                  >
+                    {v}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <button
               onClick={() => setAfOpen((v) => !v)}
               disabled={autofilling}
-              className="mt-2 w-full rounded-lg border border-dashed border-[var(--nv-border-2)] py-1 text-[10px] text-[var(--nv-text-muted)] hover:border-[var(--nv-creative)]/45 hover:text-[var(--nv-text-secondary)] disabled:opacity-50"
+              className="mt-2 w-full rounded-lg border border-dashed border-[var(--nv-border-2)] py-1 text-[11.5px] text-[var(--nv-text-muted)] hover:border-[var(--nv-creative)]/45 hover:text-[var(--nv-text-secondary)] disabled:opacity-50"
             >
               {autofilling
-                ? "正在补全设定…"
+                ? "正在补全档案…"
                 : missingFields.length
-                  ? `补全设定（缺 ${missingFields.length} 样：${missingFields.slice(0, 3).join("、")}${missingFields.length > 3 ? "…" : ""}）`
-                  : "补全设定（设定已齐）"}
+                  ? `补全档案（缺 ${missingFields.length} 样：${missingFields.slice(0, 3).join("、")}${missingFields.length > 3 ? "…" : ""}）`
+                  : "补全档案（设定已齐）"}
             </button>
             {afOpen && (
               <div className="mt-1 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 px-2 py-1.5">
-                <p className="text-[9.5px] leading-snug text-[var(--nv-text-tertiary)]">
+                <p className="text-[11px] leading-snug text-[var(--nv-text-tertiary)]">
                   {missingFields.length
                     ? `智能检测：缺 ${missingFields.join("、")}——只补空白，已填的不动。`
                     : "设定已齐。没有空白项就不动这张卡。"}
@@ -699,12 +695,12 @@ export function CharacterSheetPanel({
                       if (e.key === "Enter" && !autofilling && name) void autofill(afHint);
                     }}
                     placeholder="想往哪个方向补？可空：冷峻刀客，出身将门"
-                    className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                    className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
                   />
                   <button
                     onClick={() => void autofill(afHint)}
                     disabled={autofilling || !name}
-                    className="shrink-0 rounded border border-[var(--nv-creative)]/50 px-1.5 py-0.5 text-[10px] text-[var(--nv-creative)] disabled:opacity-50"
+                    className="shrink-0 rounded border border-[var(--nv-creative)]/50 px-1.5 py-0.5 text-[11.5px] text-[var(--nv-creative)] disabled:opacity-50"
                   >
                     {autofilling ? "补着…" : "确认补全"}
                   </button>
@@ -712,22 +708,16 @@ export function CharacterSheetPanel({
               </div>
             )}
 
-            {/* ── 名录（2026-11-29 平移小说侧 CharacterList）──────────────
-                小说那一栏做对的四件事：能搜、能按定位筛、按组看、行里带身份。
-                游戏本的定位字段是身份（铁匠/探子）不是主角/配角，所以筛的是
-                「我 / 活着 / 已殁 / 手上有事」；分组按势力——它才是这个世界真正的结构。 */}
+            {/* ── 人物（2026-12-05 精简）：去掉筛选与势力分组，只留一条干净名册 */}
             <div className="mt-3 border-t border-[var(--nv-border-2)] pt-2">
-              <div className="mb-1 flex items-baseline justify-between">
-                <p className="text-[9.5px] tracking-wider text-[var(--nv-text-muted)]">
-                  名录 {visibleNames.length}
-                  {visibleNames.length !== roster.length ? ` / ${roster.length}` : ""}
-                </p>
+              <div className="mb-1.5 flex items-center justify-between">
+                <p className="text-[11px] tracking-[0.18em] text-[var(--nv-text-muted)]">人物</p>
                 <button
                   onClick={() => setAddOpen((v) => !v)}
-                  className="text-[9.5px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)]"
-                  title="新建一个人物：给个名字，剩下的交给他自己长"
+                  className="text-[11px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)]"
+                  title="新录一个人物：给个名字，剩下的交给他自己长"
                 >
-                  + 新建
+                  + 新录
                 </button>
               </div>
 
@@ -737,33 +727,8 @@ export function CharacterSheetPanel({
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="搜名字 / 身份 / 势力 / 位置"
                   aria-label="搜索角色"
-                  className="mb-1 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50"
+                  className="mb-1.5 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/60 px-2 py-1 text-[12px] text-[var(--nv-text-primary)] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50"
                 />
-              )}
-
-              {/* 筛：四种状态，按需要才出现——只有两个人的本子不需要一排按钮 */}
-              {roster.length > 2 && (
-                <div className="mb-1.5 flex flex-wrap gap-1">
-                  {([
-                    ["all", "全部"],
-                    ["self", "我"],
-                    ["live", "活着"],
-                    ["dead", "已殁"],
-                    ["busy", "手上有事"],
-                  ] as const).map(([k, label]) => (
-                    <button
-                      key={k}
-                      onClick={() => setFlt(k)}
-                      className={`rounded-full px-1.5 py-[1px] text-[9px] transition-colors ${
-                        flt === k
-                          ? "bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]"
-                          : "text-[var(--nv-text-muted)] hover:text-[var(--nv-text-secondary)]"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
               )}
 
               {addOpen && (
@@ -773,13 +738,13 @@ export function CharacterSheetPanel({
                     onChange={(e) => setAddName(e.target.value)}
                     placeholder="名字"
                     autoFocus
-                    className="w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                    className="w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
                   />
                   <input
                     value={addBrief}
                     onChange={(e) => setAddBrief(e.target.value)}
                     placeholder="一句话概述，可留空"
-                    className="mt-1 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+                    className="mt-1 w-full rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
                   />
                   <div className="mt-1 flex gap-1">
                     <button
@@ -792,76 +757,75 @@ export function CharacterSheetPanel({
                         setAddBrief("");
                         setAddOpen(false);
                       }}
-                      className="flex-1 rounded bg-[var(--nv-creative)]/12 py-0.5 text-[10px] text-[var(--nv-creative)] disabled:opacity-40"
+                      className="flex-1 rounded bg-[var(--nv-creative)]/12 py-0.5 text-[11.5px] text-[var(--nv-creative)] disabled:opacity-40"
                     >
                       {autofilling ? "写着…" : "建"}
                     </button>
-                    <button onClick={() => setAddOpen(false)} className="rounded px-1.5 py-0.5 text-[10px] text-[var(--nv-text-muted)]">
+                    <button onClick={() => setAddOpen(false)} className="rounded px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-muted)]">
                       取消
                     </button>
                   </div>
                 </div>
               )}
 
-              <div className="max-h-[248px] space-y-0.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
-                {visibleNames.length === 0 && (
-                  <p className="px-1 py-2 text-[10px] text-[var(--nv-text-muted)]">
-                    {roster.length === 0 ? "暂无角色。使用「新建」创建。" : "无匹配结果，请清除搜索或调整筛选。"}
+              <div className="max-h-[300px] space-y-0.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
+                {orderedNames.length === 0 && (
+                  <p className="px-1 py-2 text-[11.5px] text-[var(--nv-text-muted)]">
+                    {roster.length === 0 ? "暂无人物。使用「新录」创建。" : "无匹配结果。"}
                   </p>
                 )}
-                {nameGroups.map(([g, list]) => (
-                  <div key={g}>
+                {orderedNames.map((n) => {
+                  const sh = sheets[n];
+                  const on = n === name;
+                  const sub = [sh?.role, sh?.realm].filter(Boolean).join(" · ");
+                  return (
                     <button
-                      onClick={() => setFolded((p) => ({ ...p, [g]: !p[g] }))}
-                      className="mt-1 flex w-full items-baseline gap-1 px-1 text-left text-[9px] tracking-wider text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-text-secondary)]"
-                      title={folded[g] ? "展开这一组" : "收起这一组"}
+                      key={n}
+                      onClick={() => { setName(n); setEditing(false); }}
+                      className={`flex w-full items-center gap-2 rounded-lg border-l-2 py-1.5 pl-1.5 pr-2 text-left transition-colors ${
+                        on
+                          ? "border-[var(--nv-creative)] bg-[var(--nv-creative)]/10"
+                          : "border-transparent hover:bg-[var(--nv-surface-2)]"
+                      }`}
                     >
-                      <Icon name={folded[g] ? "chevronRight" : "chevronDown"} size={9} className="shrink-0 opacity-70" />
-                      <span className="min-w-0 flex-1 truncate">{g}</span>
-                      <span className="shrink-0">{list.length}</span>
+                      {/* 名册里也显示立绘：全人物统一视觉，不再是一排首字色块 */}
+                      <span className="h-[28px] w-[28px] shrink-0 overflow-hidden rounded-full border border-[var(--nv-border-2)]">
+                        <Figure
+                          src={sh?.avatarVersion
+                            ? `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(n)}&v=${sh.avatarVersion}`
+                            : null}
+                          name={n}
+                          shape="circle"
+                          size={12}
+                          imgClassName="h-full w-full object-cover object-top"
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={`block truncate text-[12.5px] leading-tight ${
+                            on ? "font-semibold text-[var(--nv-creative)]" : sh?.dead ? "text-[var(--nv-text-muted)] line-through" : "text-[var(--nv-text-secondary)]"
+                          }`}
+                        >
+                          {n}
+                        </span>
+                        {sub && (
+                          <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-[var(--nv-text-muted)]">{sub}</span>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-[11.5px] text-[var(--nv-text-muted)]">
+                        {n === playAsName ? "你" : ""}
+                        {sh?.marked ? " ◆" : ""}
+                        {sh?.dead ? " 殁" : ""}
+                      </span>
                     </button>
-                    {!folded[g] &&
-                      list.map((n) => {
-                        const sh = sheets[n];
-                        const on = n === name;
-                        // 组头已经是势力了，行里再写一遍势力是白占一行——这里给身份与境界
-                        const sub = [sh?.role, sh?.realm].filter(Boolean).join(" · ");
-                        return (
-                          <button
-                            key={n}
-                            onClick={() => { setName(n); setEditing(false); }}
-                            className={`flex w-full flex-col gap-0 rounded px-1.5 py-1 text-left transition-colors ${
-                              on ? "bg-[var(--nv-creative)]/12" : "hover:bg-[var(--nv-surface-2)]"
-                            }`}
-                          >
-                            <span className="flex items-baseline gap-1">
-                              <span
-                                className={`min-w-0 flex-1 truncate text-[11px] ${
-                                  on ? "font-medium text-[var(--nv-creative)]" : sh?.dead ? "text-[var(--nv-text-muted)] line-through" : "text-[var(--nv-text-secondary)]"
-                                }`}
-                              >
-                                {n}
-                              </span>
-                              <span className="shrink-0 text-[9px] text-[var(--nv-text-muted)]">
-                                {n === playAsName ? "你" : ""}
-                                {sh?.marked ? " ◆" : ""}
-                                {sh?.dead ? " 殁" : ""}
-                              </span>
-                            </span>
-                            {sub && (
-                              <span className="w-full truncate text-[9px] leading-tight text-[var(--nv-text-muted)]">{sub}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
             {/* 世界开关 + 卡的进出：都在左栏，不占正文高度 */}
             <div className="mt-3 space-y-1.5 border-t border-[var(--nv-border-2)] pt-2">
-              <label className="flex items-start gap-1.5 text-[10px] leading-relaxed text-[var(--nv-text-secondary)]">
+              <label className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-[var(--nv-text-secondary)]">
                 <input
                   type="checkbox"
                   className="mt-[2px] shrink-0"
@@ -869,20 +833,20 @@ export function CharacterSheetPanel({
                   disabled={worldSaving}
                   onChange={(e) => void toggleWorld(e.target.checked)}
                 />
-                <span>所有人自己过日子</span>
+                <span>众生自行</span>
               </label>
-              <p className="text-[9.5px] leading-relaxed text-[var(--nv-text-muted)]">
+              <p className="text-[11px] leading-relaxed text-[var(--nv-text-muted)]">
                 {world.allLive ? "角色卡上的每个人都在办自己的事" : "只有开了「他自己会动」的人才动"}
               </p>
               <div className="flex items-center gap-1">
                 <button
                   onClick={exportCards}
-                  className="flex-1 rounded border border-[var(--nv-border-2)] px-1 py-0.5 text-[10px] text-[var(--nv-text-muted)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
+                  className="flex-1 rounded border border-[var(--nv-border-2)] px-1 py-0.5 text-[11.5px] text-[var(--nv-text-muted)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
                 >
-                  导出
+                  导出档案
                 </button>
-                <label className="flex-1 cursor-pointer rounded border border-[var(--nv-border-2)] px-1 py-0.5 text-center text-[10px] text-[var(--nv-text-muted)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]">
-                  导入
+                <label className="flex-1 cursor-pointer rounded border border-[var(--nv-border-2)] px-1 py-0.5 text-center text-[11.5px] text-[var(--nv-text-muted)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]">
+                  导入档案
                   <input
                     type="file"
                     accept="application/json,.json"
@@ -903,7 +867,7 @@ export function CharacterSheetPanel({
                   <button
                     key={n}
                     onClick={() => { setName(n); setEditing(false); }}
-                    className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] ${
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[12px] ${
                       n === name ? "bg-[var(--nv-creative)]/15 font-medium text-[var(--nv-creative)]" : "text-[var(--nv-text-tertiary)]"
                     }`}
                   >
@@ -937,7 +901,7 @@ export function CharacterSheetPanel({
             活着时完全没有换人入口，杜绝"瞬间换人"。 */}
         {!editing && protagonistDead && (
           <div className="shrink-0 border-t border-[var(--zm-zhu)] bg-[var(--nv-surface-2)]/50 px-5 py-3">
-            <p className="mb-2 text-center text-[11px] font-medium text-[var(--zm-zhu)]">
+            <p className="mb-2 text-center text-[12px] font-medium text-[var(--zm-zhu)]">
               主角已殁 · 选择故事如何继续
             </p>
             <div className="flex gap-2">
@@ -956,18 +920,18 @@ export function CharacterSheetPanel({
                 </button>
               )}
             </div>
-            <p className="mt-2 text-center text-[10px] text-[var(--nv-text-muted)]">
+            <p className="mt-2 text-center text-[11.5px] text-[var(--nv-text-muted)]">
               换视角后从下一章开始，关系账按新视角重算；死者这一章归档
             </p>
           </div>
         )}
         {!editing && !protagonistDead && name && name !== playAsName && (
-          <div className="shrink-0 border-t border-[var(--nv-border-2)] px-5 py-1.5 text-center text-[10px] text-[var(--nv-text-muted)]">
+          <div className="shrink-0 border-t border-[var(--nv-border-2)] px-5 py-1.5 text-center text-[11.5px] text-[var(--nv-text-muted)]">
             换人锁定：主角死亡判定成立后才可换视角
           </div>
         )}
         {!editing && name && name === playAsName && (
-          <div className="shrink-0 border-t border-[var(--nv-border-2)] px-5 py-1.5 text-center text-[10px] text-[var(--nv-text-muted)]">
+          <div className="shrink-0 border-t border-[var(--nv-border-2)] px-5 py-1.5 text-center text-[11.5px] text-[var(--nv-text-muted)]">
             当前扮演角色{isPlayerView ? " · 叙事以第二人称「你」展开" : ""}
           </div>
         )}
@@ -987,13 +951,13 @@ function CreateSheet({ onCreate }: { onCreate: (name: string, prompt?: string) =
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="角色名字，如：林舟"
-          className="min-w-0 flex-1 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[11px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[12px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
           onKeyDown={(e) => { if (e.key === "Enter" && value.trim()) onCreate(value.trim(), prompt.trim() || undefined); }}
         />
         <button
           onClick={() => { if (value.trim()) onCreate(value.trim(), prompt.trim() || undefined); }}
           disabled={!value.trim()}
-          className="shrink-0 rounded-lg bg-[var(--nv-creative-fill)] px-3 py-1.5 text-[11px] font-medium text-[var(--nv-creative-text)] disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-[var(--nv-creative-fill)] px-3 py-1.5 text-[12px] font-medium text-[var(--nv-creative-text)] disabled:opacity-50"
         >
           创建
         </button>
@@ -1005,10 +969,10 @@ function CreateSheet({ onCreate }: { onCreate: (name: string, prompt?: string) =
           onChange={(e) => setPrompt(e.target.value)}
           rows={3}
           placeholder={"人物设定要点（可选）\n例：青楼出身的探子，言辞甜密，不轻信他人，左手小指残缺"}
-          className="w-full resize-none rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
+          className="w-full resize-none rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[12px] leading-relaxed text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50"
         />
-        <p className="mt-1 text-center text-[10px] text-[var(--nv-text-muted)]">
-          可留空：创建后在角色卡使用「补全设定」，由模型依据世界观生成
+        <p className="mt-1 text-center text-[11.5px] text-[var(--nv-text-muted)]">
+          可留空：创建后在角色卡使用「补全档案」，由模型依据世界观生成
         </p>
       </div>
     </div>
@@ -1028,41 +992,41 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
   const setCore = (patch: Partial<NonNullable<CharacterSheet["core"]>>) =>
     setForm({ ...form, core: { ...(form.core || {}), ...patch } });
 
-  const inputCls = "w-full rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[11px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50";
+  const inputCls = "w-full rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-1.5 text-[12px] text-[var(--nv-text-primary)] outline-none focus:border-[var(--nv-creative)]/50";
 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">身份 / 职业</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">身份 / 职业</span>
           <input value={form.role || ""} onChange={(e) => set({ role: e.target.value })} className={inputCls} placeholder="如：外卖员 / 剑修" /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">头衔 / 称号</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">头衔 / 称号</span>
           <input value={form.title || ""} onChange={(e) => set({ title: e.target.value })} className={inputCls} placeholder="如：青云宗外门弟子" /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">年龄</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">年龄</span>
           <input value={form.age || ""} onChange={(e) => set({ age: e.target.value })} className={inputCls} placeholder="如：19" /></label>
         {/* 势力与境界（2026-11-27）：他是哪一边的人、这个世界怎么量他的强弱 */}
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">势力 / 门派</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">势力 / 门派</span>
           <input value={form.faction || ""} onChange={(e) => set({ faction: e.target.value })} className={inputCls} placeholder="如：漕帮 / 青云宗 / 无门无派" /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">境界 / 修为 / 官阶</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">境界 / 修为 / 官阶</span>
           <input value={form.realm || ""} onChange={(e) => set({ realm: e.target.value })} className={inputCls} placeholder="如：炼气三层 / 后天 / 从六品" /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">所在位置</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">所在位置</span>
           <input value={form.status?.location || ""} onChange={(e) => setStatus({ location: e.target.value })} className={inputCls} placeholder="如：城南破庙" /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">体力（0-100）</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">体力（0-100）</span>
           <input type="number" min={0} max={100} value={form.status?.hp ?? ""} onChange={(e) => setStatus({ hp: e.target.value === "" ? undefined : Number(e.target.value) })} className={inputCls} /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">精神（0-100）</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">精神（0-100）</span>
           <input type="number" min={0} max={100} value={form.status?.spirit ?? ""} onChange={(e) => setStatus({ spirit: e.target.value === "" ? undefined : Number(e.target.value) })} className={inputCls} /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">伤势</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">伤势</span>
           <input value={form.status?.injury || ""} onChange={(e) => setStatus({ injury: e.target.value })} className={inputCls} placeholder="如：左臂刀伤" /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">情绪</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">情绪</span>
           <input value={form.status?.mood || ""} onChange={(e) => setStatus({ mood: e.target.value })} className={inputCls} placeholder="如：警惕" /></label>
       </div>
       <div className="grid gap-2 lg:grid-cols-2">
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">外貌</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">外貌</span>
           <textarea rows={2} value={form.appearance || ""} onChange={(e) => set({ appearance: e.target.value })} className={inputCls} /></label>
-        <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">性格</span>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">性格</span>
           <textarea rows={2} value={form.personality || ""} onChange={(e) => set({ personality: e.target.value })} className={inputCls} /></label>
       </div>
       <div className="rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2.5 py-2 space-y-1.5">
-        <span className="block text-[10px] text-[var(--nv-text-tertiary)]">
+        <span className="block text-[11.5px] text-[var(--nv-text-tertiary)]">
           三行人格锚 —— 决定「他是不是他本人」，比长篇小传管用（把记忆全删掉，只留这三行也要能演像）
         </span>
         <input
@@ -1084,24 +1048,24 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
           placeholder="对玩家的态度：欠一次人情 / 外人但需人手"
         />
       </div>
-      <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">说话方式（聊天与正文都按这个演，如：短句、爱反问、不叫全名）</span>
+      <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">说话方式（聊天与正文都按这个演，如：短句、爱反问、不叫全名）</span>
         <textarea rows={2} value={form.speech || ""} onChange={(e) => set({ speech: e.target.value })} className={inputCls} placeholder="留空＝按性格自然推演" /></label>
-      <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">背景</span>
+      <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">背景</span>
         <textarea rows={3} value={form.background || ""} onChange={(e) => set({ background: e.target.value })} className={inputCls} /></label>
       {/* 长期记忆：**只读**（2026-11-30 用户令「只保留 LLM 的」）。
           原来这里是个可手改的 textarea，于是同一件事有两套记法：
           玩家手写的长期自述 + 模型每章写的经历，页面上一块「他自己说的」一块「他自己的记」，
           谁为准说不清。现在只留模型写的，这里只展示。 */}
       <div>
-        <span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">
+        <span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">
           长期记忆 —— 模型写的第一人称自述（不可手改，攒够经历后由模型自己重写）
         </span>
-        <div className="rounded-[3px] border border-[var(--nv-border)] bg-[var(--nv-bg-subtle)] px-2 py-1.5 text-[11px] leading-[1.9] whitespace-pre-wrap text-[var(--nv-text-secondary)]">
+        <div className="rounded-[3px] border border-[var(--nv-border)] bg-[var(--nv-bg-subtle)] px-2 py-1.5 text-[12px] leading-[1.9] whitespace-pre-wrap text-[var(--nv-text-secondary)]">
           {form.memory || "还没写。等他攒够值得记的经历，模型会自己总结一段。"}
         </div>
       </div>
       <label className="block">
-        <span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">能力 / 金手指（一行一个，检定时作为加成依据）</span>
+        <span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">能力 / 金手指（一行一个，检定时作为加成依据）</span>
         <textarea
           rows={3}
           value={(form.abilities || []).join("\n")}
@@ -1110,7 +1074,7 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
           placeholder={"如：\n寒潭剑意（近战 +15）\n过目不忘（调查 +10）"}
         />
       </label>
-      <label className="block"><span className="mb-0.5 block text-[10px] text-[var(--nv-text-tertiary)]">备注（玩家自记）</span>
+      <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">备注（玩家自记）</span>
         <textarea rows={2} value={form.notes || ""} onChange={(e) => set({ notes: e.target.value })} className={inputCls} /></label>
       <div className="flex gap-2 pt-1">
         <button onClick={onSave} disabled={saving} className="flex-1 rounded-xl bg-[var(--nv-creative-fill)] px-4 py-2 text-xs font-semibold text-[var(--nv-creative-text)] hover:opacity-90 disabled:opacity-60">

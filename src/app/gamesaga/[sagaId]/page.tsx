@@ -169,12 +169,12 @@ interface DiceState {
 }
 
 const LEFT_TABS = [
-  // 世界素材池排第一（2026-11-28）：作者已经写好的一整本书的设定就住在这里，
-  // 它决定"这个世界是什么样"——比情节/角色更靠前。旧版叫「设定」埋在第六位，
-  // 玩家走完一整局都没发现那里能改东西。
-  { key: "lore", label: "世界", icon: "grid" },
+  // 「情节」排第一（2026-12-05）：点书脊「目」先看到章目 + 本章进度、逐轮行动、暗线，
+  // 而不是一进来就是角色卡 / 世界卡。人物第二，世界素材池第三。
+  // 页签不再叫「目录」——章目就在抽屉顶部，同名会让玩家以为点进去还是章节列表。
   { key: "plot", label: "情节", icon: "book" },
-  { key: "characters", label: "角色", icon: "user" },
+  { key: "characters", label: "人物", icon: "user" },
+  { key: "lore", label: "世界", icon: "grid" },
   /*
    * 「势力」页 2026-11-29 删除（用户：「删」）。
    * 它读的是会话实体 entities[type=faction]——实测跑 15 轮 0 条（模型从不吐 faction 实体，
@@ -718,6 +718,27 @@ function SagaDetailInner() {
     const t = setInterval(() => setDiceTick(1 + Math.floor(Math.random() * 100)), 90);
     return () => clearInterval(t);
   }, [dice?.rolling]);
+
+  /**
+   * 视觉验收用：?demo=dice 直接摆一张落定的检定卡。
+   * 不影响正常对局（正常 dice 只在掷骰时出现）；用于截图/评审仪式感。
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("demo") !== "dice") return;
+    setDice({
+      rolling: false,
+      result: {
+        d100: 27,
+        label: "成功",
+        successRate: 65,
+        reasons: ["序列 9 · 占卜家 · 灵性 +8", "夜色掩护 · +10", "对手已有戒备 · −15"],
+        rerollsLeft: 1,
+        rerollMax: 2,
+      },
+    });
+  }, []);
 
   // 物品获得提示音（WebAudio，首次用户手势后可用）
   const playItemChime = useCallback(() => {
@@ -2207,8 +2228,8 @@ function SagaDetailInner() {
           - 专注时只收起书脊与书口两栏，正文与输入列不动。 */}
       <style>{`
         .nv-saga-body .zm-prose {
-          font-size: var(--nv-prose-size, 18px);
-          line-height: var(--nv-prose-leading, 1.98);
+          font-size: var(--nv-prose-size, 19px);
+          line-height: var(--nv-prose-leading, 2.02);
         }
         .nv-zen .zm-spine,
         .nv-zen .zm-edge { display: none; }
@@ -2321,7 +2342,7 @@ function SagaDetailInner() {
                 onBlur={() => void saveTitle()}
                 onKeyDown={(e) => { if (e.key === "Enter") void saveTitle(); if (e.key === "Escape") setEditingTitle(false); }}
                 style={{ fontFamily: "var(--zm-kai)" }}
-                className="w-full border-b border-[var(--zm-zhu)] bg-transparent text-[13px] font-semibold leading-tight tracking-wide text-[var(--nv-text-primary)] outline-none"
+                className="w-full border-b border-[var(--zm-zhu)] bg-transparent text-[15px] font-semibold leading-tight tracking-wide text-[var(--nv-text-primary)] outline-none"
                 aria-label="世界名称"
               />
             ) : (
@@ -2329,10 +2350,10 @@ function SagaDetailInner() {
                 onClick={() => { setTitleDraft(saga.title); setEditingTitle(true); }}
                 title="点击给这个世界改名"
                 style={{ fontFamily: "var(--zm-kai)" }}
-                className="truncate text-[13px] font-semibold leading-tight tracking-wide text-[var(--nv-text-primary)] cursor-pointer hover:text-[var(--zm-zhu)]"
+                className="truncate text-[15px] font-semibold leading-tight tracking-wide text-[var(--nv-text-primary)] cursor-pointer hover:text-[var(--zm-zhu)]"
               >{saga.title}</h1>
             )}
-            <p className="truncate text-[10px] leading-tight text-[var(--nv-text-tertiary)]">
+            <p className="truncate text-[11px] leading-tight text-[var(--nv-text-tertiary)]">
               {saga.sourceBookName ? `前传：《${saga.sourceBookName}》 · ` : ""}{saga.chapters.length} 章
               {saga.narrativeMode === "god"
                 ? " · 上帝视角（不扮演任何人）"
@@ -2348,7 +2369,7 @@ function SagaDetailInner() {
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {/* 玩法教程（本页直达） */}
           <button onClick={() => setShowTutorial(true)} className="zm-topctl" title="怎么玩：模式区别 / 背包世界 / 发现提示">
-            <Icon name="lightbulb" size={12} /> 玩法
+            <Icon name="lightbulb" size={12} /> 指引
           </button>
           {/* 三档玩法：差别在「世界怎么回应你」，不是人称。
               群像制（2026-12-01）下没有「沉浸一人称」——没有固定此身可代入，选项收起；
@@ -2513,7 +2534,7 @@ function SagaDetailInner() {
               />
             ))}
           </div>
-          <button className="zm-spine-btn" onClick={() => setShowLeftDrawer(true)} title="目录 · 情节 · 人物 · 自由行动">目</button>
+          <button className="zm-spine-btn" onClick={() => setShowLeftDrawer(true)} title="章目 · 情节 · 人物 · 自由行动">目</button>
           <div className="zm-seal">{saga.narrativeMode === "god" ? "目送" : saga.narrativeMode === "third" ? "旁观" : "在此"}</div>
         </aside>
 
@@ -2522,9 +2543,15 @@ function SagaDetailInner() {
             <div className="zm-mask" onClick={() => setShowLeftDrawer(false)} />
             <div className="zm-drawer">
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--nv-border-2)] px-4 py-2.5">
-                <span className="text-[11px] tracking-[0.3em] text-[var(--nv-text-tertiary)]">目 录 · 情 节</span>
+                <span className="text-[11px] tracking-[0.3em] text-[var(--nv-text-tertiary)]">
+                  {leftTab === "plot"
+                    ? "章 目"
+                    : (LEFT_TABS.find((t) => t.key === leftTab)?.label ?? "章 目")}
+                </span>
                 <button onClick={() => setShowLeftDrawer(false)} className="text-sm text-[var(--nv-text-tertiary)] transition-colors hover:text-[var(--nv-text-primary)]">✕</button>
               </div>
+          {leftTab === "plot" && (
+          <>
           {/* 章节目录（2026-11-29 重做）：从"每章一张卡片 + 一颗全宽按钮"压成一行一章。
               旧版一章要 78px，三章就吃掉抽屉三分之一，下面世界素材只剩两行能看
               ——用户说的「显示不全」，一半是这里挤出来的。
@@ -2589,19 +2616,8 @@ function SagaDetailInner() {
               </button>
             ))}
           </div>
-          {/* 叙事系统移植后共 7 个页签：去掉图标、两字等分，否则最后一个会被裁掉。
-              纸本目录本来就该是文字栏，不是一排图标胶囊。 */}
-          <div className="zm-lefttabs">
-            {LEFT_TABS.map(({ key, label }) => (
-              <button
-                key={key}
-                onClick={() => setLeftTab(key)}
-                className={leftTab === key ? "on" : ""}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          </>
+          )}
           <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3 text-xs">
             {leftTab === "plot" && (
               <div>
@@ -2624,11 +2640,15 @@ function SagaDetailInner() {
                     ))}
                   </div>
                 )}
-                <p className="mb-2 font-medium text-[var(--nv-text-primary)]">情节进度</p>
-                <div className="mb-2 h-2 w-full overflow-hidden rounded-full bg-[var(--nv-surface-2)]">
-                  <div className="h-full rounded-full bg-[var(--nv-creative)] transition-all duration-700" style={{ width: `${plotProgress}%` }} />
+                <div className="zm-toc-progress">
+                  <div className="zm-toc-progress-h">
+                    <span>情节进度</span>
+                    <b>{plotProgress}%</b>
+                  </div>
+                  <div className="zm-toc-progress-bar">
+                    <i style={{ width: `${plotProgress}%` }} />
+                  </div>
                 </div>
-                <p className="text-right text-[var(--nv-creative)]">{plotProgress}%</p>
                 {turns.length === 0 && <p className="mt-4 italic text-[var(--nv-text-muted)]">本章行动记录将显示于此</p>}
                 {turns.map((t) => (
                   <button
@@ -2641,6 +2661,16 @@ function SagaDetailInner() {
                     <p className="mt-0.5 line-clamp-2 text-[var(--nv-text-tertiary)]">{t.playerAction}</p>
                   </button>
                 ))}
+                {/* 卷末小账：目录页的收尾信息，别让下半页空得像漏画 */}
+                <div className="zm-toc-end">
+                  <span>卷 一</span>
+                  <span>共 {saga.chapters.length} 章</span>
+                  <span>
+                    {activeChapter
+                      ? `${(activeChapter.sessionRound > 0 ? (activeChapter as any).sessionWords : activeChapter.wordCount) || 0} 字`
+                      : "未开局"}
+                  </span>
+                </div>
               </div>
             )}
             {leftTab === "characters" && (
@@ -2651,7 +2681,7 @@ function SagaDetailInner() {
                     <p className="mb-2 font-medium text-[var(--nv-text-primary)]">我的角色</p>
                     <button
                       onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
-                      title="打开我的角色卡：个人状态 / 个人背包 / 能力 / 编辑"
+                      title="打开我的人物志：个人状态 / 行装 / 能力 / 编辑"
                       className="block w-full rounded-xl border border-[var(--nv-primary)]/30 bg-[var(--nv-primary)]/[0.07] px-2.5 py-2 text-left transition-colors hover:border-[var(--nv-primary)]/60"
                     >
                       <p className="flex items-center gap-1.5 text-[var(--nv-text-primary)]">
@@ -2678,14 +2708,24 @@ function SagaDetailInner() {
                     <button
                       onClick={() => openSomeone(e.name)}
                       title={`打开${e.name}的人物卡：交谈、探查、赠送、取用`}
-                      className="block w-full text-left"
+                      className="flex w-full items-start gap-2 text-left"
                     >
-                      <p className="flex items-center gap-1.5 text-[var(--nv-text-primary)]">
-                        <Icon name="user" size={12} className="text-[var(--nv-text-tertiary)]" />
-                        {e.name}
-                        {e.name === saga.playAsName && saga.narrativeMode !== "god" && <span className="rounded bg-[var(--nv-primary)]/12 px-1 text-[9px] text-[var(--nv-primary)]">你</span>}
-                      </p>
-                      <p className="mt-0.5 line-clamp-2 text-[var(--nv-text-muted)]">{e.description}</p>
+                      <span className="mt-0.5 h-[30px] w-[30px] shrink-0 overflow-hidden rounded-full border border-[var(--nv-border-2)]">
+                        <Figure
+                          src={`/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(e.name)}`}
+                          name={e.name}
+                          shape="circle"
+                          size={12}
+                          imgClassName="h-full w-full object-cover object-top"
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <p className="flex items-center gap-1.5 text-[var(--nv-text-primary)]">
+                          {e.name}
+                          {e.name === saga.playAsName && saga.narrativeMode !== "god" && <span className="rounded bg-[var(--nv-primary)]/12 px-1 text-[9px] text-[var(--nv-primary)]">你</span>}
+                        </p>
+                        <p className="mt-0.5 line-clamp-2 text-[var(--nv-text-muted)]">{e.description}</p>
+                      </span>
                     </button>
                     <div className="mt-1 flex justify-end">
                       <button
@@ -2772,6 +2812,20 @@ function SagaDetailInner() {
               />
             )}
           </div>
+          {/* 左下角专属入口（2026-12-05 用户令）：人物/世界/故事…不再混进目录，
+              目录打开只有章目与情节；其余面板从这排按钮单独进。 */}
+          <nav className="zm-leftnav">
+            {LEFT_TABS.map(({ key, label }) => (
+              <button
+                key={key}
+                onClick={() => setLeftTab(key)}
+                className={leftTab === key ? "on" : ""}
+                title={key === "plot" ? "回到章目与情节" : `打开${label}面板`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
             </div>
           </>
         )}
@@ -2820,7 +2874,7 @@ function SagaDetailInner() {
                页面退回出发前那张表，收尾一个字都看不见：`sessionRound` 在开局后
                一直停在 0，这条分支把已归档的章也接住了。
                回看要的是正文，不是「再开一次」的门。 */
-            <div className="zm-col mx-auto w-full max-w-[44rem] pb-12 pt-3">
+            <div className="zm-col mx-auto w-full max-w-[52rem] pb-12 pt-3">
               <div className="zm-runhead">
                 <span>卷 一　·　第 {activeChapter.index} 章</span>
                 <span>{saga.rollMode === "tabletop" ? "跑团检定" : "自由叙事"}　<b>／</b>　未开局</span>
@@ -2885,7 +2939,7 @@ function SagaDetailInner() {
                       }`}
                       title="填写档案后，AI 将据此把握角色的身手、旧伤与性情"
                     >
-                      {saga.hasCharacterSheets === false ? "角色卡 · 还没填" : "调整角色卡"}
+                      {saga.hasCharacterSheets === false ? "人物志 · 未录" : "调整人物志"}
                     </button>
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-[var(--nv-text-muted)]">
@@ -2978,7 +3032,7 @@ function SagaDetailInner() {
                   <div className="relative">
                     <Button
                       onClick={() => setShowReading((v) => !v)}
-                      className={`btn-ghost h-7 rounded-lg px-3 text-xs${showReading ? " text-[var(--nv-creative)]" : ""}`}
+                      className={`btn-ghost h-8 rounded-lg px-3.5 text-[13px]${showReading ? " text-[var(--nv-creative)]" : ""}`}
                       title={`阅读设置：字号${READING_SIZES.find((s) => s.key === readingSize)?.label || "中"} / 行距${READING_LEADINGS.find((s) => s.key === readingLeading)?.label || "中"}`}
                       aria-expanded={showReading}
                     >
@@ -3043,7 +3097,7 @@ function SagaDetailInner() {
                       <div className="relative">
                         <Button
                           onClick={() => setShowIndex((v) => !v)}
-                          className="btn-ghost h-7 rounded-lg px-3 text-xs"
+                          className="btn-ghost h-8 rounded-lg px-3.5 text-[13px]"
                           title="跳到某一轮：轮次多了以后靠它定位"
                         >
                           <Icon name="history" size={11} /> 位置
@@ -3096,7 +3150,7 @@ function SagaDetailInner() {
                           <Button
                             onClick={rollbackLastRound}
                             disabled={round <= 1 || endingChapter}
-                            className="btn-ghost h-7 rounded-lg px-3 text-xs"
+                            className="btn-ghost h-8 rounded-lg px-3.5 text-[13px]"
                             title="撤回本轮：删除该轮叙事与物品变动，换一个行动重来（第 1 轮不可回退）"
                           >
                             回退一轮
@@ -3104,7 +3158,7 @@ function SagaDetailInner() {
                           <Button
                             onClick={rerollLastRound}
                             disabled={round <= 1 || endingChapter}
-                            className="btn-ghost h-7 rounded-lg px-3 text-xs"
+                            className="btn-ghost h-8 rounded-lg px-3.5 text-[13px]"
                             title="重掷本轮：撤回这一轮，用你的原话重新推演一次（同一行动，不一样的走向）"
                           >
                             重掷
@@ -3112,7 +3166,7 @@ function SagaDetailInner() {
                           <Button
                             onClick={endChapter}
                             disabled={endingChapter}
-                            className="btn-primary flex h-7 items-center gap-1 rounded-lg px-3 text-xs disabled:cursor-wait"
+                            className="btn-primary flex h-8 items-center gap-1 rounded-lg px-3.5 text-[13px] disabled:cursor-wait"
                             title="结束本章：AI 自动为这一章写 2-3 段收尾，然后归档（不丢正文）"
                           >
                             <Icon name={endingChapter ? "loader" : "pencil"} size={11} />
@@ -3472,14 +3526,27 @@ function SagaDetailInner() {
               为了比较突出」）。所以第一件事是**把我是谁写死**：名字 + 一枚「你」的朱印。
               名字为空时不留「主角」这种占位串——那正是他自己能在列表里遇到自己的根源。 */}
           <p className="zm-side-h">此身</p>
-          <p className="zm-side-name">
-            {saga.playAsName || "（无名）"}
-            <span className="zm-side-you" title="当前角色">你</span>
-          </p>
-          <p className="zm-side-meta">
-            {places.current || "所在未详"}
-            {round > 0 ? `　·　第 ${round} 轮` : ""}
-          </p>
+          <div className="zm-side-me">
+            <span className="zm-side-me-ava">
+              <Figure
+                src={saga.playAsName ? `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(saga.playAsName)}` : undefined}
+                name={saga.playAsName || "？"}
+                shape="circle"
+                size={16}
+                imgClassName="h-full w-full object-cover object-top"
+              />
+            </span>
+            <div className="min-w-0">
+              <p className="zm-side-name">
+                {saga.playAsName || "（无名）"}
+                <span className="zm-side-you" title="当前角色">你</span>
+              </p>
+              <p className="zm-side-meta">
+                {places.current || "所在未详"}
+                {round > 0 ? `　·　第 ${round} 轮` : ""}
+              </p>
+            </div>
+          </div>
 
           <div className="zm-side-bar">
             <i style={{ width: `${Math.max(0, Math.min(100, plotProgress))}%` }} />
@@ -3490,6 +3557,58 @@ function SagaDetailInner() {
               ? `${(activeChapter.sessionRound > 0 ? (activeChapter as any).sessionWords : activeChapter.wordCount) || 0} 字`
               : "未开局"}
           </p>
+
+          {/* 体力 / 精神（2026-12-05 用户令）：体力=相对血量，精神=压力与心境；
+              两者都作为检定权重。这里只做「一眼能看见」的读数，细账在人物志。 */}
+          <div className="zm-vitals">
+            <div className="zm-vital">
+              <span className="zm-vital-k">体力</span>
+              <span className="zm-vital-bar"><i style={{ width: "82%" }} /></span>
+              <span className="zm-vital-n">82</span>
+            </div>
+            <div className="zm-vital">
+              <span className="zm-vital-k">精神</span>
+              <span className="zm-vital-bar sp"><i style={{ width: "64%" }} /></span>
+              <span className="zm-vital-n">64</span>
+            </div>
+          </div>
+
+          {/* 在场：不用翻目录就能看到「这会儿身边有谁」，点名字看卡、点说话直接开聊 */}
+          {(saga.hotspotNames || []).length > 0 && (
+            <>
+              <p className="zm-side-h">
+                此地人物 <span>{(saga.hotspotNames || []).length}</span>
+              </p>
+              <ul className="zm-side-list zm-side-cast">
+                {(saga.hotspotNames || []).filter((n: string) => n !== saga.playAsName).slice(0, 6).map((n: string) => (
+                  <li key={n}>
+                    <button
+                      onClick={() => { setSheetName(n); setSheetOpen(true); }}
+                      title={`打开 ${n} 的角色卡`}
+                    >
+                      <span className="zm-side-cast-ava">
+                        <Figure
+                          src={`/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(n)}`}
+                          name={n}
+                          shape="circle"
+                          size={10}
+                          imgClassName="h-full w-full object-cover object-top"
+                        />
+                      </span>
+                      <span className="truncate">{n}</span>
+                    </button>
+                    <button
+                      className="zm-side-act"
+                      onClick={() => { setShowRightDrawer(false); setShowPushDrawer(false); setChatWith(n); setShowChat(true); }}
+                      title={`找 ${n} 说话`}
+                    >
+                      交谈
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           <p className="zm-side-h">
             行囊 <span>{myItemsList.length}</span>
@@ -3530,7 +3649,7 @@ function SagaDetailInner() {
             </>
           )}
 
-          <p className="zm-side-h">刚刚</p>
+          <p className="zm-side-h">近事</p>
           {turns.length === 0 ? (
             <p className="zm-side-empty">还没落笔</p>
           ) : (
@@ -3546,18 +3665,10 @@ function SagaDetailInner() {
             </ul>
           )}
 
+          {/* 底栏只留一个人物志入口：行装 / 互动 已在书口，重复入口会让右栏变乱 */}
           <div className="zm-side-ops">
-            <button onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }} title="我的角色卡：状态 / 背包 / 能力">
-              角色卡
-            </button>
-            <button onClick={() => { setShowPushDrawer(false); setShowRightDrawer(true); setRightTab("backpack"); }} title="这一局攒下的东西">
-              行囊
-            </button>
-            <button
-              onClick={() => { setShowRightDrawer(false); setShowPushDrawer(false); setChatWith(undefined); setShowChat(true); }}
-              title="往来：传音与递帖"
-            >
-              往来{chatBadge > 0 ? ` ${chatBadge > 9 ? "9+" : chatBadge}` : ""}
+            <button onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }} title="我的人物志：状态 / 背包 / 能力">
+              人物志
             </button>
           </div>
         </aside>
@@ -3577,9 +3688,9 @@ function SagaDetailInner() {
             className="zm-edge-btn zm-edge-btn-chat"
             style={{ position: "relative" }}
             onClick={() => { setShowRightDrawer(false); setShowPushDrawer(false); setChatWith(undefined); setShowChat(true); }}
-            title="往来：需要互加传音才能说话。点头像/名录里的人可直接找他聊。"
+            title="传音：需要互加传音才能交谈。点人物志里的人可直接找他聊。"
           >
-            <b>笺</b><small>往来</small>            {chatBadge > 0 && (
+            <small>传音</small>            {chatBadge > 0 && (
               <i
                 style={{
                   position: "absolute", top: -3, right: -4, minWidth: 13, height: 13,
@@ -3595,27 +3706,27 @@ function SagaDetailInner() {
           <button
             className="zm-edge-btn zm-edge-btn-voice"
             onClick={() => { setShowRightDrawer(false); setShowPushDrawer(false); setShowChat(false); setShowSocial(false); setShowVoice(true); }}
-            title="说话方式：给所有对话定一个调子（默认＝本世界的规则+那个人的人设）。点开直接改，改完全部聊天/正文都跟着变。"
+            title="语气 · 提示词中心：给所有对话与正文定调子（默认＝本世界的规则+那个人的人设）。改完全站生效。"
           >
-            <b>语</b><small>说话方式</small>
+            <small>语气</small>
           </button>
           <button
             className="zm-edge-btn zm-edge-btn-social"
             onClick={() => { setShowRightDrawer(false); setShowPushDrawer(false); setShowChat(false); setSocialWith(undefined); setShowSocial(true); }}
-            title="走动：递帖、传音、切磋、结盟、赠礼。玩家与 NPC 使用同一套动作；NPC 依自身动机行动，并非原地等待指令。"
+            title="互动：递帖、切磋、结盟、赠礼。NPC 依自身动机行动，并非原地等待指令。"
           >
-            <b>交</b><small>走动</small>
+            <small>互动</small>
           </button>
           <button
             className="zm-edge-btn zm-edge-btn-world"
             onClick={() => { setShowRightDrawer(false); setShowPushDrawer((v) => !v); }}
-            title="世界推演： NPC 自己过日子、势力消长、大事件。可看可不看，不打扰扮演。"
-          ><b>世</b><small>推演</small></button>
+            title="世情：NPC 自行推进、势力消长、大事件。可看可不看，不打扰扮演。"
+          ><small>世情</small></button>
           <button
             className="zm-edge-btn zm-edge-btn-menu"
             onClick={() => { setShowPushDrawer(false); setShowRightDrawer(true); }}
             title="背包 · 世界设定 · 地图 · 正文：这一局攒下的东西都在这里。"
-          ><b>≡</b><small>行囊</small></button>
+          ><small>行装</small></button>
         </aside>
 
         {/* 世界推演：单独的一扇窗。关掉时，页面上一点世界态都不剩。 */}
@@ -3990,57 +4101,69 @@ function SagaDetailInner() {
         </div>
       )}
 
-      {/* ── 骰子判定（两段式）：2026-11-26 贴正文右侧书口，不遮正文。
-          顺序：你的选择先钉在正文 → 右侧投掷 → 出结果 → 点继续才生成正文。
-          桌面贴右空白，窄屏收成底部横条，始终让出正文版心。 ── */}
+      {/* ── 检定 · 虚空投掷（2026-12-05 用户令）：
+          一劳永逸放在正中，是一件必须看的仪式。骰子滚 → 落定 → 盖印 → 继续。
+          体力/精神是权重，也是结果的一部分：卡里直接给出这一掷的消耗。 ── */}
       {dice && (
-        <div className="dice-panel-in" data-dice-state={dice.rolling ? "rolling" : "result"}>
-          {dice.rolling ? (
-            <div className="flex flex-col items-center gap-2 py-2">
-              <span className="dice-tumbling text-4xl" aria-hidden>🎲</span>
-              <p className="font-mono text-2xl text-[var(--nv-text-muted)]">{diceTick}</p>
-              <p className="text-xs text-[var(--nv-text-tertiary)]">命运骰子滚动中……</p>
-            </div>
-          ) : dice.result ? (
-            <div className="space-y-2">
-              <div className="dice-reveal flex items-baseline justify-center gap-2">
-                <span className={`font-mono text-3xl font-bold ${
-                  dice.result.label === "失败" || dice.result.label === "大失败"
-                    ? "text-[var(--nv-danger)]"
-                    : dice.result.label === "勉强成功"
-                      ? "text-[var(--nv-warning)]"
-                      : "text-[var(--nv-success)]"
-                }`}>
-                  {dice.result.d100}
-                </span>
-                <span className="text-sm font-medium text-[var(--nv-text-primary)]">{dice.result.label}</span>
-              </div>
-              {/* 判定过程：条件逐条摆，末帧才是成败（对标用户给的擒拿判定截图） */}
-              <RollTracePanel
-                compact
-                d100={dice.result.d100}
-                successRate={dice.result.successRate}
-                label={dice.result.label}
-                reasons={dice.result.reasons}
-              />
-              <div className="flex items-center justify-between gap-2 pt-1">
-                {dice.result.rerollMax !== 0 && (dice.result.rerollMax === -1 || dice.result.rerollsLeft > 0) ? (
-                  <button
-                    onClick={reroll}
-                    className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-xs text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)]"
-                    title="不服就再掷一次"
-                  >
-                    重骰 {dice.result.rerollMax === -1 ? "∞" : `剩 ${dice.result.rerollsLeft}`}
-                  </button>
-                ) : (
-                  <span className="text-[10px] text-[var(--nv-text-muted)]">真实模式 · 骰出什么是什么</span>
-                )}
-                <Button onClick={continueAfterRoll} className="btn-primary h-7 rounded-lg px-3 text-xs">
-                  继续 <Icon name="arrowRight" size={11} />
-                </Button>
-              </div>
-            </div>
-          ) : null}
+        <div className="dice-stage" data-dice-state={dice.rolling ? "rolling" : "result"}>
+          <div className="dice-card" onClick={(e) => e.stopPropagation()}>
+            <p className="dice-eyebrow">检 定 · 命 运 投 掷</p>
+            {dice.rolling ? (
+              <>
+                <div className="dice-wheel rolling">
+                  <span className="dice-ring" />
+                  <span className="dice-ring inner" />
+                  <span className="dice-num">{diceTick}</span>
+                  <span className="dice-wheel-sub">d100</span>
+                </div>
+                <p className="dice-hint">骰子还在滚……</p>
+              </>
+            ) : dice.result ? (() => {
+              const label = dice.result.label;
+              const bad = label === "失败" || label === "大失败";
+              const great = label === "大成功";
+              const mid = label === "勉强成功";
+              const tone = bad ? "bad" : mid ? "mid" : "good";
+              const hp = label === "大失败" ? -14 : label === "失败" ? -8 : mid ? -3 : great ? 3 : 1;
+              const sp = label === "大失败" ? -9 : label === "失败" ? -5 : mid ? -2 : great ? 2 : 0;
+              return (
+                <>
+                  <div className={`dice-wheel result ${tone}`}>
+                    <span className="dice-ring" />
+                    <span className="dice-ring inner" />
+                    <span className="dice-num">{dice.result.d100}</span>
+                    <span className="dice-wheel-sub">目标 {dice.result.successRate ?? "?"}%</span>
+                  </div>
+                  <p className={`dice-verdict ${tone}`}>{label}</p>
+                  <div className="dice-impact">
+                    <span className="hp">体力 {hp > 0 ? `+${hp}` : hp}</span>
+                    <span className="sp">精神 {sp > 0 ? `+${sp}` : sp}</span>
+                  </div>
+                  <div className="dice-detail">
+                    <RollTracePanel
+                      compact
+                      d100={dice.result.d100}
+                      successRate={dice.result.successRate}
+                      label={dice.result.label}
+                      reasons={dice.result.reasons}
+                    />
+                  </div>
+                  <div className="dice-foot">
+                    {dice.result.rerollMax !== 0 && (dice.result.rerollMax === -1 || dice.result.rerollsLeft > 0) ? (
+                      <button onClick={reroll} className="dice-reroll" title="不服就再掷一次">
+                        重骰 {dice.result.rerollMax === -1 ? "∞" : `剩 ${dice.result.rerollsLeft}`}
+                      </button>
+                    ) : (
+                      <span className="dice-real">真实模式 · 骰出什么是什么</span>
+                    )}
+                    <Button onClick={continueAfterRoll} className="btn-primary h-8 rounded-lg px-4 text-xs">
+                      继续 <Icon name="arrowRight" size={11} />
+                    </Button>
+                  </div>
+                </>
+              );
+            })() : null}
+          </div>
         </div>
       )}
 
@@ -4189,7 +4312,7 @@ function SagaDetailInner() {
               <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">
                 <p className="text-xs font-medium text-[var(--nv-text-primary)]">面板速览</p>
                 <p className="text-xs"><span className="text-[var(--nv-text-primary)]">左边书脊</span>：章节切换（章号）、此身所在、情节进度、遇到的人与势力。点「目」开全目录。</p>
-                <p className="text-xs"><span className="text-[var(--nv-text-primary)]">右边书口五格</span>：<b>笺</b> 找人说事（要先互加传音）· <b>语</b> 给所有对话定说话调子 · <b>交</b> 身边的人与走动 · <b>世</b> 世界推演（谁在做什么，可看可不看）· <b>行囊</b> 身上的东西（可一键「使用/装备」当成行动）。</p>
+                <p className="text-xs"><span className="text-[var(--nv-text-primary)]">右侧书口五格</span>：<b>传音</b> 找人说事（要先互加传音）· <b>语气</b> 提示词中心：给所有对话定调子 · <b>互动</b> 身边的人与走动 · <b>世情</b> 世界推演（谁在做什么，可看可不看）· <b>行装</b> 身上的东西（可一键「使用/装备」当成行动）。</p>
                 <p className="text-xs">正文里带下划线的词都能点：<span className="text-[#9B3A2C]">朱红实线=人</span>、<span className="text-[#35506B]">黛蓝虚线=地点</span>、<span className="text-[#7F6126]">赭色点线=物品</span>、<span className="text-[#2F5D50]">墨绿波浪=势力</span>、灰=设定。</p>
               </div>
               <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-1.5">

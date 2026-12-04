@@ -196,13 +196,13 @@ function PersonChip({
       }`}
     >
       <span
-        className={`truncate font-[var(--zm-kai,serif)] text-[11.5px] ${self ? "font-semibold text-[var(--zm-zhu,#9B3A2C)]" : "text-[var(--zm-ink,#1F1B15)]"}`}
+        className={`truncate font-[var(--zm-kai,serif)] text-[13px] ${self ? "font-semibold text-[var(--zm-zhu,#9B3A2C)]" : "text-[var(--zm-ink,#1F1B15)]"}`}
         style={{ maxWidth: "8em" }}
       >
         {name}
       </span>
       {relation && (
-        <span className="shrink-0 font-[var(--zm-kai,serif)] text-[9.5px]" style={{ color: GROUP_COLOR[kind] }}>
+        <span className="shrink-0 font-[var(--zm-kai,serif)] text-[11px]" style={{ color: GROUP_COLOR[kind] }}>
           {relation}
         </span>
       )}
@@ -215,7 +215,7 @@ function RelRow({ label, children, muted }: { label: string; children: React.Rea
   return (
     <div className="flex gap-2 border-t border-dashed border-[rgba(120,98,66,0.18)] py-1.5 first:border-t-0 first:pt-0 last:pb-0">
       <span
-        className={`w-[44px] shrink-0 pt-[3px] text-right font-[var(--zm-kai,serif)] text-[9.5px] leading-snug ${
+        className={`w-[44px] shrink-0 pt-[3px] text-right font-[var(--zm-kai,serif)] text-[11px] leading-snug ${
           muted ? "text-[var(--zm-gray,#8a8578)] opacity-70" : "text-[var(--zm-zhu,#9B3A2C)] opacity-80"
         }`}
       >
@@ -333,14 +333,14 @@ export function CharacterSheetView({
                 <Row k="势力" v={sheet.faction} />
                 <Row
                   k="境界"
-                  v={sheet.realm ? <span className="text-[13.5px] text-[var(--zm-zhu,#9B3A2C)]">{sheet.realm}</span> : undefined}
+                  v={sheet.realm ? <span className="text-[15px] text-[var(--zm-zhu,#9B3A2C)]">{sheet.realm}</span> : undefined}
                 />
                 <Row k="身份" v={[sheet.role, sheet.title].filter(Boolean).join(" · ")} />
                 <Row k="年岁" v={sheet.age} />
                 {sheet.dead && <Row k="名号" v="已殁" />}
               </>
             ) : (
-              <p className="py-3 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
+              <p className="py-3 text-center font-[var(--zm-kai,serif)] text-[12px] text-[var(--zm-gray,#8a8578)]">
                 档案尚未填写。点击左侧「补全设定」，由模型依据世界观生成。
               </p>
             )}
@@ -376,14 +376,14 @@ export function CharacterSheetView({
 
           {(sheet.background || sheet.notes || sheet.revealed?.insight) && (
             <Frame title="来历">
-              {sheet.background && <p className="mb-1.5 font-[var(--zm-kai,serif)] text-[12px] leading-[1.95] text-[var(--zm-ink,#1F1B15)]">{sheet.background}</p>}
+              {sheet.background && <p className="mb-1.5 font-[var(--zm-kai,serif)] text-[13px] leading-[1.95] text-[var(--zm-ink,#1F1B15)]">{sheet.background}</p>}
               {sheet.revealed?.insight && (
-                <p className="mb-1 border-l-2 border-[var(--zm-zhu,#9B3A2C)]/40 pl-2 font-[var(--zm-kai,serif)] text-[11px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
+                <p className="mb-1 border-l-2 border-[var(--zm-zhu,#9B3A2C)]/40 pl-2 font-[var(--zm-kai,serif)] text-[12px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
                   你看出来的：{sheet.revealed.insight}
                 </p>
               )}
               {sheet.notes && (
-                <p className="font-[var(--zm-kai,serif)] text-[10.5px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
+                <p className="font-[var(--zm-kai,serif)] text-[12px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
                   备注：{sheet.notes}
                 </p>
               )}
@@ -396,7 +396,7 @@ export function CharacterSheetView({
       {tab === "skill" && (
         <Frame title="本事" sub={abilities.length ? `${abilities.length} 项 · 按加成分档 · 检定时真加成` : "还没有"}>
           {abilities.length === 0 ? (
-            <p className="py-6 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
+            <p className="py-6 text-center font-[var(--zm-kai,serif)] text-[12px] text-[var(--zm-gray,#8a8578)]">
               尚无能力记录。点击左侧「补全设定」。
             </p>
           ) : (
@@ -412,14 +412,14 @@ export function CharacterSheetView({
                     style={{ borderLeft: `3px solid ${g.color}` }}
                   >
                     <div className="min-w-0 flex-1 py-1.5 pl-2">
-                      <p className="truncate font-[var(--zm-kai,serif)] text-[12px] text-[var(--zm-ink,#1F1B15)]">{label}</p>
+                      <p className="truncate font-[var(--zm-kai,serif)] text-[13px] text-[var(--zm-ink,#1F1B15)]">{label}</p>
                       {note && (
-                        <p className="mt-0.5 truncate font-[var(--zm-kai,serif)] text-[9.5px] text-[var(--zm-gray,#8a8578)]">{note}</p>
+                        <p className="mt-0.5 truncate font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">{note}</p>
                       )}
                     </div>
                     <div className="flex shrink-0 flex-col items-center justify-center px-2" style={{ color: g.color }}>
-                      <span className="font-[var(--zm-kai,serif)] text-[13px] leading-none">{g.label}</span>
-                      <span className="mt-0.5 font-[var(--zm-mono,monospace)] text-[9px] leading-none opacity-80">{g.bonus}</span>
+                      <span className="font-[var(--zm-kai,serif)] text-[14px] leading-none">{g.label}</span>
+                      <span className="mt-0.5 font-[var(--zm-mono,monospace)] text-[10.5px] leading-none opacity-80">{g.bonus}</span>
                     </div>
                   </div>
                 );
@@ -433,7 +433,7 @@ export function CharacterSheetView({
       {tab === "bag" && (
         <Frame title="背包" sub={allItems.length ? `${allItems.length} 件 · 边框颜色＝品类` : "空"}>
           {allItems.length === 0 ? (
-            <p className="py-8 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
+            <p className="py-8 text-center font-[var(--zm-kai,serif)] text-[12px] text-[var(--zm-gray,#8a8578)]">
               身上没记着什么——他要是说自己有把刀，你可要自己判断
             </p>
           ) : (
@@ -465,23 +465,23 @@ export function CharacterSheetView({
               {selected && (
                 <div className="border-t border-dashed border-[rgba(120,98,66,0.2)] pt-1.5">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="font-[var(--zm-kai,serif)] text-[12.5px] text-[var(--zm-ink,#1F1B15)]">{selected.name}</span>
-                    <span className="font-[var(--zm-mono,monospace)] text-[9px] text-[var(--zm-gray,#8a8578)]">
+                    <span className="font-[var(--zm-kai,serif)] text-[14px] text-[var(--zm-ink,#1F1B15)]">{selected.name}</span>
+                    <span className="font-[var(--zm-mono,monospace)] text-[10.5px] text-[var(--zm-gray,#8a8578)]">
                       {CAT_LABEL[selected.category || "other"] || "杂物"}
                       {(selected.quantity ?? 1) > 1 ? ` ×${selected.quantity}` : ""}
                     </span>
-                    {selected.broken && <span className="text-[9px] text-[var(--zm-zhu,#9B3A2C)]">已损</span>}
+                    {selected.broken && <span className="text-[10.5px] text-[var(--zm-zhu,#9B3A2C)]">已损</span>}
                     {onUseItem && selected.category !== "currency" && (
                       <button
                         onClick={() => onUseItem(selected.name)}
-                        className="border border-[rgba(120,98,66,0.35)] px-2 py-[1px] font-[var(--zm-kai,serif)] text-[10px] text-[var(--zm-gray,#8a8578)] hover:border-[var(--zm-zhu,#9B3A2C)] hover:text-[var(--zm-zhu,#9B3A2C)]"
+                        className="border border-[rgba(120,98,66,0.35)] px-2 py-[1px] font-[var(--zm-kai,serif)] text-[11.5px] text-[var(--zm-gray,#8a8578)] hover:border-[var(--zm-zhu,#9B3A2C)] hover:text-[var(--zm-zhu,#9B3A2C)]"
                       >
                         {selected.category === "equipment" ? "装备" : "使用"}
                       </button>
                     )}
                   </div>
                   {selected.effect && (
-                    <p className="mt-0.5 font-[var(--zm-kai,serif)] text-[10.5px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
+                    <p className="mt-0.5 font-[var(--zm-kai,serif)] text-[12px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
                       {selected.effect}
                     </p>
                   )}
@@ -499,7 +499,7 @@ export function CharacterSheetView({
           sub={`${relCount} 人${fam ? ` · ${fam}` : ""}`}
         >
           {relCount === 0 ? (
-            <p className="py-8 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
+            <p className="py-8 text-center font-[var(--zm-kai,serif)] text-[12px] text-[var(--zm-gray,#8a8578)]">
               还没有记下谁
             </p>
           ) : (
@@ -534,7 +534,7 @@ export function CharacterSheetView({
             </div>
           )}
           {relCount > 0 && (
-            <p className="mt-2 border-t border-dashed border-[rgba(120,98,66,0.2)] pt-1.5 font-[var(--zm-kai,serif)] text-[9.5px] text-[var(--zm-gray,#8a8578)]">
+            <p className="mt-2 border-t border-dashed border-[rgba(120,98,66,0.2)] pt-1.5 font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
               <span style={{ color: GROUP_COLOR.kin }}>● 家族 {groups.kin.length}</span>
               <span className="mx-2" />
               <span style={{ color: GROUP_COLOR.close }}>● 亲密 {groups.close.length}</span>
@@ -550,7 +550,7 @@ export function CharacterSheetView({
       {tab === "life" && (
         <>
           {!sheet.isPlayer && (
-            <Frame title="他自己过日子" sub="关着＝一次模型都不调">
+            <Frame title="自主行动" sub="关着＝一次模型都不调">
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
@@ -559,15 +559,15 @@ export function CharacterSheetView({
                   disabled={liveSaving}
                   onChange={(e) => onToggleLive?.(e.target.checked)}
                 />
-                <span className="min-w-0 flex-1 font-[var(--zm-kai,serif)] text-[11.5px] leading-relaxed text-[var(--zm-ink,#1F1B15)]">
-                  你不在场时，他也自己过日子
-                  <span className="mt-0.5 block text-[10px] text-[var(--zm-gray,#8a8578)]">
+                <span className="min-w-0 flex-1 font-[var(--zm-kai,serif)] text-[13px] leading-relaxed text-[var(--zm-ink,#1F1B15)]">
+                  你不在场时，他也会自行活动
+                  <span className="mt-0.5 block text-[11.5px] text-[var(--zm-gray,#8a8578)]">
                     想不出会留下什么后果，他就什么也不做——不会为了生成而生成。
                   </span>
                 </span>
               </label>
               {sheet.lastAct?.line && (
-                <p className="mt-1.5 border-t border-dashed border-[rgba(120,98,66,0.2)] pt-1.5 font-[var(--zm-kai,serif)] text-[10px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
+                <p className="mt-1.5 border-t border-dashed border-[rgba(120,98,66,0.2)] pt-1.5 font-[var(--zm-kai,serif)] text-[11.5px] leading-relaxed text-[var(--zm-gray,#8a8578)]">
                   最近（第 {sheet.lastAct.round} 轮）：{sheet.lastAct.line}
                 </p>
               )}
@@ -579,7 +579,7 @@ export function CharacterSheetView({
               {sheet.pursuit && (
                 <div className="mb-2">
                   <div className="flex items-baseline gap-2">
-                    <span className="min-w-0 flex-1 font-[var(--zm-kai,serif)] text-[12px] leading-relaxed text-[var(--zm-ink,#1F1B15)]">
+                    <span className="min-w-0 flex-1 font-[var(--zm-kai,serif)] text-[13px] leading-relaxed text-[var(--zm-ink,#1F1B15)]">
                       {sheet.pursuit.place ? `在${sheet.pursuit.place}，` : ""}
                       {sheet.pursuit.what}
                     </span>
@@ -596,7 +596,7 @@ export function CharacterSheetView({
                     />
                   </div>
                   {sheet.pursuit.yield?.name && (
-                    <p className="mt-1 font-[var(--zm-kai,serif)] text-[10px] text-[var(--zm-gray,#8a8578)]">
+                    <p className="mt-1 font-[var(--zm-kai,serif)] text-[11.5px] text-[var(--zm-gray,#8a8578)]">
                       办成了，会得着一件{sheet.pursuit.yield.name}。
                     </p>
                   )}
@@ -608,7 +608,7 @@ export function CharacterSheetView({
                   {sheet.deeds.slice(-4).reverse().map((d, i) => (
                     <li key={i} className="flex gap-2 border-b border-dashed border-[rgba(120,98,66,0.14)] pb-1 last:border-0 last:pb-0">
                       <span className="zm-cs-num shrink-0">{d.round}</span>
-                      <span className="min-w-0 flex-1 font-[var(--zm-kai,serif)] text-[11px] leading-relaxed text-[var(--zm-ink,#1F1B15)]">
+                      <span className="min-w-0 flex-1 font-[var(--zm-kai,serif)] text-[12px] leading-relaxed text-[var(--zm-ink,#1F1B15)]">
                         {d.text}
                       </span>
                     </li>
@@ -628,7 +628,7 @@ export function CharacterSheetView({
                       className="flex w-full items-baseline gap-2 px-2 py-1 text-left"
                     >
                       <span className="zm-cs-num shrink-0">{i + 1}</span>
-                      <span className="min-w-0 flex-1 truncate font-[var(--zm-kai,serif)] text-[11.5px] text-[var(--zm-ink,#1F1B15)]">
+                      <span className="min-w-0 flex-1 truncate font-[var(--zm-kai,serif)] text-[13px] text-[var(--zm-ink,#1F1B15)]">
                         《{c.title}》
                       </span>
                       <span className="zm-cs-num shrink-0">第 {c.round} 轮</span>
@@ -636,7 +636,7 @@ export function CharacterSheetView({
                     {openChapter === i && (
                       <div className="space-y-1 border-t border-dashed border-[rgba(120,98,66,0.2)] px-2.5 py-1.5">
                         {c.text.split(/\n+/).filter(Boolean).map((p, k) => (
-                          <p key={k} className="font-[var(--zm-kai,serif)] text-[11.5px] leading-[1.95] text-[var(--zm-ink,#1F1B15)]">
+                          <p key={k} className="font-[var(--zm-kai,serif)] text-[13px] leading-[1.95] text-[var(--zm-ink,#1F1B15)]">
                             {p}
                           </p>
                         ))}
@@ -649,7 +649,7 @@ export function CharacterSheetView({
           )}
 
           {!sheet.isPlayer && !hasLine && (
-            <p className="py-8 text-center font-[var(--zm-kai,serif)] text-[11px] text-[var(--zm-gray,#8a8578)]">
+            <p className="py-8 text-center font-[var(--zm-kai,serif)] text-[12px] text-[var(--zm-gray,#8a8578)]">
               他还没开始自己的事——你不在的时候，他也可能整天什么也没干
             </p>
           )}

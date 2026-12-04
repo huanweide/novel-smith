@@ -95,7 +95,9 @@ interface PromiseRow {
  */
 function Avatar({ name, sagaId, size = 34 }: { name: string; sagaId: string; size?: number }) {
   const [failed, setFailed] = useState(false);
-  const url = `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}`;
+  /** 面板每次打开都探一次最新图：刚画完的立绘不该被 404 的旧缓存挡回去 */
+  const bust = useRef(Date.now()).current;
+  const url = `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}&v=${bust}`;
   return (
     <span className="zc-ava" style={{ width: size, height: size }} title={name}>
       {failed || !name ? (
@@ -103,6 +105,16 @@ function Avatar({ name, sagaId, size = 34 }: { name: string; sagaId: string; siz
       ) : (
         <img src={url} alt={name} onError={() => setFailed(true)} />
       )}
+    </span>
+  );
+}
+
+/** 群头像：叠两个成员的小头像，一眼和私聊分开 */
+function GroupAvatar({ members, sagaId, size = 34 }: { members: string[]; sagaId: string; size?: number }) {
+  return (
+    <span className="zc-ava zc-ava-g" style={{ width: size, height: size }}>
+      <span className="zc-ava-g-cell"><Avatar name={members[0] || "？"} sagaId={sagaId} size={Math.round(size * 0.58)} /></span>
+      <span className="zc-ava-g-cell"><Avatar name={members[1] || "？"} sagaId={sagaId} size={Math.round(size * 0.58)} /></span>
     </span>
   );
 }
@@ -121,7 +133,10 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<null | "send" | "pull" | "skip" | "link" | "load">(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [showApply, setShowApply] = useState(false);
+  /** 建群：选人 → 说第一句 → 群聊直接开张（2026-12-05 用户：传音要像微信/QQ） */
+  const [showGroup, setShowGroup] = useState(false);
+  const [groupPick, setGroupPick] = useState<string[]>([]);
+  const [groupText, setGroupText] = useState("");
   /** 他此刻的心情（引擎态，过期自动消失） */
   const [mood, setMood] = useState("");
   /** 你俩之间还没了的事 */
@@ -322,12 +337,39 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
     }
   };
 
-  const askLink = async () => {
-    if (!active || busy) return;
+  const askLinkTo = async (who: string) => {
+    if (!who || busy) return;
     setBusy("link");
     try {
-      const d = await post({ action: "request", with: active });
-      if (d) { setMsg(d.note || "递出去了。"); await reload(active); }
+      const d = await post({ action: "request", with: who });
+      if (d) { setMsg(d.note || "递出去了。"); await reload(active || who); }
+    } finally {
+      setBusy(null);
+    }
+  };
+  const askLink = () => (active ? askLinkTo(active) : Promise.resolve());
+
+  /** 建群：后端 send(kind=group) 一次完成「建线程 + 第一句」，至少三个人（我 + 两位） */
+  const createGroup = async () => {
+    if (groupPick.length < 2 || busy) return;
+    setBusy("link");
+    const name = `群聊 · ${groupPick.slice(0, 2).join("、")}${groupPick.length > 2 ? "等" : ""}`;
+    try {
+      const d = await post({
+        action: "send",
+        kind: "group",
+        with: name,
+        members: groupPick,
+        text: groupText.trim() || "都在吗？",
+      });
+      if (d) {
+        setShowGroup(false);
+        setGroupPick([]);
+        setGroupText("");
+        setActive(name);
+        await reload(name);
+        setMsg("群聊开张了。下一轮他们会各自接话。");
+      }
     } finally {
       setBusy(null);
     }
@@ -351,102 +393,204 @@ export function ChatCenter({ open, sessionId, sagaId, initialWith, currentRound,
    */
   const canWrite = !!active;
 
+  /** 左列：已通但还没单开会话的人（像微信通讯录，点开就能说） */
+  const norm = (s: string) => s.replace(/\s+/g, "");
+  const sessionNames = new Set(
+    sessions.flatMap((s) => [s.title, s.partner || ""]).filter(Boolean).map(norm)
+  );
+  const contactNames = new Set(contacts.filter(Boolean).map(norm));
+  const freshContacts = contacts.filter((n) => n !== me && !sessionNames.has(norm(n)));
+  /** 还没通、可以递名帖的人（已通、已在会话、已递过都排除，左列不留重复行） */
+  const unlinked = known
+    .filter((n) => n !== me && !contactNames.has(norm(n)) && !sessionNames.has(norm(n)) && !incoming.some((x) => norm(x.from) === norm(n)))
+    .slice(0, 24);
+  const groupCandidates = contacts.filter((n) => n !== me);
+
   return (
     <div className="zc-mask" onClick={onClose}>
       <div className="zc-panel" onClick={(e) => e.stopPropagation()}>
         <header className="zc-head">
           <div className="min-w-0">
-            <p className="zc-title">往 来</p>
+            <p className="zc-title">传 音</p>
             <p className="zc-sub">
-              {ticketLabel}通了可即时传音 · 断了就只能寄信（按脚程走，不用等）· 想聊多久聊多久
+              私聊 · 群聊 · 递帖；{ticketLabel}通了即时到，断了按脚程寄信，不用等回音
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button className="zc-btn" onClick={() => setShowApply((v) => !v)} disabled={!!busy}>
-              找人说 {incoming.length > 0 && <b className="zc-dot">{incoming.length}</b>}
+            <button className="zc-btn" onClick={() => { setShowGroup(true); setGroupPick([]); }} disabled={!!busy} title="选人开群">
+              <span className="zc-btn-plus">+</span> 开群
             </button>
             <button className="zc-x" onClick={onClose} title="收起（消息不会丢）">✕</button>
           </div>
         </header>
 
-        {showApply && (
-          <div className="zc-apply">
-            <p className="zc-apply-h">给谁递{ticketLabel}</p>
-            <div className="zc-chips">
-              {known
-                .filter((n) => n !== me)
-                .slice(0, 24)
-                .map((n) => {
-                  const on = contacts.includes(n);
-                  const req = incoming.some((x) => x.from === n);
-                  return (
-                    <button
-                      key={n}
-                      className={`zc-chip${on ? " on" : ""}`}
-                      disabled={!!busy}
-                      onClick={() => {
-                        if (req) { void respond(n, true); return; }
-                        if (!on) { void post({ action: "request", with: n }).then((d) => { if (d) { setMsg(d.note || ""); void reload(active || n); } }); return; }
-                        setActive(n); setShowApply(false); void reload(n);
-                      }}
-                      title={on ? "已通，点开对话" : req ? "他先递的，点了就应" : "递名帖"}
-                    >
-                      {n}
-                      {on ? <em>·通</em> : req ? <em>·待应</em> : null}
-                    </button>
-                  );
-                })}
+        {showGroup && (
+          <div className="zc-pop-mask" onClick={() => setShowGroup(false)}>
+            <div className="zc-pop" onClick={(e) => e.stopPropagation()}>
+              <div className="zc-pop-h">
+                <p className="zc-pop-t">开一个群聊</p>
+                <p className="zc-pop-s">只列已通{ticketLabel}的人；至少选两位，第一句发出即开张。</p>
+              </div>
+              <div className="zc-pop-grid">
+                {groupCandidates.map((n) => {
+                    const on = groupPick.includes(n);
+                    return (
+                      <button
+                        key={n}
+                        className={`zc-pick${on ? " on" : ""}`}
+                        disabled={!!busy}
+                        onClick={() => setGroupPick((p) => (on ? p.filter((x) => x !== n) : [...p, n]))}
+                        title={on ? "再点一下移出" : "选进群"}
+                      >
+                        <Avatar name={n} sagaId={sagaId} size={46} />
+                        <span className="zc-pick-n">{n}</span>
+                        <i className="zc-pick-tick">✓</i>
+                      </button>
+                    );
+                  })}
+                {groupCandidates.length === 0 && (
+                  <p className="zc-empty">还没有通了{ticketLabel}的人。先在左边递一份名帖。</p>
+                )}
+              </div>
+              {groupCandidates.length > 0 && groupCandidates.length < 2 && (
+                <p className="zc-pop-note">
+                  群聊至少要两位已通{ticketLabel}的人。先在左边给其余人递名帖，等对方应下再来。
+                </p>
+              )}
+              <div className="zc-pop-foot">
+                <input
+                  className="zc-field"
+                  value={groupText}
+                  placeholder="第一句说什么？（默认：都在吗？）"
+                  maxLength={200}
+                  disabled={!!busy}
+                  onChange={(e) => setGroupText(e.target.value)}
+                />
+                <button className="zc-btn on" disabled={groupPick.length < 2 || !!busy} onClick={() => void createGroup()}>
+                  {groupPick.length < 2 ? `还差 ${2 - groupPick.length} 人` : `开群（${groupPick.length + 1} 人）`}
+                </button>
+              </div>
             </div>
+          </div>
+        )}
+
+        <div className="zc-body">
+          {/* 左：会话 + 通讯录（微信式：永远有人可点，不做空盒子） */}
+          <aside className="zc-list">
             {incoming.length > 0 && (
-              <>
-                <p className="zc-apply-h" style={{ marginTop: 8 }}>待回应</p>
+              <div className="zc-sec">
+                <p className="zc-sec-h">待回应</p>
                 {incoming.map((r) => (
                   <div key={r.id} className="zc-req">
                     <Avatar name={r.from} sagaId={sagaId} size={26} />
                     <span className="min-w-0 flex-1 truncate">
-                      <b>{r.from}</b> 递来{r.ticket}，请求建立联络
+                      <b>{r.from}</b> 递来{r.ticket}
                     </span>
                     <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, true)}>应</button>
                     <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, false)}>不应</button>
                   </div>
                 ))}
-              </>
+              </div>
             )}
-          </div>
-        )}
 
-        <div className="zc-body">
-          {/* 左：会话列表 */}
-          <aside className="zc-list">
-            {sessions.length === 0 && (
-              <p className="zc-empty">
-                还没有往来。<br />点右上「找人说」递{ticketLabel}——通了才能说话。
-              </p>
+            {sessions.length > 0 && (
+              <div className="zc-sec">
+                <p className="zc-sec-h">会话</p>
+                {sessions.map((s) => (
+                  <button
+                    key={s.id}
+                    className={`zc-row${active === s.title ? " on" : ""}`}
+                    onClick={() => { setActive(s.title); setMsg(null); }}
+                  >
+                    {s.kind === "group"
+                      ? <GroupAvatar members={s.members} sagaId={sagaId} />
+                      : <Avatar name={s.partner || s.title} sagaId={sagaId} />}
+                    <span className="zc-row-main">
+                      <span className="zc-row-top">
+                        <b className="truncate">{s.title}</b>
+                        <em>{s.lastRound ? `第 ${s.lastRound} 轮` : ""}</em>
+                      </span>
+                      <span className="zc-row-last truncate">
+                        {s.kind === "group" ? `群 · ${Math.max(1, s.members.length)} 人 · ` : ""}
+                        {s.waiting ? "正在说…" : s.lastText}
+                      </span>
+                    </span>
+                    {s.unread > 0 && <b className="zc-dot">{s.unread}</b>}
+                  </button>
+                ))}
+              </div>
             )}
-            {sessions.map((s) => (
-              <button
-                key={s.id}
-                className={`zc-row${active === s.title ? " on" : ""}`}
-                onClick={() => { setActive(s.title); setMsg(null); }}
-              >
-                <Avatar name={s.partner || s.title} sagaId={sagaId} />
-                <span className="zc-row-main">
-                  <span className="zc-row-top">
-                    <b className="truncate">{s.title}</b>
-                    <em>{s.lastRound ? `第 ${s.lastRound} 轮` : ""}</em>
+
+            {(freshContacts.length > 0 || (sessions.length === 0 && incoming.length === 0)) && (
+            <div className="zc-sec">
+              <p className="zc-sec-h">联络人 · {freshContacts.length}</p>
+              {freshContacts.map((n) => (
+                <button
+                  key={n}
+                  className={`zc-row${active === n ? " on" : ""}`}
+                  onClick={() => { setActive(n); setMsg(null); }}
+                  title={`和 ${n} 说话`}
+                >
+                  <Avatar name={n} sagaId={sagaId} />
+                  <span className="zc-row-main">
+                    <span className="zc-row-top"><b className="truncate">{n}</b></span>
+                    <span className="zc-row-last">已通 · 点开说话</span>
                   </span>
-                  <span className="zc-row-last truncate">
-                    {s.waiting ? "正在说…" : s.lastText}
-                  </span>
-                </span>
-                {s.unread > 0 && <b className="zc-dot">{s.unread}</b>}
-              </button>
-            ))}
+                  <span className="zc-on">通</span>
+                </button>
+              ))}
+              {freshContacts.length === 0 && sessions.length === 0 && incoming.length === 0 && (
+                <p className="zc-empty">还没有通了{ticketLabel}的人。<br />从下面挑一位，先递名帖。</p>
+              )}
+            </div>
+            )}
+
+            {unlinked.length > 0 && (
+              <div className="zc-sec">
+                <p className="zc-sec-h">递名帖</p>
+                {unlinked.map((n) => (
+                  <button
+                    key={n}
+                    className="zc-row zc-row-dim"
+                    disabled={!!busy}
+                    onClick={() => void askLinkTo(n)}
+                    title={`给 ${n} 递${ticketLabel}`}
+                  >
+                    <Avatar name={n} sagaId={sagaId} />
+                    <span className="zc-row-main">
+                      <span className="zc-row-top"><b className="truncate">{n}</b></span>
+                      <span className="zc-row-last">未通 · 点一下递帖</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </aside>
 
           {/* 右：这段对话 */}
           <section className="zc-chat">
-            {!active && <p className="zc-empty">左边挑一个人。</p>}
+            {!active && (
+              <div className="zc-blank">
+                <div className="zc-blank-mark">音</div>
+                <p className="zc-blank-t">传音</p>
+                <p className="zc-blank-s">左列挑一个人说话；想同时叫上几个人，就开个群。</p>
+                {sessions.length + freshContacts.length > 0 && (
+                  <div className="zc-blank-row">
+                    {[...sessions.map((s) => s.title), ...freshContacts].slice(0, 8).map((n) => (
+                      <button
+                        key={n}
+                        className="zc-blank-ava"
+                        onClick={() => { setActive(n); setMsg(null); }}
+                        title={n}
+                      >
+                        <Avatar name={n} sagaId={sagaId} size={44} />
+                        <span className="truncate">{n}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {active && (
               <>

@@ -68,7 +68,7 @@ describe("正文不再被塞进世界与时间", () => {
     expect(page).toContain("WorldPushPanel");
     expect(page).toContain('const [showPushDrawer, setShowPushDrawer] = useState(false)');
     // 2026-11-26 书口五键统一两行：title 改成更具体的说明（原「世界推演 · 可看可不看」同义）
-    expect(page).toContain("世界推演： NPC 自己过日子");
+    expect(page).toContain("世情：NPC 自行推进");
     expect(page).toContain("可看可不看，不打扰扮演");
   });
 

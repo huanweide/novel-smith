@@ -167,8 +167,8 @@ describe("缩放：版心与案头随屏宽长", () => {
     expect(css).toContain("main.zm-col > * {");
   });
 
-  it("案头跟着长到 460，否则新版心又会多出两条白", () => {
-    expect(css).toContain("flex: 0 1 clamp(320px, 23vw, 460px); min-width: 248px; align-self: stretch;");
+  it("案头跟着长到 400，否则新版心又会多出两条白", () => {
+    expect(css).toContain("flex: 0 1 clamp(300px, 20vw, 400px); min-width: 248px; align-self: stretch;");
   });
 
   /**

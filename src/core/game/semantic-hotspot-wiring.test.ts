@@ -154,10 +154,10 @@ describe("语义热点 · 接线（正文人名可点 → 弹角色卡 → 新�
   it("⑯ 语/交 按钮有视觉区分与用法说明", () => {
     expect(page).toContain("zm-edge-btn-voice");
     expect(page).toContain("zm-edge-btn-social");
-    expect(page).toContain("说话方式：给所有对话定一个调子");
+    expect(page).toContain("语气 · 提示词中心");
     // 2026-11-26：入口从「交互/社会关系」改叫「走动」——它装的是 13 个动作，
     // 不是一张关系表；NPC 也会自己动，不是只等玩家点。
-    expect(page).toContain("<b>交</b><small>走动</small>");
+    expect(page).toContain("<small>互动</small>");
     // 2026-11-29 文案规范（用户：「不能使用口语化前端」）：这句改成书面，
     // 但守的还是同一件事——NPC 有自主行动，不是站在原地等指令。
     expect(page).toContain("NPC 依自身动机行动，并非原地等待指令");
@@ -334,9 +334,9 @@ describe("语义热点 · 接线（正文人名可点 → 弹角色卡 → 新�
       const css = read("src/app/globals.css");
       expect(css).toContain(`.${cls} {`);
     }
-    // 笺/世/≡ 也改成了 b+small 两行
-    expect(page).toContain("<b>笺</b><small>往来</small>");
-    expect(page).toContain("<b>世</b><small>推演</small>");
-    expect(page).toContain("<b>≡</b><small>行囊</small>");
+    // 2026-12-05：书口去掉装饰单字，五个入口直接写清楚（传音/语气/互动/世情/行装）
+    expect(page).toContain("<small>传音</small>");
+    expect(page).toContain("<small>世情</small>");
+    expect(page).toContain("<small>行装</small>");
   });
 });

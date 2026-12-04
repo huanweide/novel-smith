@@ -134,23 +134,20 @@ describe("角色卡名录（平移 CharacterList）", () => {
     }
   });
 
-  it("能筛：我 / 活着 / 已殁 / 手上有事", () => {
-    expect(panel).toContain('["all", "全部"]');
-    expect(panel).toContain('["self", "我"]');
-    expect(panel).toContain('["live", "活着"]');
-    expect(panel).toContain('["dead", "已殁"]');
-    expect(panel).toContain('["busy", "手上有事"]');
+  it("能筛：名册精简后不再摆筛选胶囊，搜索一栏够用", () => {
+    expect(panel).not.toContain('["busy", "手上有事"]');
+    expect(panel).toContain("搜名字 / 身份 / 势力 / 位置");
   });
 
-  it("按势力分组，组可折叠，没写势力的单列一组", () => {
-    expect(panel).toContain("nameGroups");
-    expect(panel).toContain('"未写归属"');
-    expect(panel).toContain("setFolded");
+  it("按势力分组已删：平铺名录，选中项用朱线标出", () => {
+    expect(panel).not.toContain("nameGroups");
+    expect(panel).not.toContain("setFolded");
+    expect(panel).toContain("border-[var(--nv-creative)]");
   });
 
-  it("行里带身份与境界（组头已经是势力，行里不重复）", () => {
+  it("行里带身份与境界", () => {
     expect(panel).toContain("const sub = [sh?.role, sh?.realm].filter(Boolean).join");
-    expect(panel).toContain("chevronDown");
+    expect(panel).toContain("{sub && (");
   });
 
   it("建人只有一份实现：空态和名录底部共用", () => {
