@@ -126,6 +126,19 @@
 
 ![游戏本 · 走进你写的世界](docs/site/screenshots/saga.png)
 
+传音是微信式的：会话、联络人、递名帖分列，能选人开群；遇到要赌一把的关头，正中的「命运投掷」会替你掷 d100——骰环、落定、朱印、体力与精神的代价，一眼看清这一掷的输赢：
+
+<table>
+<tr>
+<td width="50%"><img src="docs/site/screenshots/game-chat.png" alt="传音：会话、联络人与群聊"></td>
+<td width="50%"><img src="docs/site/screenshots/game-dice.png" alt="检定：命运投掷"></td>
+</tr>
+<tr>
+<td align="center"><sub>传音 · 会话、联络人与群聊</sub></td>
+<td align="center"><sub>检定 · 命运投掷，骰出什么是什么</sub></td>
+</tr>
+</table>
+
 ### 桌面版 · 双击就开
 
 同一套界面装进桌面壳：Windows 安装版装完自动更新，也有免安装的便携包。作品存在本机，换机器复制 SQLite 文件就能接着写：
