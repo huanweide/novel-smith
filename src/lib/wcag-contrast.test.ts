@@ -36,8 +36,8 @@ const MAIN_LEVELS = ["primary", "secondary", "tertiary"] as const;
 const VARIANT_TOKEN = "muted-on-surface-3";
 
 describe("虚空玻璃主题 · WCAG AA 对比度永久回归", () => {
-  it("能从 globals.css 解析出全部十六套主题（防止解析逻辑被改坏却静默通过）", () => {
-    expect(THEMES).toHaveLength(15); // 2026-12-02：explore-night + 主题画廊扩容四档（inkgold/nord/tokyo/catppuccin）
+  it("能从 globals.css 解析出全部主题（防止解析逻辑被改坏却静默通过）", () => {
+    expect(THEMES).toHaveLength(17); // 原有作用域主题保留 + 新增 GitHub 晴白 / Notion 文稿
     expect(THEMES.map((t) => t.selector).sort()).toEqual(
       [
         ":root",
@@ -53,6 +53,8 @@ describe("虚空玻璃主题 · WCAG AA 对比度永久回归", () => {
         '[data-game-theme="paper"]',
         "html.theme-dracula",
         "html.theme-dusk",
+        "html.theme-github",
+        "html.theme-notion",
         "html.theme-paper",
         "html.theme-xuan",
       ].sort()

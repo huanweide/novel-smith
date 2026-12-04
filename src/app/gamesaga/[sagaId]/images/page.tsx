@@ -173,13 +173,13 @@ export default function SagaImagesPage() {
   );
 
   return (
-    <div className="flex min-h-screen flex-col" style={{ background: "#F2EAD9", color: "#1F1B15" }}>
+    <div data-game-theme="paper" className="flex min-h-screen flex-col" style={{ background: "#F2EAD9", color: "#1F1B15" }}>
       <header className="flex items-center gap-3 border-b px-5 py-2.5" style={{ borderColor: "rgba(126,104,72,.3)" }}>
-        <Link href={`/gamesaga/${sagaId}/map`} className="text-[12px]" style={{ color: "#7C7161" }}>
+        <Link href={`/gamesaga/${sagaId}/map`} className="text-[12px]" style={{ color: "#655741" }}>
           ‹ 地图
         </Link>
         <b className="text-[14px] tracking-wide">画图中心</b>
-        <span className="text-[11px]" style={{ color: "#7C7161" }}>
+        <span className="text-[11px]" style={{ color: "#655741" }}>
           补没画的 · 重画不满意的（自动生图在 设置 · 生图 按类开）
         </span>
       </header>
@@ -204,9 +204,9 @@ export default function SagaImagesPage() {
 
       <div className="min-h-0 flex-1 overflow-auto px-5 py-3">
         {loading ? (
-          <p className="py-8 text-center text-[12px]" style={{ color: "#7C7161" }}>正在盘点…</p>
+          <p className="py-8 text-center text-[12px]" style={{ color: "#655741" }}>正在盘点…</p>
         ) : list.length === 0 ? (
-          <p className="py-8 text-center text-[12px]" style={{ color: "#7C7161" }}>这一类还没有东西——先玩起来。</p>
+          <p className="py-8 text-center text-[12px]" style={{ color: "#655741" }}>这一类还没有东西——先玩起来。</p>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {list.map((r) => (
@@ -251,7 +251,7 @@ export default function SagaImagesPage() {
         >
           {allPicked ? "取消全选" : "全选"}
         </button>
-        <span className="text-[11px]" style={{ color: "#7C7161" }}>
+        <span className="text-[11px]" style={{ color: "#655741" }}>
           已选 {picked.size || "0"} / {list.length}（不选＝整类按下面动作来）
         </span>
         <input

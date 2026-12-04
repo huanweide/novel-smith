@@ -128,6 +128,12 @@
   --nv-text-tertiary:  #98968C;   /* L3 弱文字——中灰，对比度 5.2:1（达 WCAG AA） */
   --nv-text-muted:     #8E8B82;   /* L4 禁用/占位文字——灰；R2-010：提亮至落深色卡片/弹窗(popover #161E34)≥4.5:1(WCAG AA)，实测约 4.86:1，且仍低于 tertiary #98968C 保层级 */
   --nv-text-muted-on-surface-3: #96948B;  /* Round-3 UI-002 残留修复：muted 落在最深浮起面 surface-3(rgba(255,255,255,0.09)合成#242938)上时，原 #8E8B82 仅 4.25:1(<4.5 AA)；本变体提亮到 #96948B，surface-3 上约 4.77:1，达 WCAG AA，且仍低于 tertiary 保层级 */
+  /* 实色主按钮上的文字：各主题可按主色明暗覆盖，禁止再用页面正文色代替。 */
+  --nv-on-primary: #F8F7F2;
+  --nv-on-primary-muted: rgba(248, 247, 242, 0.78);
+  --nv-disabled-bg: rgba(148, 163, 184, 0.14);
+  --nv-disabled-border: rgba(148, 163, 184, 0.24);
+  --nv-disabled-text: #B8B4AA;
 
   /* ── 字体栈（Next.js Google Fonts CSS变量 → 中文系统字体 fallback） ── */
   --font-sans:       var(--font-geist-sans), "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", system-ui, sans-serif;
@@ -347,6 +353,12 @@
   --nv-text-tertiary:  #5E616B;  /* NEW-UI-WC-2 修复：浅色 tertiary 原 #6B6E78 在 surface-3(#E1DDD8) 上仅 3.767:1(<4.5 AA)，改为 #5E616B ≈4.577:1(≥AA)，且弱于专用 --nv-text-muted-on-surface-3(#5A5D67,4.860)，消解层级倒挂 */
   --nv-text-muted:     #696C75;   /* 浅色主题：对比度 4.6:1，达 WCAG AA */
   --nv-text-muted-on-surface-3: #5A5D67;  /* Round-4 补修：浅色 surface-3 合成 #E1DDD8 上，原复用 #696C75 仅 3.881:1(<4.5 AA)；改用浅色 muted-foreground #5A5D67，surface-3 上 4.860:1(≥4.5 AA)。注：浅色 tertiary 已随 NEW-UI-WC-2 改为 #5E616B（surface-3 上 ≈4.577:1 ≥ AA），且弱于本专用 muted(4.860)，层级不再倒挂；原 #6B6E78(3.767:1) 已废弃 */
+  /* 浅色主题的禁用控件：不能再用整键 opacity 把文字稀释到 2:1。 */
+  --nv-on-primary: #FFFFFF;
+  --nv-on-primary-muted: rgba(255, 255, 255, 0.82);
+  --nv-disabled-bg: rgba(15, 18, 30, 0.055);
+  --nv-disabled-border: rgba(15, 18, 30, 0.10);
+  --nv-disabled-text: #62656E;
 
   --shadow-glow-accent:   0 0 18px rgba(228, 184, 99, 0.28);
   --shadow-glow-success:  0 0 16px oklch(0.55 0.16 160 / 0.15);
@@ -2210,14 +2222,19 @@ html.theme-dusk {
 
   --nv-void:        #15171D;
   --nv-abyss:       #1B1E26;
-  --nv-surface-1:   rgba(255,255,255,0.025);
-  --nv-surface-2:   rgba(255,255,255,0.045);
-  --nv-surface-3:   #20242E;
-  --nv-border-1:    rgba(255,255,255,0.06);
-  --nv-border-2:    #2A2E38;
-  --nv-border-3:    #343A46;
+  --nv-surface-1:   rgba(255,255,255,0.03);
+  --nv-surface-2:   rgba(255,255,255,0.055);
+  --nv-surface-3:   #232833;
+  --nv-border-1:    rgba(255,255,255,0.08);
+  --nv-border-2:    #343B48;
+  --nv-border-3:    #47505F;
 
   --nv-primary:      #C9A24B;
+  --nv-on-primary:   #15171D;
+  --nv-on-primary-muted: rgba(21, 23, 29, 0.76);
+  --nv-disabled-bg:  rgba(255, 255, 255, 0.055);
+  --nv-disabled-border: #3A414D;
+  --nv-disabled-text: #B9B4AA;
   --nv-primary-soft: rgba(201,162,75,0.14);
   --nv-success:      #6FCFA0;
   --nv-success-soft: rgba(111,207,160,0.14);
@@ -2234,12 +2251,12 @@ html.theme-dusk {
   --nv-accent:       #C9A24B;
   --nv-accent-soft:  rgba(201,162,75,0.14);
 
-  --nv-text-primary:   #EAE7DF;
-  --nv-text-secondary: #A9A69D;
-  --nv-text-tertiary:  #938E85;
-  --nv-text-muted:     #908A80;
-  --nv-text-muted-on-surface-3: #9C958B;
-  --nv-prose:          #DCD9D0;
+  --nv-text-primary:   #F4F1EA;
+  --nv-text-secondary: #C4C1B8;
+  --nv-text-tertiary:  #B3AFA5;
+  --nv-text-muted:     #A8A399;
+  --nv-text-muted-on-surface-3: #B5B0A6;
+  --nv-prose:          #E6E2D9;
 
   --background: #15171D;
   --foreground: #EAE7DF;
@@ -2438,9 +2455,15 @@ html.theme-paper {
   --nv-text-tertiary: #5E5240;
   --nv-text-muted:    #655741;
   --nv-text-muted-on-surface-3: #655741;
-  --nv-creative:      #9B3A2C;
+  --nv-on-primary: #FBF3E4;
+  --nv-on-primary-muted: rgba(251, 243, 228, 0.82);
+  --nv-disabled-bg: rgba(60, 45, 25, 0.07);
+  --nv-disabled-border: rgba(126, 104, 72, 0.22);
+  --nv-disabled-text: #655741;
+  --nv-placeholder: #655741;
+  --nv-creative:      #8A3125;
   --nv-creative-soft: rgba(155, 58, 44, 0.14);
-  --nv-accent:        #9B3A2C;
+  --nv-accent:        #8A3125;
   --nv-creative-fill: #9B3A2C;
   --nv-primary:       #1F3833;
   --background:       #EFE6D3;
@@ -5751,13 +5774,18 @@ html.theme-xuan {
   --nv-text-tertiary: #5F5442;
   --nv-text-muted:    #6B5E49;
   --nv-text-muted-on-surface-3: #6B5E49;
-  --nv-creative:      #9B3A2C;
+  --nv-creative:      #8A3125;
   --nv-creative-soft: rgba(155, 58, 44, 0.10);
   --nv-creative-fill: #9B3A2C;
-  --nv-accent:        #9B3A2C;
+  --nv-accent:        #8A3125;
   --nv-accent-soft:   rgba(155, 58, 44, 0.10);
   --nv-accent-text-on-light: #8A3125;
   --nv-primary:       #223B34;
+  --nv-on-primary:    #FBF6EB;
+  --nv-on-primary-muted: rgba(251, 246, 235, 0.82);
+  --nv-disabled-bg:   rgba(58, 44, 24, 0.065);
+  --nv-disabled-border: rgba(120, 98, 66, 0.20);
+  --nv-disabled-text: #655844;
   --nv-success:       #2F6B4F;
   --nv-danger:        #A03325;
   --nv-warning:       #8A5A26;
@@ -6278,9 +6306,14 @@ html.theme-inkgold {
   --nv-border-2:    rgba(217, 164, 65, 0.15);
   --nv-border-3:    rgba(217, 164, 65, 0.30);
   --nv-veil:        rgba(8, 6, 3, 0.62);
-  --nv-primary:      #D2571F;
-  --nv-primary-soft: rgba(210, 87, 31, 0.18);
-  --nv-on-primary:   #FFF6E8;
+  --nv-primary:      #F08A52;
+  --nv-primary-soft: rgba(240, 138, 82, 0.16);
+  --nv-on-primary:   #120E09;
+  --nv-on-primary-muted: rgba(18, 14, 9, 0.76);
+  --nv-disabled-bg:  rgba(242, 234, 217, 0.065);
+  --nv-disabled-border: rgba(217, 164, 65, 0.20);
+  --nv-disabled-text: #CFC3B0;
+  --primary-foreground: #120E09;
   --nv-creative:     #D9A441;
   --nv-creative-soft: rgba(217, 164, 65, 0.15);
   --nv-creative-fill: #8A6428;
@@ -6296,11 +6329,12 @@ html.theme-inkgold {
   --nv-warning-soft: rgba(226, 180, 92, 0.14);
   --nv-danger:       #E57060;
   --nv-danger-soft:  rgba(229, 112, 96, 0.14);
-  --nv-prose:        #E8DFC9;
-  --nv-text-primary:   #F2EAD9;
-  --nv-text-secondary: #C7BBA6;
-  --nv-text-tertiary:  #B6AA95;
-  --nv-text-muted:     #A89E8C;
+  --nv-prose:        #F0E8D6;
+  --nv-text-primary:   #FAF4E8;
+  --nv-text-secondary: #D8CDBB;
+  --nv-text-tertiary:  #C8BCA8;
+  --nv-text-muted:     #BFB29D;
+  --nv-text-muted-on-surface-3: #C8BCA8;
 }
 
 /* ── 「北境极夜」（Nord：霜蓝极光 · 冷灰蓝底）── */
@@ -6417,3 +6451,513 @@ html.theme-catppuccin {
 /* 扫光豁免：挂着溢出徽标（如顶栏「新」）的按钮不许裁剪，也不许扫光溢出边框 */
 .nf-no-sheen { overflow: visible !important; }
 .nf-no-sheen::after { content: none; }
+
+/* ═══════════════════════════════════════════
+   v3.2.2 主题收敛：GitHub 晴白 / Notion 文稿
+   色板来自 Primer 与 Notion 的中性色体系；只覆盖语义令牌，不改组件结构。
+   ═══════════════════════════════════════════ */
+html.theme-github {
+  color-scheme: light;
+  --nv-void: #F6F8FA;
+  --nv-abyss: #FFFFFF;
+  --nv-on-primary-muted: rgba(255, 255, 255, 0.82);
+  --nv-disabled-bg: rgba(31, 35, 40, 0.055);
+  --nv-disabled-border: rgba(31, 35, 40, 0.12);
+  --nv-disabled-text: #59636E;
+  --nv-surface-1: rgba(31, 35, 40, 0.035);
+  --nv-surface-2: rgba(31, 35, 40, 0.065);
+  --nv-surface-3: #FFFFFF;
+  --nv-border-1: rgba(31, 35, 40, 0.10);
+  --nv-border-2: #D1D9E0;
+  --nv-border-3: #8C959F;
+  --nv-veil: rgba(31, 35, 40, 0.24);
+  --nv-primary: #0969DA;
+  --nv-primary-soft: rgba(9, 105, 218, 0.09);
+  --nv-on-primary: #FFFFFF;
+  --nv-creative: #8250DF;
+  --nv-creative-soft: rgba(130, 80, 223, 0.09);
+  --nv-creative-fill: #8250DF;
+  --nv-creative-text: #FFFFFF;
+  --nv-accent: #0969DA;
+  --nv-accent-soft: rgba(9, 105, 218, 0.09);
+  --nv-accent-text-on-light: #0550AE;
+  --nv-gold: #9A6700;
+  --nv-info: #0969DA;
+  --nv-success: #1A7F37;
+  --nv-warning: #9A6700;
+  --nv-danger: #CF222E;
+  --nv-prose: #1F2328;
+  --nv-text-primary: #1F2328;
+  --nv-text-secondary: #353C44;
+  --nv-text-tertiary: #4C555F;
+  --nv-text-muted: #59636E;
+  --nv-text-muted-on-surface-3: #59636E;
+  --background: #F6F8FA;
+  --foreground: #1F2328;
+  --card: #FFFFFF;
+  --card-foreground: #1F2328;
+  --popover: #FFFFFF;
+  --popover-foreground: #1F2328;
+  --primary: #0969DA;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EAEEF2;
+  --secondary-foreground: #1F2328;
+  --muted: #F6F8FA;
+  --muted-foreground: #59636E;
+  --accent: rgba(9, 105, 218, 0.08);
+  --accent-foreground: #1F2328;
+  --border: #D1D9E0;
+  --input: #D1D9E0;
+  --ring: rgba(9, 105, 218, 0.35);
+  --radius: 0.375rem;
+  --shadow-glass-rest: 0 1px 2px rgba(31, 35, 40, 0.06);
+  --shadow-glass-hover: 0 4px 14px rgba(31, 35, 40, 0.10);
+  --nf-hover-shadow: 0 6px 18px rgba(31, 35, 40, 0.10);
+}
+
+html.theme-notion {
+  color-scheme: light;
+  --nv-void: #F7F7F5;
+  --nv-abyss: #FFFFFF;
+  --nv-on-primary-muted: rgba(255, 255, 255, 0.82);
+  --nv-disabled-bg: rgba(55, 53, 47, 0.055);
+  --nv-disabled-border: rgba(55, 53, 47, 0.12);
+  --nv-disabled-text: #6B675F;
+  --nv-surface-1: rgba(55, 53, 47, 0.035);
+  --nv-surface-2: rgba(55, 53, 47, 0.065);
+  --nv-surface-3: #FFFFFF;
+  --nv-border-1: rgba(55, 53, 47, 0.09);
+  --nv-border-2: #E3E2DE;
+  --nv-border-3: #B7B4AC;
+  --nv-veil: rgba(15, 15, 15, 0.22);
+  --nv-primary: #1864AB;
+  --nv-primary-soft: rgba(24, 100, 171, 0.10);
+  --nv-on-primary: #FFFFFF;
+  --nv-creative: #9065B0;
+  --nv-creative-soft: rgba(144, 101, 176, 0.10);
+  --nv-creative-fill: #9065B0;
+  --nv-creative-text: #FFFFFF;
+  --nv-accent: #9F5406;
+  --nv-accent-soft: rgba(217, 115, 13, 0.10);
+  --nv-accent-text-on-light: #9F5406;
+  --nv-gold: #9F5406;
+  --nv-info: #2383E2;
+  --nv-success: #448361;
+  --nv-warning: #D9730D;
+  --nv-danger: #D44C47;
+  --nv-prose: #37352F;
+  --nv-text-primary: #25231F;
+  --nv-text-secondary: #45423C;
+  --nv-text-tertiary: #5C5851;
+  --nv-text-muted: #6B675F;
+  --nv-text-muted-on-surface-3: #6B675F;
+  --background: #F7F7F5;
+  --foreground: #37352F;
+  --card: #FFFFFF;
+  --card-foreground: #37352F;
+  --popover: #FFFFFF;
+  --popover-foreground: #37352F;
+  --primary: #2383E2;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EFEEEB;
+  --secondary-foreground: #37352F;
+  --muted: #F1F1EF;
+  --muted-foreground: #6B675F;
+  --accent: rgba(55, 53, 47, 0.07);
+  --accent-foreground: #37352F;
+  --border: #E3E2DE;
+  --input: #D9D7D2;
+  --ring: rgba(35, 131, 226, 0.32);
+  --radius: 0.25rem;
+  --shadow-glass-rest: 0 1px 2px rgba(15, 15, 15, 0.04);
+  --shadow-glass-hover: 0 4px 12px rgba(15, 15, 15, 0.08);
+  --nf-hover-shadow: 0 4px 14px rgba(15, 15, 15, 0.08);
+}
+
+/* 浅色新主题：浮层与输入框使用实底，避免沿用宣纸的暖白 */
+html.theme-github .surface-floating,
+html.theme-notion .surface-floating,
+html.theme-github .surface-floating.toast-solid,
+html.theme-notion .surface-floating.toast-solid {
+  background: var(--nv-abyss);
+}
+html.theme-github .input-glass,
+html.theme-notion .input-glass {
+  background: var(--nv-abyss);
+}
+/* GitHub / Notion 走“清爽工具”而不是宣纸的暖光玻璃：去掉背景彩色光斑与重毛玻璃。 */
+html.theme-github body,
+html.theme-notion body,
+html.theme-github.light body,
+html.theme-notion.light body {
+  background-image: none;
+}
+/* Tailwind v4 的圆角工具类在构建时已展开，运行时改 --radius 不会影响它们；
+   这里只收敛容器与按钮，不改头像/圆形步骤点等真正的圆形元素。 */
+html.theme-github .rounded-2xl,
+html.theme-github .rounded-xl,
+html.theme-github .rounded-lg,
+html.theme-github .surface-floating,
+html.theme-github .glass-surface,
+html.theme-github .glass-surface-strong,
+html.theme-notion .rounded-2xl,
+html.theme-notion .rounded-xl,
+html.theme-notion .rounded-lg,
+html.theme-notion .surface-floating,
+html.theme-notion .glass-surface,
+html.theme-notion .glass-surface-strong {
+  border-radius: 6px;
+}
+html.theme-github .rounded-full,
+html.theme-notion .rounded-full {
+  border-radius: 9999px;
+}
+html.theme-notion .rounded-2xl,
+html.theme-notion .rounded-xl,
+html.theme-notion .rounded-lg,
+html.theme-notion .surface-floating,
+html.theme-notion .glass-surface,
+html.theme-notion .glass-surface-strong {
+  border-radius: 4px;
+}
+html.theme-github [class*="backdrop-blur"],
+html.theme-notion [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.theme-github .surface-floating,
+html.theme-notion .surface-floating,
+html.theme-github .glass-surface,
+html.theme-notion .glass-surface,
+html.theme-github .glass-surface-strong,
+html.theme-notion .glass-surface-strong {
+  box-shadow: var(--shadow-glass-rest);
+}
+html.theme-github .btn-primary,
+html.theme-notion .btn-primary {
+  background: var(--nv-primary);
+  color: var(--nv-on-primary);
+  border-color: var(--nv-primary);
+  box-shadow: none;
+}
+html.theme-github .btn-primary:hover,
+html.theme-notion .btn-primary:hover {
+  filter: brightness(0.94);
+  box-shadow: none;
+}
+html.theme-github .btn-creative,
+html.theme-notion .btn-creative {
+  color: var(--nv-creative);
+  border-color: color-mix(in srgb, var(--nv-creative) 38%, var(--nv-border-2));
+  background: var(--nv-creative-soft);
+  box-shadow: none;
+}
+/* 新主题里的金色小字统一走加深后的强调色，不能继续用浅橙/浅金。 */
+html.theme-github .text-accent-label,
+html.theme-notion .text-accent-label {
+  color: var(--nv-accent-text-on-light);
+}
+/* 浅底上的语义色还要承担小字/状态标签，统一压到 AA 以上；
+   原色板里的亮绿、亮橙只适合做圆点或背景，不适合直接写 10–12px 文字。 */
+html.theme-github {
+  --nv-success: #166B2F;
+  --nv-warning: #8A5A00;
+  --nv-danger: #B6232D;
+  --nv-creative: #6E40C9;
+}
+html.theme-notion {
+  --nv-success: #2F6B4F;
+  --nv-warning: #8A5A16;
+  --nv-danger: #B23A36;
+  --nv-creative: #6F438A;
+}
+/* 旧稿里仍有 organization / power 两个历史分类名；分类器已改名，
+   但阅读页和旧卡片还会输出它们。补齐颜色，不能让它们回退到暗色霓虹。 */
+html.theme-xuan .entity-highlight.entity-cat-organization,
+html.theme-github .entity-highlight.entity-cat-organization,
+html.theme-notion .entity-highlight.entity-cat-organization,
+html.theme-xuan .chapter-entity-badge[data-entity-category="organization"],
+html.theme-github .chapter-entity-badge[data-entity-category="organization"],
+html.theme-notion .chapter-entity-badge[data-entity-category="organization"] {
+  color: #2F5D50 !important;
+}
+html.theme-xuan .entity-highlight.entity-cat-power,
+html.theme-github .entity-highlight.entity-cat-power,
+html.theme-notion .entity-highlight.entity-cat-power,
+html.theme-xuan .chapter-entity-badge[data-entity-category="power"],
+html.theme-github .chapter-entity-badge[data-entity-category="power"],
+html.theme-notion .chapter-entity-badge[data-entity-category="power"] {
+  color: #5A4A8A !important;
+}
+html.theme-dusk .entity-highlight.entity-cat-organization,
+html.theme-dusk .chapter-entity-badge[data-entity-category="organization"] { color: #8FD0AE !important; }
+html.theme-dusk .entity-highlight.entity-cat-power,
+html.theme-dusk .chapter-entity-badge[data-entity-category="power"] { color: #C4B5FD !important; }
+html.theme-inkgold .entity-highlight.entity-cat-organization,
+html.theme-inkgold .chapter-entity-badge[data-entity-category="organization"] { color: #A9D394 !important; }
+html.theme-inkgold .entity-highlight.entity-cat-power,
+html.theme-inkgold .chapter-entity-badge[data-entity-category="power"] { color: #D6BCFA !important; }
+/* 游戏热点：纸底上的“物/其他”再压深一档，避免半透明底上临界。 */
+[data-game-theme="paper"] .game-hotspot {
+  --hs-character: #8A3125;
+  --hs-item: #6B4A12;
+  --hs-other: #5A5145;
+}
+
+/* 深色控件兜底：占位符、禁用态、原生下拉不能暗到消失 */
+html.theme-dusk,
+html.theme-inkgold {
+  --nv-placeholder: #9B968C;
+}
+html.theme-dusk input::placeholder,
+html.theme-dusk textarea::placeholder,
+html.theme-inkgold input::placeholder,
+html.theme-inkgold textarea::placeholder {
+  color: var(--nv-placeholder);
+  opacity: 1;
+}
+html.theme-dusk button:disabled,
+html.theme-inkgold button:disabled {
+  color: #A8A399;
+  opacity: 0.72;
+}
+html.theme-dusk select option,
+html.theme-dusk select optgroup,
+html.theme-inkgold select option,
+html.theme-inkgold select optgroup {
+  background: #232833;
+  color: #F4F1EA;
+}
+html.theme-inkgold select option,
+html.theme-inkgold select optgroup {
+  background: #2A241B;
+  color: #FAF4E8;
+}
+
+/* 游戏页是独立的浅色作用域：即使 html 仍是深色，也强制浅底深字与浅色原生控件 */
+[data-game-theme="paper"] {
+  color-scheme: light;
+}
+[data-game-theme="paper"] input,
+[data-game-theme="paper"] textarea,
+[data-game-theme="paper"] select {
+  border-color: var(--nv-border-2);
+}
+[data-game-theme="paper"] input::placeholder,
+[data-game-theme="paper"] textarea::placeholder {
+  color: #6E6049;
+  opacity: 1;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   v3.2.2 真机审计收口（20 路由 × 5 主题）
+   目标：不依赖逐个组件记得换色，常见控件在任何主题都有可读兜底。
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 1) 实色主按钮 / 选中态：统一使用“主色上的文字”，不能用页面正文色。
+   Tailwind 的 bg-primary/10、bg-primary/20 等透明浅底不在此列。 */
+html.theme-xuan .bg-\[var\(--nv-primary\)\],
+html.theme-github .bg-\[var\(--nv-primary\)\],
+html.theme-notion .bg-\[var\(--nv-primary\)\],
+html.theme-dusk .bg-\[var\(--nv-primary\)\],
+html.theme-inkgold .bg-\[var\(--nv-primary\)\] {
+  color: var(--nv-on-primary);
+}
+html.theme-xuan .bg-\[var\(--nv-primary\)\] ::selection,
+html.theme-github .bg-\[var\(--nv-primary\)\] ::selection,
+html.theme-notion .bg-\[var\(--nv-primary\)\] ::selection,
+html.theme-dusk .bg-\[var\(--nv-primary\)\] ::selection,
+html.theme-inkgold .bg-\[var\(--nv-primary\)\] ::selection {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* 2) 禁用控件：保留“不可操作”的观感，但文字/图标仍要能辨认。
+   用实底与边框代替整键透明，避免旧的 opacity-30/40/60 把文字稀释到 1–2:1。 */
+html.theme-xuan button:disabled,
+html.theme-github button:disabled,
+html.theme-notion button:disabled,
+html.theme-dusk button:disabled,
+html.theme-inkgold button:disabled,
+[data-game-theme="paper"] button:disabled {
+  color: var(--nv-disabled-text);
+  text-shadow: none;
+}
+/* 原本可见的实心/描边按钮才补底色与不透明度；opacity-0 的悬停图标继续隐藏，
+   不能为了“禁用态可读”让编辑、删除等图标一直挂在卡片上。 */
+html.theme-xuan button:disabled:not(.opacity-0),
+html.theme-github button:disabled:not(.opacity-0),
+html.theme-notion button:disabled:not(.opacity-0),
+html.theme-dusk button:disabled:not(.opacity-0),
+html.theme-inkgold button:disabled:not(.opacity-0),
+[data-game-theme="paper"] button:disabled:not(.opacity-0) {
+  opacity: 1;
+  background-color: var(--nv-disabled-bg);
+  border-color: var(--nv-disabled-border);
+  box-shadow: none;
+}
+html.theme-xuan button:disabled:not(.opacity-0) > *,
+html.theme-github button:disabled:not(.opacity-0) > *,
+html.theme-notion button:disabled:not(.opacity-0) > *,
+html.theme-dusk button:disabled:not(.opacity-0) > *,
+html.theme-inkgold button:disabled:not(.opacity-0) > *,
+[data-game-theme="paper"] button:disabled:not(.opacity-0) > * {
+  opacity: 1;
+}
+/* 阅读页“上一章/下一章”是文字按钮，禁用时也必须看得见入口位置。 */
+html.theme-xuan button:disabled:not(.btn-primary):not(.btn-creative),
+html.theme-github button:disabled:not(.btn-primary):not(.btn-creative),
+html.theme-notion button:disabled:not(.btn-primary):not(.btn-creative),
+html.theme-dusk button:disabled:not(.btn-primary):not(.btn-creative),
+html.theme-inkgold button:disabled:not(.btn-primary):not(.btn-creative) {
+  background-color: transparent;
+}
+
+/* 3) 占位符：所有主题统一不透明，且达到普通文字对比度。
+   游戏纸本作用域放在最后，确保深色 html 的规则不会把它误改成浅灰。 */
+html.theme-xuan input::placeholder,
+html.theme-xuan textarea::placeholder,
+html.theme-github input::placeholder,
+html.theme-github textarea::placeholder,
+html.theme-notion input::placeholder,
+html.theme-notion textarea::placeholder,
+html.theme-dusk input::placeholder,
+html.theme-dusk textarea::placeholder,
+html.theme-inkgold input::placeholder,
+html.theme-inkgold textarea::placeholder {
+  color: var(--nv-text-tertiary);
+  opacity: 1;
+}
+[data-game-theme="paper"] input::placeholder,
+[data-game-theme="paper"] textarea::placeholder {
+  color: #655741;
+  opacity: 1;
+  -webkit-text-fill-color: #655741;
+}
+
+/* 4) 写作区纸面：不再使用一套与主题无关的浅色内联变量。
+   具体变量由 CenterPanel 的 paper-sheet 作用域提供；这里只负责表面与装饰。 */
+.paper-sheet {
+  background-color: var(--nv-abyss);
+  color: var(--nv-prose);
+  border: 1px solid var(--nv-border-1);
+}
+.paper-sheet .paper-kicker {
+  color: var(--nv-text-tertiary);
+  letter-spacing: 0.28em;
+}
+.paper-sheet .paper-big-no {
+  color: color-mix(in srgb, var(--nv-text-tertiary) 24%, transparent);
+}
+html.theme-xuan .paper-sheet {
+  background-color: #F8F2E6;
+}
+html.theme-github .paper-sheet {
+  background-color: #FFFFFF;
+}
+html.theme-notion .paper-sheet {
+  background-color: #FFFFFF;
+}
+html.theme-dusk .paper-sheet,
+html.theme-inkgold .paper-sheet {
+  background-color: var(--nv-abyss);
+}
+
+/* 5) 浅底实体分类色：沿用宣纸已验证的“印刷套色”，并覆盖 GitHub/Notion。
+   内联色值的优先级高于普通 CSS，因此这里必须保留 !important。 */
+html.theme-github .entity-highlight,
+html.theme-notion .entity-highlight,
+html.theme-github .chapter-entity-badge,
+html.theme-notion .chapter-entity-badge {
+  color: #9B3A2C;
+}
+html.theme-github .entity-highlight.entity-cat-faction,
+html.theme-notion .entity-highlight.entity-cat-faction,
+html.theme-github .chapter-entity-badge[data-entity-category="faction"],
+html.theme-notion .chapter-entity-badge[data-entity-category="faction"] { color: #2F5D50 !important; }
+html.theme-github .entity-highlight.entity-cat-item,
+html.theme-notion .entity-highlight.entity-cat-item,
+html.theme-github .chapter-entity-badge[data-entity-category="item"],
+html.theme-notion .chapter-entity-badge[data-entity-category="item"] { color: #7F6126 !important; }
+html.theme-github .entity-highlight.entity-cat-geography,
+html.theme-notion .entity-highlight.entity-cat-geography,
+html.theme-github .chapter-entity-badge[data-entity-category="geography"],
+html.theme-notion .chapter-entity-badge[data-entity-category="geography"] { color: #35506B !important; }
+html.theme-github .entity-highlight.entity-cat-magic_system,
+html.theme-notion .entity-highlight.entity-cat-magic_system,
+html.theme-github .chapter-entity-badge[data-entity-category="magic_system"],
+html.theme-notion .chapter-entity-badge[data-entity-category="magic_system"] { color: #5B4A78 !important; }
+html.theme-github .entity-highlight.entity-cat-technique,
+html.theme-notion .entity-highlight.entity-cat-technique,
+html.theme-github .chapter-entity-badge[data-entity-category="technique"],
+html.theme-notion .chapter-entity-badge[data-entity-category="technique"] { color: #A03B2A !important; }
+html.theme-github .entity-highlight.entity-cat-creature,
+html.theme-notion .entity-highlight.entity-cat-creature,
+html.theme-github .chapter-entity-badge[data-entity-category="creature"],
+html.theme-notion .chapter-entity-badge[data-entity-category="creature"] { color: #8C3F5E !important; }
+html.theme-github .entity-highlight.entity-cat-culture,
+html.theme-notion .entity-highlight.entity-cat-culture,
+html.theme-github .chapter-entity-badge[data-entity-category="culture"],
+html.theme-notion .chapter-entity-badge[data-entity-category="culture"] { color: #2E6161 !important; }
+html.theme-github .entity-highlight.entity-cat-history,
+html.theme-notion .entity-highlight.entity-cat-history,
+html.theme-github .chapter-entity-badge[data-entity-category="history"],
+html.theme-notion .chapter-entity-badge[data-entity-category="history"] { color: #4A4E6B !important; }
+html.theme-github .entity-highlight.entity-cat-law,
+html.theme-notion .entity-highlight.entity-cat-law,
+html.theme-github .chapter-entity-badge[data-entity-category="law"],
+html.theme-notion .chapter-entity-badge[data-entity-category="law"] { color: #8A5A26 !important; }
+html.theme-github .entity-highlight.entity-cat-currency,
+html.theme-notion .entity-highlight.entity-cat-currency,
+html.theme-github .chapter-entity-badge[data-entity-category="currency"],
+html.theme-notion .chapter-entity-badge[data-entity-category="currency"] { color: #5F6320 !important; }
+html.theme-github .entity-highlight.entity-cat-custom,
+html.theme-notion .entity-highlight.entity-cat-custom,
+html.theme-github .chapter-entity-badge[data-entity-category="custom"],
+html.theme-notion .chapter-entity-badge[data-entity-category="custom"] { color: #6E6557 !important; }
+html.theme-github .entity-highlight.entity-cat-character_relationship,
+html.theme-notion .entity-highlight.entity-cat-character_relationship,
+html.theme-github .chapter-entity-badge[data-entity-category="character_relationship"],
+html.theme-notion .chapter-entity-badge[data-entity-category="character_relationship"] { color: #955073 !important; }
+html.theme-github .entity-highlight.entity-cat-fate_system,
+html.theme-notion .entity-highlight.entity-cat-fate_system,
+html.theme-github .chapter-entity-badge[data-entity-category="fate_system"],
+html.theme-notion .chapter-entity-badge[data-entity-category="fate_system"] { color: #6A4C86 !important; }
+html.theme-github .entity-highlight.entity-cat-physics,
+html.theme-notion .entity-highlight.entity-cat-physics,
+html.theme-github .chapter-entity-badge[data-entity-category="physics"],
+html.theme-notion .chapter-entity-badge[data-entity-category="physics"] { color: #2F6B4F !important; }
+html.theme-github .entity-highlight.entity-cat-public_system,
+html.theme-notion .entity-highlight.entity-cat-public_system,
+html.theme-github .chapter-entity-badge[data-entity-category="public_system"],
+html.theme-notion .chapter-entity-badge[data-entity-category="public_system"] { color: #5A4A8A !important; }
+/* 角色没有 category，单独压暗；深色主题保留原来的高亮橙。 */
+html.theme-github .entity-highlight.entity-character,
+html.theme-notion .entity-highlight.entity-character,
+html.theme-github .chapter-entity-badge[data-entity-type="character"],
+html.theme-notion .chapter-entity-badge[data-entity-type="character"] { color: #9B3A2C !important; }
+
+/* 6) 阅读器目录：选中项不再复用宣纸暖黄，使用当前主题的主色浅底。 */
+.reader-theme-default .reader-toc-active {
+  background: var(--nv-primary-soft);
+  color: var(--nv-primary);
+}
+.reader-theme-default .reader-toc-active span {
+  color: var(--nv-primary);
+}
+
+/* 7) 深色主题占位符必须使用已经过对比度验证的文字令牌。 */
+html.theme-dusk input::placeholder,
+html.theme-dusk textarea::placeholder,
+html.theme-inkgold input::placeholder,
+html.theme-inkgold textarea::placeholder {
+  color: var(--nv-text-tertiary);
+  -webkit-text-fill-color: var(--nv-text-tertiary);
+}
+/* 放在深色规则之后并提高优先级：画图中心等页面虽然嵌在 html.theme-dusk 下，
+   但自身是固定纸本浅色，不能继承深色占位符。 */
+html [data-game-theme="paper"] input::placeholder,
+html [data-game-theme="paper"] textarea::placeholder {
+  color: #655741;
+  opacity: 1;
+  -webkit-text-fill-color: #655741;
+}

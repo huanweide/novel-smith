@@ -76,10 +76,10 @@ export function StepProgress({ currentStep, adopted, onStepChange, labels, steps
 
           const dotClass = active
             ? isFree
-              ? "bg-[var(--nv-creative)] text-white shadow-[0_0_8px_var(--nv-creative-soft)]"
-              : "bg-[var(--nv-primary)] text-white shadow-[0_0_8px_rgba(99,102,241,0.4)]"
+              ? "bg-[var(--nv-creative)] text-[var(--nv-on-primary)] shadow-[0_0_8px_var(--nv-creative-soft)]"
+              : "bg-[var(--nv-primary)] text-[var(--nv-on-primary)] shadow-[0_0_8px_rgba(99,102,241,0.4)]"
             : allDone
-              ? "bg-[var(--nv-creative)] text-white"
+              ? "bg-[var(--nv-creative)] text-[var(--nv-on-primary)]"
               : done
                 ? "bg-[var(--nv-success)]/20 text-[var(--nv-success)]"
                 : isFree

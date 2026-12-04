@@ -36,7 +36,7 @@ import { QUICK_ACTIONS, LEFT_TABS, RIGHT_TABS, isSceneEntity, entityTypeLabel } 
 import { buildIntentDeck } from "@/core/game/intent-deck";
 
 export default function GamePage() {
-  const { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, chapterBrief, showTutorial, setShowTutorial, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, setGameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen } = useGamePage();
+  const { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, chapterBrief, showTutorial, setShowTutorial, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen } = useGamePage();
 
   // 目标指定选择器开关（阿游 R-目标：行动针对角色/物品）
   const [showTargetPicker, setShowTargetPicker] = useState(false);
@@ -249,29 +249,10 @@ export default function GamePage() {
               结束并导出
             </button>
           )}
-          {/* 游戏模式视觉：纸本「朱墨」默认（2026-11-27），另留三套旧皮肤手动切换 */}
+          {/* 游戏模式固定纸本浅色，不提供深色切换，避免黑底黑字与主题串色 */}
           <div className="hidden items-center gap-1.5 md:flex">
-            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-0.5">
-              {([
-                { k: "paper", icon: "scroll", label: "纸本" },
-                { k: "twilight", icon: "cloud", label: "苍青" },
-                { k: "day", icon: "sun", label: "白昼" },
-                { k: "night", icon: "moon", label: "黑夜" },
-              ] as const).map(({ k, icon, label }) => (
-                <button
-                  key={k}
-                  onClick={() => { setGameTheme(k); try { localStorage.setItem("nf-game-theme-v2", k); } catch { /* ignore */ } }}
-                  title={`${label}模式`}
-                  aria-label={`${label}模式`}
-                  className={`flex h-7 w-7 items-center justify-center rounded-md transition-all ${
-                    gameTheme === k
-                      ? "bg-[var(--nv-creative)] text-[var(--nv-text-primary)]"
-                      : "text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-primary)]"
-                  }`}
-                >
-                  <Icon name={icon} size={14} />
-                </button>
-              ))}
+            <div className="flex items-center gap-1 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2 py-1 text-[11px] text-[var(--nv-text-secondary)]">
+              <Icon name="scroll" size={13} /> 纸本浅色
             </div>
             <button
               onClick={() => { const n = !denoise; setDenoise(n); try { localStorage.setItem("nf-game-denoise", n ? "1" : "0"); } catch { /* ignore */ } }}

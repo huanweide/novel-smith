@@ -205,7 +205,7 @@ export default function ReadPage() {
               onClick={() => selectChapter(t.id)}
               className={`w-full text-left px-4 py-2.5 text-sm border-b border-[var(--nv-border-2)]/60 transition-colors ${
                 t.id === currentId
-                  ? "bg-[var(--nv-gold)]/10 text-[var(--nv-gold)] font-medium"
+                  ? "reader-toc-active bg-[var(--nv-gold)]/10 text-[var(--nv-gold)] font-medium"
                   : "text-[var(--nv-text-secondary)] hover:bg-[var(--nv-surface-2)]"
               }`}
             >

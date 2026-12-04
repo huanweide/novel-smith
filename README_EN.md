@@ -113,7 +113,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 - You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) to explore the UI and workflow (create projects, import settings, run local checks); **AI generation needs your own API key in Settings**, and the shared demo instance does not guarantee data persistence — to keep private drafts, run locally or deploy your own instance (below);
 - You only write one-off short copy, social posts, or similar throwaway text.
 
-**Current version: v3.2.1** · zero-config local SQLite · 17 built-in starter presets · 176 API routes · 4602 tests · 8 themes · MIT licensed
+**Current version: v3.2.2** · zero-config local SQLite · 17 built-in starter presets · 176 API routes · 4806 tests · 5 themes · MIT licensed
 
 ---
 

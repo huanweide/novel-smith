@@ -147,7 +147,9 @@ const StreamingBody = memo(function StreamingBody({
               <button
                 key={e.id + "|" + e.name}
                 onClick={() => onEntityClick(e.id, e.type)}
-                className="text-[11px] px-2 py-0.5 rounded-full border transition-colors hover:brightness-125"
+                className={`chapter-entity-badge entity-highlight ${e.type === "character" ? "entity-character" : `entity-lorebook entity-cat-${e.category || "custom"}`} text-[11px] px-2 py-0.5 rounded-full border transition-colors hover:brightness-125`}
+                data-entity-type={e.type}
+                data-entity-category={e.type === "lorebook" ? (e.category || "custom") : undefined}
                 style={{ color: e.color, borderColor: e.color + "59", backgroundColor: e.color + "1a" }}
                 title={e.type === "character" ? "角色 · 点击查看 / 编辑" : "世界书 · 点击查看 / 编辑"}
               >
@@ -1072,25 +1074,9 @@ export function CenterPanel({
           <div ref={contentRef} className="flex-1 overflow-y-auto px-4 py-6 lg:px-8" onMouseUp={handleEditorSelection} onScroll={() => setSelToolbar(null)}>
             {displayContent ? (
               <div className="max-w-[860px] mx-auto">
-                {/* 纸面容器：深色 UI 中央的一张浅色「书页」（inline style 变量域覆盖——
-                    纸内组件强制浅色配色，深浅主题下都可读；避免污染 wcag 主题解析） */}
-                <div
-                  className="paper-sheet relative rounded-2xl px-6 py-8 sm:px-10 lg:px-14 lg:py-10"
-                  style={{
-                    "--nv-prose": "#2E3038",
-                    "--nv-text-primary": "#1B1D24",
-                    "--nv-text-secondary": "#4A4C55",
-                    "--nv-text-tertiary": "#8A8778",
-                    "--nv-text-muted": "#A3A094",
-                    "--nv-text-muted-on-surface-3": "#A3A094",
-                    "--nv-border-2": "rgba(26,28,34,0.14)",
-                    "--nv-border-3": "#DDD9CC",
-                    "--nv-surface-1": "#FFFFFF",
-                    "--nv-surface-2": "#F4F2EA",
-                    "--nv-surface-3": "#ECE9DE",
-                    "--nv-primary-soft": "rgba(99,102,241,0.08)",
-                  } as React.CSSProperties}
-                >
+                {/* 纸面容器：只保留版式；颜色继承当前主题的 paper-sheet 令牌，
+                    深色主题是深底亮字，浅色主题是浅底深字，不再强制一套浅色内联变量。 */}
+                <div className="paper-sheet relative rounded-2xl px-6 py-8 sm:px-10 lg:px-14 lg:py-10">
                 {/* 大号章节数字（参考书页左上角，纯装饰） */}
                 <span aria-hidden className="paper-big-no absolute top-4 right-7 text-[64px] sm:text-[80px]">
                   {(() => {

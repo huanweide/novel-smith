@@ -22,7 +22,7 @@ const menuItems = () =>
 
 describe("v3.1.131 ThemeToggle 菜单脱离容器裁剪", () => {
   beforeEach(() => {
-    document.documentElement.className = "theme-paper light";
+    document.documentElement.className = "theme-xuan light";
     try { localStorage.clear(); } catch { /* ignore */ }
   });
 
@@ -64,17 +64,28 @@ describe("v3.1.131 ThemeToggle 菜单脱离容器裁剪", () => {
     expect(bodyMenu()).toBeNull();
   });
 
-  it("右键按钮直接循环到下一档（暖白纸稿 → 柔和深夜）", () => {
+  it("右键按钮直接循环到下一档（宣纸朱墨 → GitHub 晴白）", () => {
     render(<ThemeToggle />);
     fireEvent.contextMenu(themeButton());
-    expect(document.documentElement.classList.contains("theme-dusk")).toBe(true);
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(localStorage.getItem("nf-theme")).toBe("theme-dusk");
+    expect(document.documentElement.classList.contains("theme-github")).toBe(true);
+    expect(document.documentElement.classList.contains("light")).toBe(true);
+    expect(localStorage.getItem("nf-theme")).toBe("theme-github");
   });
 
-  it("菜单含全部 8 档主题（2026-12-02 扩容：+墨金书房/北境极夜/东京夜/猫布丁）", () => {
+  it("菜单只含当前保留的 5 档主题（3 浅 + 2 深）", () => {
     render(<ThemeToggle />);
     fireEvent.click(themeButton());
-    expect(menuItems()).toHaveLength(8);
+    expect(menuItems()).toHaveLength(5);
+  });
+
+  it("旧主题偏好自动映射到保留主题，不会落到无配色状态", async () => {
+    const { normalizeThemeId } = await import("./ThemeToggle");
+    expect(normalizeThemeId("theme-dracula")).toBe("theme-dusk");
+    expect(normalizeThemeId("theme-paper")).toBe("theme-xuan");
+    expect(normalizeThemeId("theme-tokyo")).toBe("theme-dusk");
+    expect(normalizeThemeId("theme-catppuccin")).toBe("theme-dusk");
+    expect(normalizeThemeId("theme-solarized")).toBe("theme-xuan");
+    expect(normalizeThemeId("theme-gruvbox")).toBe("theme-inkgold");
+    expect(normalizeThemeId("unknown")).toBe("theme-xuan");
   });
 });

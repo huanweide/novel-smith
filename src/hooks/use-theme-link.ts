@@ -13,7 +13,7 @@ import type { ThemeId } from "@/components/ui/ThemeToggle";
  * 另监听 storage，跨标签页也同步。
  */
 
-const LIGHT_THEMES: ReadonlySet<string> = new Set(["theme-xuan", "theme-paper"]);
+const LIGHT_THEMES: ReadonlySet<string> = new Set(["theme-xuan", "theme-github", "theme-notion"]);
 
 function readGlobalTheme(): ThemeId | null {
   if (typeof document === "undefined") return null;

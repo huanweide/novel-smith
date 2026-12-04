@@ -130,13 +130,16 @@ export function useGamePage() {
   // 与游戏本页（/gamesaga 硬编码 paper）完全两套材质。默认值统一到 paper。
   // 换用新 storage key（-v2）：老 key 里的是旧皮肤选择，不该把老用户按在"以前的样子"里；
   // 手动切过之后照样记得（写 v2）。
-  type GameTheme = "paper" | "night" | "twilight" | "day";
-  const [gameTheme, setGameTheme] = useState<GameTheme>(() => {
+  // 游戏模式统一纸本浅色：即使本机存过 night/twilight，也迁移到 paper，
+  // 防止全局深色与游戏页局部变量叠加后出现黑底黑字。
+  type GameTheme = "paper";
+  const [gameTheme] = useState<GameTheme>("paper");
+  useEffect(() => {
     try {
-      const v = localStorage.getItem("nf-game-theme-v2");
-      return v === "paper" || v === "night" || v === "twilight" || v === "day" ? v : "paper";
-    } catch { return "paper"; }
-  });
+      localStorage.setItem("nf-game-theme-v2", "paper");
+      localStorage.removeItem("nf-game-theme");
+    } catch { /* ignore */ }
+  }, []);
   const [denoise, setDenoise] = useState(() => {
     try { return localStorage.getItem("nf-game-denoise") === "1"; } catch { return false; }
   });
@@ -773,5 +776,5 @@ export function useGamePage() {
   const showStartScreen =
     state.status === "ready" || (state.status === "ended" && !state.narrative);
 
-  return { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, showTutorial, setShowTutorial, chapterBrief, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, setGameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen };
+  return { params, router, projectId, nodeId, state, setState, customInput, setCustomInput, turns, setTurns, rightTab, setRightTab, leftTab, setLeftTab, endingNarrative, setEndingNarrative, showOutlineEditor, setShowOutlineEditor, nodeOutline, setNodeOutline, showTutorial, setShowTutorial, chapterBrief, lorebook, setLorebook, gameCharacters, actionTarget, setActionTarget, customActions, addCustomAction, removeCustomAction, showEndConfirm, setShowEndConfirm, autoConfirmEnabled, setAutoConfirmEnabled, leftDrawerOpen, setLeftDrawerOpen, rightDrawerOpen, setRightDrawerOpen, leftDrawerRef, rightDrawerRef, leftDrawerTitleId, rightDrawerTitleId, streamRef, autoAdvance, setAutoAdvance, autoAdvanceRef, autoTimerRef, statusRef, particlesRef, discoveryIdRef, discoveries, setDiscoveries, concept, setConcept, conceptLoading, setConceptLoading, conceptError, setConceptError, gameTheme, denoise, setDenoise, paused, setPaused, newItemKeys, setNewItemKeys, newItemKeysRef, trades, setTrades, tradeIdRef, audioCtxRef, backpackFilter, setBackpackFilter, playItemChime, flagNewItems, flagTrades, initGame, fireDiscoveries, handleConcept, handleStart, reconcileWithBackend, handleAction, handleStop, handleEnd, handleBack, compareState, compareBusy, handleCompareKeep, closeCompare, showStartScreen };
 }

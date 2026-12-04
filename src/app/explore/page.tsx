@@ -23,7 +23,6 @@ import { Modal } from "@/components/ui/Modal";
 import { describeStreamError, describeHttpError } from "@/lib/stream-error";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { useHealth } from "@/hooks/use-health";
-import { useGlobalThemeId, isLightTheme } from "@/hooks/use-theme-link";
 
 /**
  * 游戏本模式（?as=saga）的步骤说明微调：
@@ -35,9 +34,7 @@ function stepDescription(step: ExploreStep): string {
 }
 
 export default function ExplorePage() {
-  // 全端统一主题（2026-12-02）：全局深色时探讨页直接跟随；浅色全局时保留墨金夜肤特色
-  const globalTheme = useGlobalThemeId();
-  const nightSkin = globalTheme === null || isLightTheme(globalTheme);
+  // 探讨页直接继承全局五档主题；不再“浅色全局强制套墨金夜肤”。
   const [config, setConfig] = useState<BuildConfig>(DEFAULT_BUILD_CONFIG);
   const [currentStep, setCurrentStep] = useState<ExploreStep>("opening");
   const [messages, setMessages] = useState<ExploreMessage[]>([
@@ -641,7 +638,7 @@ export default function ExplorePage() {
   }, [handleSend]);
 
   return (
-    <div className={`${nightSkin ? "explore-night" : ""} h-screen flex flex-col bg-[var(--nv-void)] text-[var(--nv-text-secondary)] animate-in fade-in overflow-hidden`}>
+    <div className="h-screen flex flex-col bg-[var(--nv-void)] text-[var(--nv-text-secondary)] animate-in fade-in overflow-hidden">
       {/* ── 步骤切换大字过渡（全屏居中闪现 1.75s） ── */}
       {stepFlash && (
         <div key={stepFlash.seq} className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center">

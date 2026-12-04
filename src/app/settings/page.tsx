@@ -369,7 +369,7 @@ export default function SettingsPage() {
             <div>
               <p className="text-sm text-[var(--nv-text-primary)] font-medium">界面风格</p>
               <p className="text-xs text-[var(--nv-text-muted)] mt-1">
-                八档主题，全站生效、偏好保存在本机：宣纸朱墨（默认浅色）/ 暖白纸稿 / 柔和深夜 / 德古拉 / 墨金书房 / 北境极夜 / 东京夜 / 猫布丁。
+                五档主题，全站生效、偏好保存在本机：宣纸朱墨（默认浅色）/ GitHub 晴白 / Notion 文稿 / 柔和深夜 / 墨金书房。游戏模式固定为纸本浅色，避免深色下文字看不清。
               </p>
             </div>
             <ThemeToggle />

@@ -38,20 +38,23 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html: `
-/* 首屏前应用主题，避免闪烁（八档主题：宣纸朱墨/暖白纸稿/柔和深夜/德古拉/墨金书房/北境极夜/东京夜/猫布丁） */
+/* 首屏前应用主题，避免闪烁（三套浅色 + 两套深色；旧主题自动迁移） */
 (function(){
   try {
-    var ALL = ['theme-xuan','theme-dusk','theme-paper','theme-dracula','theme-inkgold','theme-nord','theme-tokyo','theme-catppuccin'];
+    var ALL = ['theme-xuan','theme-github','theme-notion','theme-dusk','theme-inkgold'];
     var BASE = ['dark','light'];
-    var LIGHT = { 'theme-paper': 1, 'theme-xuan': 1 }; // 其余六档均为深色系
+    var LIGHT = { 'theme-xuan': 1, 'theme-github': 1, 'theme-notion': 1 };
+    var ALIAS = { 'theme-paper': 'theme-xuan', 'theme-doc': 'theme-notion', 'theme-solarized': 'theme-xuan', 'theme-catppuccin': 'theme-dusk', 'theme-dracula': 'theme-dusk', 'theme-nord': 'theme-dusk', 'theme-tokyo': 'theme-dusk', 'theme-gruvbox': 'theme-inkgold', 'theme-azure': 'theme-dusk' };
     var d = document.documentElement;
-    // 默认「宣纸朱墨」——2026-11-27 新增的书稿皮肤（暖白纸稿仍可切换）
-    var t = localStorage.getItem('nf-theme') || 'theme-xuan';
-    if (ALL.indexOf(t) < 0) t = 'theme-xuan';
-    for (var i = 0; i < ALL.length; i++) d.classList.remove(ALL[i]);
+    var saved = localStorage.getItem('nf-theme') || 'theme-xuan';
+    var t = ALL.indexOf(saved) >= 0 ? saved : (ALIAS[saved] || 'theme-xuan');
+    // 清掉所有历史 theme-* 类，避免更早版本的残留类与新主题同时生效。
+    var oldClasses = d.className.split(/\s+/).filter(function(c){ return c.indexOf('theme-') === 0; });
+    for (var q = 0; q < oldClasses.length; q++) d.classList.remove(oldClasses[q]);
     for (var j = 0; j < BASE.length; j++) d.classList.remove(BASE[j]);
     d.classList.add(t);
     d.classList.add(LIGHT[t] ? 'light' : 'dark');
+    localStorage.setItem('nf-theme', t);
   } catch(e){}
 })();`,
           }}

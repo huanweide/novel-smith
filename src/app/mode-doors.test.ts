@@ -274,21 +274,19 @@ describe("⑪ 章节的玩着写：默认纸本、有牌可点、退出自动收
   const center = read("src/components/workspace/CenterPanel.tsx");
   const end = read("src/app/api/game/end/route.ts");
 
-  it("默认就是纸本朱墨，旧皮肤选择不再把老用户按在以前的样子里", () => {
-    expect(hook).toContain('type GameTheme = "paper" | "night" | "twilight" | "day"');
-    expect(hook).toContain('return v === "paper"');
-    expect(hook).toContain('catch { return "paper"; }');
-    // 换了新 key，旧 key 里的 night/twilight/day 不再生效
-    expect(hook).toContain('localStorage.getItem("nf-game-theme-v2")');
-    expect(hook).not.toContain('localStorage.getItem("nf-game-theme")');
+  it("游戏固定纸本浅色，旧的 night/twilight/day 选择不再生效", () => {
+    expect(hook).toContain('type GameTheme = "paper"');
+    expect(hook).toContain('useState<GameTheme>("paper")');
+    expect(hook).toContain('localStorage.setItem("nf-game-theme-v2", "paper")');
     // 掉落粒子的默认色也是朱，不是紫
     expect(hook).toContain('paper: "155,58,44"');
     expect(hook).toContain('GLOW[gameTheme] ?? "155,58,44"');
   });
 
-  it("右上角仍能手动换回三套旧皮肤，且写新 key", () => {
-    expect(page).toContain('{ k: "paper", icon: "scroll", label: "纸本" }');
-    expect(page).toContain('localStorage.setItem("nf-game-theme-v2", k)');
+  it("右上角只显示纸本浅色状态，不再提供深色皮肤切换", () => {
+    expect(page).toContain("纸本浅色");
+    expect(page).not.toContain('label: "黑夜"');
+    expect(page).not.toContain('label: "苍青"');
   });
 
   it("有六张牌可点（空输入框不是自由的全部），且数据源可靠", () => {
@@ -354,6 +352,34 @@ describe("⑪ 章节的玩着写：默认纸本、有牌可点、退出自动收
     // 正文用宋体 17px/1.98
     expect(css).toContain('[data-game-theme="paper"] .gc-body {');
     expect(css).toContain("font-size: 17px");
+  });
+
+  it("画图中心也声明纸本作用域，深色全局的占位符/禁用色不会穿透", () => {
+    const images = read("src/app/gamesaga/[sagaId]/images/page.tsx");
+    expect(images).toContain('data-game-theme="paper"');
+  });
+
+  it("写作纸跟随当前主题，不再用一套内联浅色变量把深灰字放到深底上", () => {
+    expect(center).toContain('className="paper-sheet relative');
+    expect(center).not.toContain('"--nv-prose": "#2E3038"');
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.paper-sheet \{\s*background-color: var\(--nv-abyss\)/);
+    expect(css).toContain("html.theme-dusk .paper-sheet");
+    expect(css).toContain("html.theme-inkgold .paper-sheet");
+  });
+
+  it("探讨页直接跟随五档全局主题，浅色主题不再被强制套夜肤", () => {
+    const explore = read("src/app/explore/page.tsx");
+    expect(explore).not.toContain("nightSkin");
+    expect(explore).not.toContain("explore-night");
+  });
+
+  it("主色实底与禁用控件使用独立可读令牌，不再复用页面正文色", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--nv-on-primary:");
+    expect(css).toContain("--nv-disabled-text:");
+    expect(css).toContain("html.theme-dusk .bg-\\[var\\(--nv-primary\\)\\]");
+    expect(css).toContain("[data-game-theme=\"paper\"] button:disabled");
   });
 
   it("纸本的粒子只当墨尘：数量、半径、透明度一起收，且不吸附鼠标", () => {

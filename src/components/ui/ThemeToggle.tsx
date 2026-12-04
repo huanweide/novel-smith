@@ -19,15 +19,11 @@ import { createPortal } from "react-dom";
 import { Icon, type IconName } from "@/components/ui/icons";
 
 export type ThemeId =
-  | "theme-xuan"       // 宣纸朱墨（浅色，默认 · 2026-11-27）
+  | "theme-xuan"       // 宣纸朱墨（浅色，默认）
   | "theme-dusk"       // 柔和深夜（深色主力）
-  | "theme-paper"      // 暖白纸稿（浅色，旧默认 · 保留可切）
-  | "theme-dracula"    // 德古拉（深色 · 强个性）
-  // ── 主题画廊扩容（2026-12-02，四档 → 八档）──
-  | "theme-inkgold"    // 墨金书房（暖墨黑 + 金 + 朱 · 与探讨页同一血统）
-  | "theme-nord"       // 北境极夜（Nord：霜蓝极光 · 冷灰蓝）
-  | "theme-tokyo"      // 东京夜（Tokyo Night：霓虹蓝紫 · 深夜都市）
-  | "theme-catppuccin"; // 猫布丁（Catppuccin Mocha：柔和马卡龙）
+  | "theme-inkgold"    // 墨金书房（深色）
+  | "theme-github"     // GitHub 晴白（新增浅色）
+  | "theme-notion";    // Notion 文稿（新增浅色）
 
 type Group = "dark" | "light";
 
@@ -44,23 +40,42 @@ interface ThemeDef {
 }
 
 export const THEMES: ThemeDef[] = [
-  { id: "theme-xuan", name: "宣纸朱墨", desc: "暖纸 · 宋体正文 · 零圆角（默认）", icon: "sun", group: "light", swatch: "#F2EAD9", meta: "#F2EAD9" },
-  { id: "theme-paper", name: "暖白纸稿", desc: "暖米底 · 玻璃卡片", icon: "sun", group: "light", swatch: "#F3EEE3", meta: "#F3EEE3" },
-  { id: "theme-dusk", name: "柔和深夜", desc: "深炭灰 · 零发光", icon: "moon", group: "dark", swatch: "#15171D", meta: "#15171D" },
-  { id: "theme-dracula", name: "德古拉", desc: "暗紫霓虹 · 强个性", icon: "moon", group: "dark", swatch: "#282A36", meta: "#282A36" },
-  { id: "theme-inkgold", name: "墨金书房", desc: "暖墨黑 + 金 + 朱 · 探讨页同血统", icon: "moon", group: "dark", swatch: "#16130E", meta: "#16130E" },
-  { id: "theme-nord", name: "北境极夜", desc: "Nord · 霜蓝极光 · 冷灰蓝", icon: "moon", group: "dark", swatch: "#2E3440", meta: "#2E3440" },
-  { id: "theme-tokyo", name: "东京夜", desc: "Tokyo Night · 霓虹蓝紫 · 深夜都市", icon: "moon", group: "dark", swatch: "#1A1B26", meta: "#1A1B26" },
-  { id: "theme-catppuccin", name: "猫布丁", desc: "Catppuccin Mocha · 柔和马卡龙", icon: "moon", group: "dark", swatch: "#1E1E2E", meta: "#1E1E2E" },
+  { id: "theme-xuan", name: "宣纸朱墨", desc: "暖纸墨字 · 阅读与写作", icon: "sun", group: "light", swatch: "#F2EAD9", meta: "#F2EAD9" },
+  { id: "theme-github", name: "GitHub 晴白", desc: "清爽冷白 · 高对比", icon: "sun", group: "light", swatch: "#FFFFFF", meta: "#F6F8FA" },
+  { id: "theme-notion", name: "Notion 文稿", desc: "中性灰白 · 文档密度", icon: "sun", group: "light", swatch: "#F7F7F5", meta: "#F7F7F5" },
+  { id: "theme-dusk", name: "柔和深夜", desc: "深炭灰 · 暖白文字", icon: "moon", group: "dark", swatch: "#15171D", meta: "#15171D" },
+  { id: "theme-inkgold", name: "墨金书房", desc: "暖墨黑 · 金朱点缀", icon: "moon", group: "dark", swatch: "#16130E", meta: "#16130E" },
 ];
 
+/** 旧主题 → 收敛后的主题。只在本机迁移偏好，不影响任何稿件数据。
+ *  注意 catppuccin/solarized 在旧版本里是浅色，不能错误并入深色。 */
+const THEME_ALIASES: Record<string, ThemeId> = {
+  "theme-paper": "theme-xuan",
+  "theme-doc": "theme-notion",
+  "theme-solarized": "theme-xuan",
+  "theme-catppuccin": "theme-dusk",
+  "theme-dracula": "theme-dusk",
+  "theme-nord": "theme-dusk",
+  "theme-tokyo": "theme-dusk",
+  "theme-gruvbox": "theme-inkgold",
+  "theme-azure": "theme-dusk",
+};
+
+export function normalizeThemeId(raw: string | null | undefined): ThemeId {
+  const id = String(raw || "");
+  if (ALL_IDS.includes(id as ThemeId)) return id as ThemeId;
+  return THEME_ALIASES[id] ?? "theme-xuan";
+}
+
 const ALL_IDS: ThemeId[] = THEMES.map((t) => t.id);
-const LIGHT_IDS = new Set<ThemeId>(["theme-paper", "theme-xuan"]);
+const LIGHT_IDS = new Set<ThemeId>(["theme-xuan", "theme-github", "theme-notion"]);
 
 export function applyTheme(id: ThemeId) {
   const d = document.documentElement;
-  // 基础明暗类（dark/light）也要先清掉，否则切主题时上一个 light 残留导致配色错乱
-  for (const c of [...ALL_IDS, "dark", "light"]) d.classList.remove(c);
+  // 清掉所有 theme-* 历史类与明暗基础类，避免旧主题残留叠加。
+  for (const c of Array.from(d.classList)) {
+    if (c.startsWith("theme-") || c === "dark" || c === "light") d.classList.remove(c);
+  }
   d.classList.add(id);
   d.classList.add(LIGHT_IDS.has(id) ? "light" : "dark"); // 浅色/深色系各补基础 class，复用既有适配规则
   try {
@@ -79,8 +94,8 @@ function currentTheme(): ThemeId {
   const d = document.documentElement;
   const found = ALL_IDS.find((id) => d.classList.contains(id));
   if (found) return found;
-  // 兜底：无具体主题 class 时归到默认（新访客由 layout 防闪烁脚本直接加 theme-xuan）
-  return "theme-xuan";
+  const legacy = d.className.match(/theme-[a-z]+/)?.[0];
+  return normalizeThemeId(legacy);
 }
 
 export function ThemeToggle({ className = "" }: { className?: string }) {
