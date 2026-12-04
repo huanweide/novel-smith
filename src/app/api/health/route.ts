@@ -59,7 +59,7 @@ export async function GET() {
         ok: false,
         error: "数据库表未创建",
         hint: isDesktop
-          ? "数据库初始化未完成。请重启 Novel Smith（启动时会自动建表）；若重启后仍报错，请重新安装或联系支持。"
+          ? "数据库初始化未完成。请重启说书人（启动时会自动建表）；若重启后仍报错，请重新安装或联系支持。"
           : "数据库尚未初始化，请运行 `npx prisma db push` 建表后再试。",
         fixCommand: isDesktop ? "" : "npx prisma db push",
       };
@@ -71,7 +71,7 @@ export async function GET() {
         hint:
           info.hint ||
           (isDesktop
-            ? "请重启 Novel Smith；若仍报错请重新安装。"
+            ? "请重启说书人；若仍报错请重新安装。"
             : "请确认本地 SQLite 文件已生成：运行 `npx prisma db push` 建表。"),
         fixCommand: isDesktop ? "" : "npx prisma db push",
       };

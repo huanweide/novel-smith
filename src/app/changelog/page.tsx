@@ -42,7 +42,7 @@ export default async function ChangelogPage({
           <div className="flex items-center gap-3">
             <Icon name="clipboard" size={20} className="text-[var(--nv-text-secondary)]" />
             <h1 className="text-base font-bold text-[var(--nv-text-primary)]">更新面板</h1>
-            <span className="text-xs text-[var(--nv-text-muted)]">Novel Smith 版本与更新记录</span>
+            <span className="text-xs text-[var(--nv-text-muted)]">说书人 Storyloom 版本与更新记录</span>
           </div>
           <Link href="/" className="text-sm text-[var(--nv-text-muted)] hover:text-[var(--nv-text-secondary)] transition-colors inline-flex items-center gap-1.5">
             <Icon name="arrowLeft" size={14} /> 回首页
@@ -50,7 +50,19 @@ export default async function ChangelogPage({
         </div>
       </header>
 
-      <div className="max-w-2xl mx-auto px-6 py-10">
+      <div className="max-w-3xl mx-auto px-6 py-10">
+        {/* 品牌化头部：更新记录也是一页手记，不是一张发布清单 */}
+        <div className="mb-8">
+          <div className="text-[10px] font-bold tracking-[0.3em] text-[var(--nv-primary)]">CHANGELOG</div>
+          <h2
+            className="mt-3 text-[28px] font-black leading-tight text-[var(--nv-text-primary)]"
+            style={{ fontFamily: 'var(--zm-song, "Noto Serif SC", "Songti SC", STSong, SimSun, serif)' }}
+          >
+            每次改动，都写在这里。
+          </h2>
+          <p className="mt-2 text-xs text-[var(--nv-text-tertiary)]">只写你能感知到的变化：新功能、修好的问题、变顺手的细节。</p>
+        </div>
+
         {/* 当前版本卡 */}
         <div className="mb-10 rounded-2xl border border-[var(--nv-primary)]/20 bg-[var(--nv-primary)]/[0.06] p-5 flex items-center gap-4">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--nv-primary)]/15 text-[var(--nv-primary)]">

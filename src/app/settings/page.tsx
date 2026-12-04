@@ -349,10 +349,22 @@ export default function SettingsPage() {
       </header>
 
       <div className="max-w-2xl mx-auto px-6 py-10 space-y-8 animate-in fade-in slide-in-from-bottom-2">
+        {/* 品牌化头部：让设置页也像工坊的一页，而不是一张后台表单 */}
+        <div>
+          <div className="text-[10px] font-bold tracking-[0.3em] text-[var(--nv-primary)]">SETTINGS</div>
+          <h2
+            className="mt-3 text-[28px] font-black leading-tight text-[var(--nv-text-primary)]"
+            style={{ fontFamily: 'var(--zm-song, "Noto Serif SC", "Songti SC", STSong, SimSun, serif)' }}
+          >
+            把工坊，调成你的样子。
+          </h2>
+          <p className="mt-2 text-xs text-[var(--nv-text-tertiary)]">模型、主题、生图与数据位置，都在这一页。</p>
+        </div>
+
         {/* 说明 */}
         <div className="p-4 rounded-2xl surface-elevated">
           <p className="text-sm text-[var(--nv-text-tertiary)] leading-relaxed">
-            Novel Smith 不自带任何 API Key。填入你自己的 Key，选择模型，所有 AI 写作功能即可使用。
+            说书人不自带任何 API Key。填入你自己的 Key，选择模型，所有 AI 写作功能即可使用。
             <br />
             <span className="text-[var(--nv-text-muted)] text-xs">
               Key 保存在本地数据库，不会上传到任何第三方。切换提供商后会自动检索该服务商的可用模型。
@@ -375,7 +387,7 @@ export default function SettingsPage() {
             <ThemeToggle />
           </div>
           {/* 主题画廊：全部档位卡片化——底色条即该主题的页面底，一眼看出切换效果 */}
-          <div className="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-4">
+          <div className="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-3">
             {THEMES.map((t) => {
               const active = currentTheme === t.id;
               return (
@@ -390,10 +402,18 @@ export default function SettingsPage() {
                   title={t.desc}
                 >
                   <span
-                    className="mb-2 block h-8 w-full rounded-lg border"
+                    className="mb-2 block h-8 w-full rounded-lg border p-1.5"
                     style={{ background: t.swatch, borderColor: "rgba(127,127,127,.35)" }}
                     aria-hidden
-                  />
+                  >
+                    {/* 迷你界面示意：一个圆点 + 标题条 + 两行正文，让色块像一页界面 */}
+                    <span className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[rgba(127,127,127,.55)]" />
+                      <span className="h-1 w-6 rounded-full bg-[rgba(127,127,127,.45)]" />
+                    </span>
+                    <span className="mt-1 block h-0.5 w-full rounded-full bg-[rgba(127,127,127,.28)]" />
+                    <span className="mt-0.5 block h-0.5 w-2/3 rounded-full bg-[rgba(127,127,127,.28)]" />
+                  </span>
                   <span className="flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-[var(--nv-text-primary)]">{t.name}</span>
                     {active && (

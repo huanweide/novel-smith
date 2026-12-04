@@ -179,7 +179,7 @@ export function ChatPanel({
   return (
     <div className="flex flex-col min-h-0 flex-1">
       {/* ── 探讨服务状态条（单行紧凑，把空间留给对话） ── */}
-      {aiConfigured === false ? (
+      {aiConfigured === false && (
         <div className="px-4 py-1.5 flex items-center gap-2.5 border-b border-warning/30 bg-warning/[0.08]">
           <Icon name="alert" size={14} className="text-warning shrink-0" />
           <span className="text-xs text-warning font-medium">AI 未配置 —— 无法与 AI 探讨</span>
@@ -190,21 +190,28 @@ export function ChatPanel({
             去设置页填 Key →
           </Link>
         </div>
-      ) : (
-        <div className="px-4 py-1.5 flex items-center gap-2 border-b border-[var(--nv-border-2)] bg-gradient-to-r from-[var(--nv-creative-soft)]/30 via-transparent to-transparent">
-          <span className="relative flex h-1.5 w-1.5 shrink-0">
-            <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--nv-creative)] opacity-60 animate-ping" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--nv-creative)]" />
-          </span>
-          <span className="text-[11px] text-[var(--nv-text-tertiary)] truncate">
-            {`正在聊 · ${L[currentStep]} · 说一句就够，AI 会接着往下推，需要时给你几张能直接收下的卡`}
-          </span>
-        </div>
       )}
 
       {/* ── 对话列表 ── */}
       <div className="relative flex-1 min-h-0">
-        <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto px-4 pt-4 pb-3">
+        {/* 空状态背景水印：一个淡朱砂「说」字，给首屏一点纸面之外的气口 */}
+        {messages.length <= 1 && aiConfigured !== false && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-start justify-end overflow-hidden pr-8 pt-20">
+            <span
+              className="select-none"
+              style={{
+                fontFamily: 'var(--zm-song, "Noto Serif SC", "Songti SC", STSong, SimSun, serif)',
+                fontSize: "clamp(200px, 26vw, 380px)",
+                lineHeight: 1,
+                color: "var(--nv-creative)",
+                opacity: 0.10,
+              }}
+            >
+              说
+            </span>
+          </div>
+        )}
+        <div ref={scrollRef} onScroll={handleScroll} className="relative h-full overflow-y-auto px-4 pt-4 pb-3">
           <div className="max-w-3xl mx-auto space-y-5">
             {aiConfigured === false && (
               <div className="my-1 p-4 rounded-2xl border border-warning/30 bg-warning/[0.08] text-center">
@@ -223,6 +230,10 @@ export function ChatPanel({
 
             {messages.map((msg, i) => {
               const isUser = msg.role === "user";
+              // 空状态已经有自己的大标题和起点卡，只隐藏首条脚本问候，避免重复占一屏
+              if (i === 0 && !isUser && messages.length <= 1 && msg.content.startsWith("嗨，我是你的 AI 创作搭子")) {
+                return null;
+              }
 
               // 步骤分隔芯片：渲染为居中横幅，给出"跳到新话题"的视觉节奏
               if (msg.stepIntro) {
@@ -371,23 +382,60 @@ export function ChatPanel({
               );
             })}
 
-            {/* 开场引导：只有一句问候时，给他一个「张口就能说」的起点 */}
+            {/* 开场引导：把「第一句话说什么」做成一块能一眼看懂的起点墙 */}
             {messages.length <= 1 && !loading && aiConfigured !== false && (
-              <div className="pl-9 animate-[nf-card-in_0.5s_ease-out_both]">
-                <p className="text-[11px] text-[var(--nv-text-tertiary)] mb-2">
-                  不用先想好世界观——说一句你脑子里最清楚的画面就行：
+              <div className="flex min-h-[58vh] animate-[nf-card-in_0.5s_ease-out_both] flex-col items-center justify-center px-2 py-8 text-center">
+                <div className="text-[10px] font-bold tracking-[0.3em] text-[var(--nv-creative)]">
+                  EXPLORE · 小说探讨
+                </div>
+                <h2
+                  className="mt-4 text-[32px] font-black leading-[1.22] text-[var(--nv-text-primary)] sm:text-[44px]"
+                  style={{ fontFamily: 'var(--zm-song, "Noto Serif SC", "Songti SC", STSong, SimSun, serif)' }}
+                >
+                  先聊明白，
+                  <br className="sm:hidden" />
+                  再收成卡。
+                </h2>
+                <p className="mx-auto mt-4 max-w-[30em] text-[14px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                  不用先想好世界观。说一个画面、一句台词、一条规矩，
+                  AI 会接着往下问；聊到能用了，它给你几张能直接收下的卡。
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {P[currentStep].slice(0, 3).map((p) => (
+                <div className="mx-auto mt-8 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
+                  {P[currentStep].slice(0, 3).map((p, i) => (
                     <button
                       key={p}
                       onClick={() => onSend(p)}
                       disabled={loading}
-                      className="text-[11px] px-2.5 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-creative)]/40 hover:text-[var(--nv-creative)] transition-all duration-150 active:scale-95 disabled:opacity-50"
+                      className="group relative min-h-[190px] overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/75 p-5 pb-11 transition-all duration-300 hover:-translate-y-1 hover:border-[var(--nv-creative)]/40 hover:shadow-[0_20px_44px_-26px_var(--nv-creative-soft)] active:scale-[0.98] disabled:opacity-50"
                     >
-                      {p}
+                      <span className="font-mono text-[10px] tracking-[0.2em] text-[var(--nv-creative)]">
+                        0{i + 1}
+                      </span>
+                      <span className="mt-2 block text-[15px] leading-relaxed text-[var(--nv-text-secondary)] transition-colors duration-300 group-hover:text-[var(--nv-text-primary)]">
+                        {p}
+                      </span>
+                      <span className="absolute right-3.5 top-3.5 text-[var(--nv-text-muted)] transition-all duration-300 group-hover:translate-x-0.5 group-hover:text-[var(--nv-creative)]">
+                        →
+                      </span>
+                      <span className="absolute inset-x-5 bottom-4 flex items-center gap-2 text-[10px] tracking-[0.08em] text-[var(--nv-text-muted)]">
+                        <span className="h-px flex-1 bg-[var(--nv-border-2)]" />
+                        从这句开始
+                      </span>
                     </button>
                   ))}
+                </div>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                  {P[currentStep].slice(1, 3).map((p) => (
+                    <button
+                      key={p}
+                      onClick={() => onSend(p)}
+                      disabled={loading}
+                      className="max-w-[22em] truncate rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/70 px-3 py-1.5 text-[11px] text-[var(--nv-text-tertiary)] transition-all duration-200 hover:border-[var(--nv-creative)]/40 hover:text-[var(--nv-creative)] active:scale-95 disabled:opacity-50"
+                    >
+                      试试：{p}
+                    </button>
+                  ))}
+                  <span className="text-[11px] text-[var(--nv-text-muted)]">也可以粘贴整段设定或大纲</span>
                 </div>
               </div>
             )}
@@ -430,10 +478,10 @@ export function ChatPanel({
       {/* ── 输入区：一块能写长句的地方（不是一条输入框） ── */}
       <div className="border-t border-[var(--nv-border-2)] px-4 py-3 shrink-0 bg-[var(--nv-void)]/80 backdrop-blur-sm">
         <div
-          className={`rounded-2xl border transition-all duration-200 ${
+          className={`rounded-[22px] border transition-all duration-200 ${
             focused
-              ? "border-[var(--nv-primary)]/45 bg-[var(--nv-surface-2)] shadow-[0_0_0_3px_var(--nv-primary-soft)]"
-              : "border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]"
+              ? "border-[var(--nv-primary)]/45 bg-[var(--nv-surface-2)] shadow-[0_0_0_4px_var(--nv-primary-soft),0_18px_44px_-30px_rgba(0,0,0,.45)]"
+              : "border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] shadow-[0_12px_36px_-30px_rgba(0,0,0,.4)]"
           }`}
         >
           <div className="flex items-start gap-2 px-3 pt-2.5">
@@ -453,9 +501,9 @@ export function ChatPanel({
               placeholder={
                 aiConfigured === false
                   ? "AI 未配置，去设置页填 Key 后开始对话…"
-                  : "把你的想法写出来——一个画面、一句台词、一条规矩都行；粘贴长设定/大纲也一样（Enter 发送 · Shift+Enter 换行）"
+                  : "把你的想法写出来——一个画面、一句台词、一条规矩；也可以粘贴整段设定或大纲"
               }
-              className="flex-1 min-w-0 resize-none bg-transparent py-0.5 text-sm leading-relaxed text-[var(--nv-text-secondary)] placeholder:text-[var(--nv-text-muted)] focus:outline-none disabled:opacity-40"
+              className="flex-1 min-w-0 resize-none bg-transparent py-0.5 text-[15px] leading-relaxed text-[var(--nv-text-secondary)] placeholder:text-[var(--nv-text-muted)] focus:outline-none disabled:opacity-40"
             />
           </div>
           <div className="flex items-center gap-2 px-3 pb-2 pt-1">

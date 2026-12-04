@@ -43,8 +43,8 @@ export function StepProgress({ currentStep, adopted, onStepChange, labels, steps
   };
 
   return (
-    <div className="border-b border-[var(--nv-border-2)] bg-[var(--nv-void)]/50 backdrop-blur-sm px-4 py-2.5 shrink-0">
-      <div className="no-scrollbar flex items-center justify-start gap-0.5 overflow-x-auto">
+    <div className="border-b border-[var(--nv-border-2)] bg-[var(--nv-void)]/40 backdrop-blur-sm px-4 py-1.5 shrink-0">
+      <div className="no-scrollbar flex items-center justify-start gap-1.5 overflow-x-auto">
         {ALL_STEPS.map((step, i) => {
           const count = counts[step] || 0;
           const done = count > 0;
@@ -62,43 +62,44 @@ export function StepProgress({ currentStep, adopted, onStepChange, labels, steps
           })();
 
           // 样式分支（active / allDone / done / free / pending）
+          // 视觉轻量化：只有当前步骤是实色胶囊，已完成只留 ✓，未开始只留一个小圆点。
           const buttonClass = active
             ? isFree
-              ? "bg-[var(--nv-creative)]/20 text-[var(--nv-creative)] border-[var(--nv-creative)]/40 shadow-[0_0_14px_var(--nv-creative-soft)]"
-              : "bg-[var(--nv-primary)]/15 text-[var(--nv-primary)] border-[var(--nv-primary)]/40 shadow-[0_0_14px_rgba(99,102,241,0.18)]"
+              ? "bg-[var(--nv-creative)] text-[var(--nv-on-primary)] shadow-[0_0_18px_var(--nv-creative-soft)]"
+              : "bg-[var(--nv-primary)] text-[var(--nv-on-primary)] shadow-[0_0_18px_rgba(99,102,241,0.22)]"
             : allDone
-              ? "bg-[var(--nv-creative)]/15 text-[var(--nv-creative)] border-[var(--nv-creative)]/30"
+              ? "text-[var(--nv-creative)] hover:bg-[var(--nv-creative)]/10"
               : done
-                ? "text-[var(--nv-success)] border-[var(--nv-success)]/20 hover:border-[var(--nv-success)]/40 hover:bg-[var(--nv-success)]/5"
+                ? "text-[var(--nv-success)]/90 hover:bg-[var(--nv-success)]/8"
                 : isFree
-                  ? "text-[var(--nv-creative)]/80 border-[var(--nv-creative)]/20 hover:border-[var(--nv-creative)]/40 hover:bg-[var(--nv-creative)]/5"
-                  : "text-[var(--nv-text-muted)] border-transparent hover:text-[var(--nv-text-secondary)] hover:bg-[var(--nv-surface-2)]";
+                  ? "text-[var(--nv-creative)]/70 hover:bg-[var(--nv-creative)]/8"
+                  : "text-[var(--nv-text-muted)]/70 hover:text-[var(--nv-text-secondary)] hover:bg-[var(--nv-surface-2)]";
 
           const dotClass = active
             ? isFree
-              ? "bg-[var(--nv-creative)] text-[var(--nv-on-primary)] shadow-[0_0_8px_var(--nv-creative-soft)]"
-              : "bg-[var(--nv-primary)] text-[var(--nv-on-primary)] shadow-[0_0_8px_rgba(99,102,241,0.4)]"
+              ? "bg-[var(--nv-on-primary)]/20 text-[var(--nv-on-primary)]"
+              : "bg-[var(--nv-on-primary)]/20 text-[var(--nv-on-primary)]"
             : allDone
-              ? "bg-[var(--nv-creative)] text-[var(--nv-on-primary)]"
+              ? "bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]"
               : done
-                ? "bg-[var(--nv-success)]/20 text-[var(--nv-success)]"
+                ? "bg-[var(--nv-success)]/15 text-[var(--nv-success)]"
                 : isFree
-                  ? "bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]"
-                  : "bg-[var(--nv-surface-2)] text-[var(--nv-text-muted)]";
+                  ? "bg-[var(--nv-creative)]/12 text-[var(--nv-creative)]"
+                  : "bg-[var(--nv-text-muted)]/20 text-transparent";
 
           return (
             <div key={step} className="flex items-center gap-0.5 shrink-0">
               <button
                 onClick={() => handleClick(step)}
                 title={nextLabel}
-                className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium transition-all duration-200 border ${buttonClass}`}
+                className={`group flex items-center gap-1.5 rounded-full font-medium transition-all duration-200 ${active ? "px-2.5 py-1" : "px-1.5 py-1"} text-[10px] ${buttonClass}`}
               >
                 <span
                   className={`w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold shrink-0 transition-all duration-200 ${dotClass}`}
                 >
-                  {allDone ? "🎉" : done ? "✓" : i + 1}
+                  {allDone ? "🎉" : done ? "✓" : active ? i + 1 : ""}
                 </span>
-                <span className="hidden sm:inline whitespace-nowrap">{L[step]}</span>
+                <span className={`whitespace-nowrap ${active ? "inline" : "hidden md:inline opacity-80"}`}>{L[step]}</span>
                 {count > 0 && (
                   <span
                     className={`text-[9px] font-bold px-1 py-px rounded-full leading-tight ${
@@ -113,8 +114,8 @@ export function StepProgress({ currentStep, adopted, onStepChange, labels, steps
               </button>
               {i < EXPLORE_STEPS.length - 1 && (
                 <span
-                  className={`w-3 h-px shrink-0 transition-colors duration-300 ${
-                    done ? "bg-[var(--nv-success)]/40" : "bg-[var(--nv-border-2)]"
+                  className={`w-2 h-px shrink-0 transition-colors duration-300 ${
+                    done ? "bg-[var(--nv-success)]/30" : "bg-transparent"
                   }`}
                 />
               )}

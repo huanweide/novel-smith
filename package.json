@@ -1,6 +1,6 @@
 {
-  "name": "novel-smith",
-  "version": "3.2.4",
+  "name": "storyloom",
+  "version": "3.3.0",
   "private": true,
   "main": "src-electron/main.js",
   "scripts": {

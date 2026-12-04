@@ -20,6 +20,7 @@ name: Deploy Demo (GitHub Pages)
     paths:
       - "src/core/humanize/**"
       - "demo/**"
+      - "docs/site/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -60,6 +61,12 @@ jobs:
           # 首次运行时仓库还没建 Pages 站点，默认 enablement=false 会报 404；
           # 打开后由本 action 自动把 Pages 启用为 GitHub Actions 构建模式。
           enablement: true
+
+      # 把自包含官网复制进发布目录，线上地址 /site/
+      - name: Bundle landing site
+        run: |
+          mkdir -p demo/public/site
+          cp -r docs/site/. demo/public/site/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5

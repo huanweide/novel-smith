@@ -228,11 +228,11 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <span className="nf-logo shrink-0" aria-hidden="true">
-              <Icon name="sparkles" size={16} />
+              <img src="/icon.svg" alt="" width={30} height={30} />
             </span>
             <div className="leading-tight min-w-0">
-            <h1 className="text-lg font-bold tracking-tight text-foreground truncate">Novel Smith</h1>
-            <p className="hidden sm:block text-[10px] text-[var(--nv-text-tertiary)] tracking-[0.22em]">小说工匠 · 创作引擎</p>
+            <h1 className="text-lg font-bold tracking-tight text-foreground truncate">说书人</h1>
+            <p className="hidden sm:block text-[10px] text-[var(--nv-text-tertiary)] tracking-[0.22em]">STORYLOOM · 长篇写作工坊</p>
             </div>
           </div>
           <div className="flex flex-1 items-center justify-end gap-1.5 min-w-0 overflow-x-auto whitespace-nowrap py-1 -my-1 [&>*]:shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

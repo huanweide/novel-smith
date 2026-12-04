@@ -1,4 +1,4 @@
-// novel-smith 桌面版 · Electron 主进程（M2：本地优先 + 进程内 Next 服务）
+// Storyloom 桌面版 · Electron 主进程（M2：本地优先 + 进程内 Next 服务）
 // 设计要点：
 //  1. 不 spawn 外部 `npm`/`node` —— 直接在主进程 Node 上下文里跑 Next 自定义服务器，
 //     彻底摆脱"打包后没有 node 二进制"的坑，最稳。
@@ -92,8 +92,8 @@ if (!app.requestSingleInstanceLock()) {
   // 失败不再静默退出：弹出明确提示，避免用户“双击没反应”却不知原因
   try {
     dialog.showErrorBox(
-      "Novel Smith 已在运行",
-      "检测到另一个实例已在运行。\n若界面未显示，请查看系统托盘（右下角）或任务管理器结束“Novel Smith”进程后再启动。"
+      "说书人 Storyloom 已在运行",
+      "检测到另一个实例已在运行。\n若界面未显示，请查看系统托盘（右下角）或任务管理器结束“说书人 Storyloom”进程后再启动。"
     );
   } catch {}
   app.quit();
@@ -295,7 +295,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: "Novel Smith · AI 长篇网文写作工坊",
+    title: "说书人 Storyloom · AI 长篇写作工坊",
     icon: iconPath,
     webPreferences: {
       contextIsolation: true,
@@ -361,12 +361,12 @@ function createTray() {
   if (img && img.isEmpty()) img = undefined;
   tray = new Tray(img || nativeImage.createEmpty());
   const ctx = Menu.buildFromTemplate([
-    { label: "打开 Novel Smith", click: () => { if (!win) createWindow(); else { win.show(); win.focus(); } } },
+    { label: "打开 说书人 Storyloom", click: () => { if (!win) createWindow(); else { win.show(); win.focus(); } } },
     { label: "检查更新", click: () => { if (global.__nsUpdater) global.__nsUpdater.checkForUpdatesAndNotify().catch(() => {}); else dialog.showErrorBox("更新不可用", "未启用自动更新模块"); } },
     { type: "separator" },
     { label: "退出", click: () => { app.isQuiting = true; app.quit(); } },
   ]);
-  tray.setToolTip("Novel Smith · AI 长篇网文写作工坊");
+  tray.setToolTip("说书人 Storyloom · AI 长篇写作工坊");
   tray.setContextMenu(ctx);
   tray.on("click", () => { if (!win) createWindow(); else { win.show(); win.focus(); } });
 }

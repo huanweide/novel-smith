@@ -50,7 +50,9 @@ export default function ExplorePage() {
   // 「自由讨论 / 大纲」双模式切换删除——粘贴长设定/大纲直接进讨论，解析器一样抽取。
   const [creating, setCreating] = useState(false);
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
-  const [showConfig, setShowConfig] = useState(true);
+  // 默认只留对话：左右栏改为按需展开，把首屏让给「聊」本身
+  const [showConfig, setShowConfig] = useState(false);
+  const [showAdopted, setShowAdopted] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   // 探讨模式玩法教程（顶栏「教程」直达）
@@ -628,7 +630,13 @@ export default function ExplorePage() {
   }, [handleSend]);
 
   return (
-    <div className="h-screen flex flex-col bg-[var(--nv-void)] text-[var(--nv-text-secondary)] animate-in fade-in overflow-hidden">
+    <div
+      className="h-screen flex flex-col text-[var(--nv-text-secondary)] animate-in fade-in overflow-hidden"
+      style={{
+        background:
+          "radial-gradient(1100px 620px at 50% -14%, var(--nv-creative-soft), transparent 64%), radial-gradient(800px 520px at 100% 100%, var(--nv-primary-soft), transparent 68%), var(--nv-void)",
+      }}
+    >
       {/* ── 步骤切换大字过渡（全屏居中闪现 1.75s） ── */}
       {stepFlash && (
         <div key={stepFlash.seq} className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center">
@@ -717,10 +725,22 @@ export default function ExplorePage() {
               {showConfig ? "隐藏配置" : "构建配置"}
             </button>
             <button
+              onClick={() => setShowAdopted(!showAdopted)}
+              title="查看这次探讨已经收下的角色、物品与世界规则"
+              className={`hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95 ${
+                showAdopted
+                  ? "border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/10 text-[var(--nv-creative)]"
+                  : "border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
+              }`}
+            >
+              <Icon name="check" size={12} />
+              已选 {adopted.length}
+            </button>
+            <button
               onClick={handleExportSnapshot}
               disabled={adopted.length === 0 && messages.length <= 1}
               title="把当前探讨结果导出为 json——可在别的设备/项目导入，复用同一份开局"
-              className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-1.5 text-xs text-[var(--nv-text-tertiary)] transition-all duration-200 hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-xl border border-transparent px-2.5 py-1.5 text-xs text-[var(--nv-text-tertiary)] transition-all duration-200 hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               导出探讨
             </button>
@@ -728,7 +748,7 @@ export default function ExplorePage() {
               onClick={() => importRef.current?.click()}
               disabled={importing}
               title="导入之前导出的探讨结果（json），接着聊或直接创建"
-              className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-1.5 text-xs text-[var(--nv-text-tertiary)] transition-all duration-200 hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:opacity-50"
+              className="rounded-xl border border-transparent px-2.5 py-1.5 text-xs text-[var(--nv-text-tertiary)] transition-all duration-200 hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)] active:scale-95 disabled:opacity-50"
             >
               {importing ? "导入中…" : "导入探讨"}
             </button>
@@ -750,7 +770,7 @@ export default function ExplorePage() {
                 lastSavedRef.current = "";
                 localStorage.removeItem("explore_state");
               }}
-              className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-1.5 text-xs text-[var(--nv-text-tertiary)] transition-all duration-200 hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)] active:scale-95"
+              className="rounded-xl border border-transparent px-2.5 py-1.5 text-xs text-[var(--nv-text-tertiary)] transition-all duration-200 hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)] active:scale-95"
             >
               重开
             </button>
@@ -825,7 +845,8 @@ export default function ExplorePage() {
           />
         </main>
 
-        {/* 右栏：已采纳 */}
+        {/* 右栏：已采纳（桌面端默认收起，顶栏「已选 N」按需展开） */}
+        {(showAdopted || rightDrawerOpen) && (
         <aside
           ref={rightDrawerRef}
           tabIndex={-1}
@@ -858,6 +879,7 @@ export default function ExplorePage() {
             onConfirmPending={handleConfirmPending}
           />
         </aside>
+        )}
         {/* 窄屏抽屉遮罩 */}
         {(leftDrawerOpen || rightDrawerOpen) && (
           <div aria-hidden="true" className="fixed inset-0 z-30 bg-[var(--nv-veil)] lg:hidden" onClick={() => { setLeftDrawerOpen(false); setRightDrawerOpen(false); }} />
@@ -920,7 +942,7 @@ function StepGuide({ step, aiConfigured, onSend }: { step: ExploreStep; aiConfig
   const blocked = aiConfigured === false;
   const [open, setOpen] = useState(false);
   return (
-    <section className="border-b border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/60 shrink-0">
+    <section className="mx-3 mt-1.5 shrink-0 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]/50">
       {/* 收起态：单行紧凑条，与下方状态条同风格 */}
       <button
         onClick={() => setOpen((v) => !v)}
@@ -930,7 +952,7 @@ function StepGuide({ step, aiConfigured, onSend }: { step: ExploreStep; aiConfig
         <Icon name={STEP_LUCIDE[step]} size={14} className="text-[var(--nv-creative)] shrink-0" />
         <span className="text-[10px] font-semibold text-[var(--nv-primary)] tracking-wider uppercase shrink-0">我们在聊</span>
         <span className="text-xs font-bold text-[var(--nv-text-primary)] shrink-0">{STEP_LABELS[step]}</span>
-        <span className="text-[11px] text-[var(--nv-text-tertiary)] truncate flex-1 min-w-0">{desc}</span>
+        <span className="flex-1 min-w-0" />
         <Icon
           name="chevronDown"
           size={14}

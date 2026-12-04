@@ -1,44 +1,39 @@
 <!-- badges -->
 
-[![License](https://img.shields.io/github/license/huanweide/novel-smith)](LICENSE) [![CI](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml) [![Stars](https://img.shields.io/github/stars/huanweide/novel-smith)](https://github.com/huanweide/novel-smith/stargazers) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/novel-smith/pulls)
+[![License](https://img.shields.io/github/license/huanweide/novel-smith)](LICENSE) [![CI](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml) [![Stars](https://img.shields.io/github/stars/huanweide/novel-smith)](https://github.com/huanweide/novel-smith/stargazers) [![Website](https://img.shields.io/badge/website-Storyloom-C8442B)](https://huanweide.github.io/novel-smith/site/) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/novel-smith/pulls)
 
 <!-- /badges -->
 
-<p align="center">
-  <img src="assets/banner.svg" alt="Novel Smith">
-</p>
+<div align="center">
 
-<h1 align="center">🔨 Novel Smith</h1>
+<img src="docs/assets/logo-256.png" width="88" alt="Storyloom icon">
 
-<p align="center"><strong>An AI writing workshop for long-form web novels — running entirely on your own machine.</strong></p>
+<h1>Storyloom</h1>
 
-<p align="center"><a href="README.md">中文</a> · <strong>English</strong></p>
+<p><strong>You tell it; it tells it back — one chapter at a time, all the way to a million words.</strong><br>
+A local-first AI workshop for long-form fiction: characters stay consistent past chapter 100, plot threads don't get lost, and when the book is done you can step inside the world you wrote.</p>
 
-> **Writing a long novel with AI usually falls apart halfway.** Around chapter 30 the protagonist turns into a different person, the clue you planted in chapter 12 is never picked up again, and the prose gets thinner every chapter. Novel Smith puts **AI drafting + tiered memory + a creative workshop** on your computer: AI helps you write from a single spark all the way to a finished book, characters stay consistent past chapter 100, settings file themselves, and you can step in and take over at any moment. **Not one byte of your unpublished manuscript ever leaves your machine.**
-
-`AI writing` · `long-form web novels` · `creative workshop` · `tiered memory engine` · `Local-First` · `zero upload · data stays on your device` · `optional offline quality check`
-
-[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org) [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev) [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![SQLite](https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org) [![LLM](https://img.shields.io/badge/LLM-DeepSeek%20%2F%20OpenAI%20compatible-4D6BFE?style=flat-square)](https://platform.deepseek.com) [![Local-First](https://img.shields.io/badge/Local--First-zero%20upload-22C55E?style=flat-square)](https://github.com/huanweide/novel-smith)
-
-**One-line idea → explore the setting → auto-fill the files → batch-write → export a book**
-
-<p align="center">
-  <img src="docs/screenshots/首页-两道门-主题暗肤.png" alt="Novel Smith home — build a world first, then decide: write it as a book, or step inside" width="820">
-</p>
-
-<p align="center">
-  <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ Live demo (UI walkthrough · no install · bring your own API key for AI)</b></a>
+<p>
+  <a href="https://huanweide.github.io/novel-smith/site/"><b>Website</b></a>
   &nbsp;·&nbsp;
-  <a href="#quick-start"><b>🚀 One command to run locally</b></a>
+  <a href="https://github.com/huanweide/novel-smith/releases/latest"><b>Desktop app</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/huanweide/novel-smith/releases/latest"><b>💻 Desktop app — download & go</b></a>
+  <a href="#quick-start"><b>Quick start</b></a>
+  &nbsp;·&nbsp;
+  <a href="#why-storyloom"><b>Why Storyloom</b></a>
+  &nbsp;·&nbsp;
+  <a href="README.md">中文</a>
 </p>
+
+<img src="docs/assets/hero-zh.png" alt="Storyloom: four real screens — the two-door home, novel workspace, gamebook, and explore mode" width="100%">
+
+</div>
 
 > ⚡ **Don't want to install Node or touch a terminal?** Grab the desktop build, double-click to install → [GitHub Releases · latest](https://github.com/huanweide/novel-smith/releases/latest) (installer only; updates itself after install). It is unsigned, so Windows SmartScreen will flag it on first run — just click **More info → Run anyway**.
 
 ---
 
-## Why Novel Smith
+## Why Storyloom
 
 ### 🧠 Write 100 chapters without breaking character
 
@@ -56,19 +51,13 @@ Writing styles, worldviews, character cards, and world-book templates can be app
 
 You don't have to write a novel first. In the dedicated world-setting page, chat with the AI to establish the tone, rules, geography, factions, the cost of power, who you play, and an event that already happened. Every step explains *why* it's asked and what it's for; usable results become candidate cards you accept with a click. The game only starts once the world is solid, and the opening follows what you established. Already written a book? Use it as the world's foundation.
 
-### 🎨 Eight interface themes, switched app-wide in one place
+### 🎨 Five interface themes, switched app-wide in one place
 
-Paper & Cinnabar / Warm Paper / Deep Jasmine Night / Dracula / Ink-Gold Study / Nordic Night / Tokyo Night / Catppuccin Mocha — one switch re-skins the home, workbench, game mode, and explore page together. Every palette passes an automated WCAG contrast guard (106 cases across 15 palettes), so dark skins never blur text.
-
-<p>
-  <img src="docs/screenshots/主题画廊-八档.png" alt="Theme gallery: eight palettes" width="760">
-</p>
+Xuan Paper / GitHub Light / Notion / Soft Midnight / Ink & Gold — one switch re-skins the home, workbench, game mode, and explore page together. Every palette passes an automated WCAG contrast guard, so dark skins never blur text.
 
 ### 🗺️ Zoned, nested map + AI-illustrated places
 
 The gamebook map is organized by administrative tiers (world › domain › state › city › place), grouped into labeled zones. Clicking elsewhere is travel; clicking where you stand is entering. Each place can get an AI-generated portrait (toggle in Settings).
-
-![Zoned nested map](docs/screenshots/游戏地图-分区嵌套.png)
 
 ### 🖌️ Drawing center — every image in one place
 
@@ -81,8 +70,6 @@ Turn a finished book into a first-person interactive world: a grid map shows who
 ### 📚 Fanfic — keep the original world, add yourself
 
 Import an original work (or start from the built-in example preset). Only characters and world cards are extracted — profiles, locations, factions, power systems, and butterfly-effect rules; **the original plot text is left untouched**. Then say who you play and where you step in, and continue as a novel or start a gamebook session in the same world from one entry point.
-
-![Fanfic setup — import the original, then choose novel or gamebook](docs/screenshots/同人小说-原作先行.png)
 
 ### 📋 Settings that grow themselves
 
@@ -113,7 +100,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 - You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) to explore the UI and workflow (create projects, import settings, run local checks); **AI generation needs your own API key in Settings**, and the shared demo instance does not guarantee data persistence — to keep private drafts, run locally or deploy your own instance (below);
 - You only write one-off short copy, social posts, or similar throwaway text.
 
-**Current version: v3.2.4** · zero-config local SQLite · 17 built-in starter presets · 176 API routes · 4806 tests · 5 themes · MIT licensed
+**Current version: v3.3.0** · zero-config local SQLite · 17 built-in starter presets · 4826 tests · 5 themes · MIT licensed
 
 ---
 
@@ -191,7 +178,7 @@ Fork this repo → in Vercel choose **Add New Project → Import** and select yo
 | `DATABASE_AUTH_TOKEN` | the token you just got |
 | `ALLOW_PUBLIC` | `true` (allow public access) |
 
-Click **Deploy** — in about two minutes you'll have `https://<your-project>.vercel.app`, a Novel Smith instance that is entirely yours. Your data lives in your own Turso database, so Vercel restarts won't lose it. The storage layer routes by `DATABASE_URL` protocol: `file:` uses local better-sqlite3, `libsql://` / `https:` uses the pure-JS cloud driver.
+Click **Deploy** — in about two minutes you'll have `https://<your-project>.vercel.app`, a Storyloom instance that is entirely yours. Your data lives in your own Turso database, so Vercel restarts won't lose it. The storage layer routes by `DATABASE_URL` protocol: `file:` uses local better-sqlite3, `libsql://` / `https:` uses the pure-JS cloud driver.
 
 > If you deploy publicly, set `ALLOW_PUBLIC=true` together with `ALLOW_PUBLIC_TOKEN=<a long random string>`. Note that the built-in `/api/*` guard is an IP/network allowlist, **not** authentication — see the project's security docs for details.
 
@@ -217,4 +204,4 @@ MIT licensed — see [LICENSE](LICENSE).
 
 [![Star History Chart](https://api.star-history.com/svg?repos=huanweide/novel-smith&type=Date)](https://star-history.com/#huanweide/novel-smith&Date)
 
-> Novel Smith · an AI novel workshop · Local-First · your data stays yours
+> Storyloom · an AI long-form writing workshop · Local-First · your data stays yours

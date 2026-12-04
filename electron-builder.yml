@@ -1,5 +1,5 @@
 appId: com.novelsmith.app
-productName: Novel Smith
+productName: 说书人 Storyloom
 # electron-builder 要求精确版本（不能用 ^37.0.0 范围），否则无法下载对应运行时
 electronVersion: 37.10.3
 # 关键修复（v3.1.162）：原生模块 better-sqlite3 必须为 Electron-ABI(136)。
@@ -75,15 +75,15 @@ win:
   target: [nsis, zip]
   icon: assets/icon.ico
   # 文件名用无空格 slug，保证 latest.yml 记录的更新地址与实际文件一致（否则自动更新会下载 404）
-  artifactName: NovelSmith-${version}.${ext}
+  artifactName: Storyloom-${version}.${ext}
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  artifactName: NovelSmith-${version}-setup.${ext}
+  artifactName: Storyloom-${version}-setup.${ext}
 portable:
-  artifactName: NovelSmith-${version}-portable.${ext}
+  artifactName: Storyloom-${version}-portable.${ext}
 mac:
   target: [dmg]
   category: public.app-category.writing

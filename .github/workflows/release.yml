@@ -117,6 +117,6 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            release/NovelSmith-*-setup.exe
-            release/NovelSmith-*-setup.exe.blockmap
+            release/Storyloom-*-setup.exe
+            release/Storyloom-*-setup.exe.blockmap
             release/latest.yml

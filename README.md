@@ -3,44 +3,43 @@
 [![License](https://img.shields.io/github/license/huanweide/novel-smith)](LICENSE)
 [![CI](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml)
 [![Stars](https://img.shields.io/github/stars/huanweide/novel-smith)](https://github.com/huanweide/novel-smith/stargazers)
-[![在线体验站 · 界面可玩](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C%E7%AB%99-%E7%95%8C%E9%9D%A2%E5%8F%AF%E7%8E%A9-22c55e)](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)
+[![官网 · 说书人](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-%E8%AF%B4%E4%B9%A6%E4%BA%BA-C8442B)](https://huanweide.github.io/novel-smith/site/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/novel-smith/pulls)
 
 <!-- /badges -->
 
-<p align="center">
-  <img src="assets/banner.svg" alt="novel-smith">
-</p>
+<div align="center">
 
-<h1 align="center">🔨 Novel Smith — AI 长篇网文写作工坊</h1>
+<img src="docs/assets/logo-256.png" width="88" alt="说书人 Storyloom 图标">
 
-<p align="center"><strong>聊天窗口是健谈的陌生人，Novel Smith 是住在你电脑里、帮你写长篇网文的 AI 工坊——AI 起草、你拍板，写到第 100 章人设也不崩。</strong></p>
+<h1>说书人 Storyloom</h1>
 
-<p align="center"><a href="README.md"><strong>中文</strong></a> · <a href="README_EN.md">English</a></p>
+<p><strong>你说，它讲；一章一章，把百万字长篇说完整。</strong><br>
+本地优先的 AI 长篇写作工坊：写到第 100 章人设不崩、伏笔不忘，写完还能走进你自己写的那本书。</p>
 
-`AI 写作` · `长篇网文` · `分层记忆引擎` · `游戏本模式` · `八档主题` · `Local-First` · `数据不出本机`
-
-[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org) [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev) [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![SQLite](https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org) [![LLM](https://img.shields.io/badge/LLM-DeepSeek%20%2F%20OpenAI%20%E5%85%BC%E5%AE%B9-4D6BFE?style=flat-square)](https://platform.deepseek.com) [![Local-First](https://img.shields.io/badge/Local--First-%E9%9B%B6%E4%B8%8A%E4%BC%A0-22C55E?style=flat-square)](https://github.com/huanweide/novel-smith)
-
-<p align="center">
-  <img src="docs/screenshots/首页-两道门-主题暗肤.png" alt="Novel Smith 首页：先造一个世界，再决定写成书，还是走进去" width="820">
-</p>
-
-<p align="center">
-  <a href="https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W"><b>▶ 在线体验站（界面可玩 · 免安装 · AI 需自填 Key）</b></a>
+<p>
+  <a href="https://huanweide.github.io/novel-smith/site/"><b>官网</b></a>
   &nbsp;·&nbsp;
-  <a href="#快速开始"><b>🚀 一行命令本地跑起来</b></a>
+  <a href="https://github.com/huanweide/novel-smith/releases/latest"><b>桌面版下载</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/huanweide/novel-smith/releases/latest"><b>💻 桌面版下载即用（自动更新）</b></a>
+  <a href="#快速开始"><b>快速开始</b></a>
+  &nbsp;·&nbsp;
+  <a href="#界面一览"><b>界面一览</b></a>
+  &nbsp;·&nbsp;
+  <a href="README_EN.md">English</a>
 </p>
+
+<img src="docs/assets/hero-zh.png" alt="说书人 Storyloom：左侧品牌与四个卖点，右侧三张倾斜的真实截图——首页两道门、小说工作台、游戏本" width="100%">
+
+</div>
 
 ---
 
-## 和它们比，Novel Smith 站在哪
+## 和它们比，说书人站在哪
 
 写长篇的人真正的对手不是「生成文字」，而是**写到一半**：第 30 章主角像换了个人，第 12 章埋的线再没提起，AI 越写越水。把三类工具摆在一起看：
 
-| | 通用 AI 聊天窗 | 云端 AI 写作平台 | 🔨 Novel Smith |
+| | 通用 AI 聊天窗 | 云端 AI 写作平台 | 📖 说书人 Storyloom |
 |---|---|---|---|
 | 写到 100 章还记得第 3 章 | ❌ 上下文窗口装不下 | ⚠️ 各家做法不透明 | ✅ 分层记忆引擎：近章全文 + 远章压缩 + 全书互审 |
 | 人设 / 伏笔 / 世界观 | ❌ 你自己拿小本本记 | ⚠️ 部分支持 | ✅ 每章自动抽取建档，角色卡 + 世界书 15 类自动生长 |
@@ -65,10 +64,10 @@
 - 🤖 **用 AI 写完整长篇** —— 从灵感、世界观、章纲到逐章正文，AI 起草、你拍板；内置「创意工坊」预设市场，文风 / 世界观 / 角色卡 / 世界书模板一键套用，新手立刻上手。
 - 🧠 **写再长也不崩人设** —— 「分层记忆引擎」：最近几章看全文、稍远的看摘要、再远的让 AI 压成要点，永远带着上下文写；再加「**全书互审**」兜底——全部设定事实跨章 LLM 互审，能抓出「账册第 3 章送人了、第 9 章又回到抽屉」这种每一单章看都合理、只有跨章对比才暴露的漂移。这是它和普通「让 AI 帮你写」最大的区别。
 - 📋 **设定自己长出来** —— 每章写完自动抽取人物 / 地点 / 势力，建成角色卡和世界书（15 类自动分类），关系图一键可看，不用你拿小本本记。
-- 🎨 **八档界面主题，全端统一切换** —— 宣纸朱墨 / 暖白纸稿 / 素和深夜 / 德古拉 / 墨金书房 / 北境极夜 / 东京夜 / 猫布丁，一处切换全站生效；所有主题配色过 WCAG 对比度守卫（15 套 106 用例），暗肤不糊字、浅肤不刺眼。
+- 🎨 **五档界面主题，全端统一切换** —— 宣纸朱墨 / GitHub 晴白 / Notion 文稿 / 柔和深夜 / 墨金书房，一处切换全站生效；所有主题配色过 WCAG 对比度守卫，暗肤不糊字、浅肤不刺眼。
 - 🗺️ **游戏本模式：走进你自己的小说** —— 把写好的书一键变成第一人称互动世界：**分区嵌套地图**按「世界 › 域 › 州 › 城 › 处」组织，点别处是走一趟、点脚下是进去看，每个地点可由 AI 生成一幅画像；人物卡照《鬼谷八荒》的样式看信息对人动手；**选一个动作只是「试着去做」**——得手与否由正文落笔，没落定下一轮还能挽回；探查分「打量 / 打听 / 感知 / 追底细」四层，修为只有你更高时才探得出。
 - 🌍 **游戏模式先设定世界，再进去扮演** —— 在专属「世界设定」页和 AI 聊出基调、规则、地理、势力、你扮演谁和一段旧事；每一步都说明「为什么聊、对后面的故事有什么用」，聊出能用的东西出候选卡，点一下收下。设定够了才开局。
-- 💬 **探讨模式：把一句话聊成完整世界观** —— 11 步引导式对话，聊出的设定自动成卡；「墨金书房」夜肤下聊，AI 每轮必出一张卡（角色 / 物品 / 地区自动归类），右栏全是卡、按类型筛选。
+- 💬 **探讨模式：把一句话聊成完整世界观** —— 先聊明白再收卡；Agent 记得你选过谁、还缺什么，收卡不跳步，旧卡也能讨论后迭代覆盖。聊出的角色 / 物品 / 世界规则自动成卡，右栏按类型筛选。
 - 🖌️ **画图中心：一处生成所有图** —— 地点 / 角色 / 物品三栏勾选，一键生图、一键重 roll，配图按名字哈希落盘（改名不重画）；自动生图按类别开关，角色有默认外貌先推演再画。
 - ✍️ **同人小说：借一个世界，写你的故事** —— 独立入口，左侧贴原作设定或整本 txt 就**实时解析**出人物、世界卡、世界地图、时间线与剧情走向；右侧填「扮演谁、剧情落地点、开始剧情点、剧情思路」，选小说或游戏模式进入。内置《诡秘之主》完整示例预设（12 位角色、14 张世界卡、8 条时间线脉络），「剧情是脉络不是剧本」的蝴蝶效应规则常驻——你改变了成因，世界就不再硬拽回原作。
 - 🧩 **一套解析内核，三个入口共用** —— 同人导入、整本小说导入、小说模式三卡解析收敛到同一个后端模块：人物、世界卡、地图、时间线、故事线从同一份数据出，规则层零 LLM（几百万字也只做常量采样，秒级返回），深精修才走模型调用；同名条目增量合并不覆盖作者已写内容。
@@ -79,23 +78,23 @@
 
 ## 30 秒看懂
 
-Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「怎么生成文字」，而是「写到第 40 章还记得第 3 章埋的线」：
+说书人是一个**写长篇的本地工作台**——它解决的不是「怎么生成文字」，而是「写到第 40 章还记得第 3 章埋的线」：
 
 - **分层记忆引擎** → 近章全文 + 远章摘要 + 事实楼层，写 100 章不降智；
 - **全书一致性互审** → 角色 / 地点 / 时间线自动核对，前后矛盾写完就报；
 - **创意工坊预设市场** → 17 个内置示范预设，一套提示词沉淀成资产；
 - **游戏本模式** → 第一人称亲历你写的世界：分区地图、鬼谷式人物卡、探查判定、故事线工作台；
 - **同人小说** → 贴原作即实时解析三卡 + 地图 + 时间线，选扮演角色与剧情三点，双模式进入；
-- **八档主题** → 全端统一切换，配色过对比度守卫；
+- **五档主题** → 全端统一切换，配色过对比度守卫；
 - **一键导出** → TXT / Markdown / HTML / EPUB / DOCX。
 
 先不装，**打开[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**看界面和完整流程：建项目、导设定、跑本地规则都能操作；**AI 生成正文需要你在「设置」里填自己的 API Key**。这是共用演示实例，数据不保证长期保存——要留住私密稿件，按「免费云端部署」自建实例，或一行命令本地跑。
 
 **全程你的文字归你**：本地跑一个字节不出本机；云端部署时数据在你自己的 Turso 库里。
 
-**当前版本：v3.2.4** · 本地 SQLite 零配置 · 4806 个测试用例 · 177 条 API 路由 · 17 个内置示范预设 · 5 档界面主题 · MIT 开源
+**当前版本：v3.3.0** · 本地 SQLite 零配置 · 4826 个测试用例 · 17 个内置示范预设 · 5 档界面主题 · MIT 开源
 
-> 最近几个版本重点打磨：**同人小说独立入口 + 实时解析三卡/地图/时间线** · **八档主题全端切换** · **分区嵌套地图 + 地点 AI 画像** · **画图中心** · **探讨页墨金书房** —— 都跑在本地、稿件零上传。
+> 最近几个版本重点打磨：**说书人 Storyloom 品牌与官网** · **探讨模式自由引导 + 旧卡迭代** · **同人小说独立入口** · **五档主题全端切换** · **分区嵌套地图 + 地点 AI 画像** —— 都跑在本地、稿件零上传。
 
 ---
 
@@ -107,59 +106,35 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 
 世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍：
 
-![首页两道门 · 写成一本书 / 走进一个世界](docs/screenshots/首页-两道门.png)
+![首页两道门 · 写成一本书 / 走进一个世界](docs/site/screenshots/home.png)
 
-### 同人小说 · 原作先行，你进去当主角
+### 小说工作台 · 章纲、正文、审稿、人物在同一张桌
 
-左侧贴原作设定就实时解析人物、世界卡、地图、时间线与剧情走向；想补任何设定，只用一个「解析新加入设定」框。右侧把扮演角色做成一张卡（已有卡看提示词，新角色确认后建卡），再定剧情落地点 / 开始剧情点 / 剧情思路，最后选小说或游戏模式进入。诡秘之主只是内置示例预设，也可以换成任何自己的原作：
+左边设定与章纲，中间正文，右边审稿意见和人物卡；改稿按段落对比，不直接覆盖原稿：
 
-![同人小说 · 独立功能入口与实时解析](docs/screenshots/同人小说-独立入口.png)
+![小说工作台 · 章纲、正文、审稿与人物](docs/site/screenshots/workspace.png)
 
-### 八档主题 · 全端统一切换
+### 探讨模式 · 先聊明白，再收成卡
 
-一处切换，首页 / 工作台 / 游戏模式 / 探讨页同时换肤。暗肤下所有文字过 WCAG 4.5:1 对比度守卫，不会「白字看不见」：
+不用先想好世界观。说一个画面、一句台词、一条规矩，AI 接着往下问；聊到能用了，给你几张能直接收下的卡。收卡不跳步，旧卡可迭代：
 
-<p>
-  <img src="docs/screenshots/主题画廊-八档.png" alt="八档主题画廊：宣纸朱墨 / 暖白纸稿 / 素和深夜 / 德古拉 / 墨金书房 / 北境极夜 / 东京夜 / 猫布丁" width="760">
-</p>
+![探讨模式 · 先聊明白，再收成卡](docs/site/screenshots/explore.png)
 
-### 游戏模式 · 分区嵌套地图
+### 游戏本 · 写完这本书，走进去看看
 
-地图按「世界 › 域 › 州 › 城 › 处」分区归块，点别处＝前往、点脚下＝进入；每个地点可由 AI 画一幅像（设置里开启地点生图）：
+分区地图按「世界 › 域 › 州 › 城 › 处」组织；正文里人名就是热点，点开是人物卡；你说要做什么，世界按自己的规则回应：
 
-![游戏地图 · 分区嵌套](docs/screenshots/游戏地图-分区嵌套.png)
+![游戏本 · 走进你写的世界](docs/site/screenshots/saga.png)
 
-### 小说探讨 · 墨金书房
+### 桌面版 · 双击就开
 
-11 步引导式对话把一句话灵感聊成完整世界观；AI 每轮必出一张卡（角色 / 物品 / 地区自动归类），右栏全是卡、按类型筛选：
+同一套界面装进桌面壳：Windows 安装版装完自动更新，也有免安装的便携包。作品存在本机，换机器复制 SQLite 文件就能接着写：
 
-![小说探讨 · 墨金书房](docs/screenshots/小说探讨-墨金书房.png)
+![说书人桌面版窗口](docs/assets/desktop-window.png)
 
-### 游戏模式 · 第一人称亲历你写的世界
+### 五档主题 · 全端统一切换
 
-左书脊右档案，正文里人名即热点（朱色可点开人物卡），「可往之处」给方向、自由输入给一切：
-
-![游戏模式 · 正文热点与可往之处](docs/screenshots/游戏模式-整体.png)
-
-### 小说模式 · 长篇工作台
-
-章纲 / 正文 / 一致性互审 / 一键导出，写到第 100 章还记得第 3 章埋的线：
-
-![小说模式 · 工作台](docs/screenshots/小说模式-工作台.png)
-
-### 更多切面
-
-角色 · AI 生成 + 分层探查（鬼谷式人物卡——「打量 / 打听 / 感知 / 追底细」按你自己的本事分层，看一眼只是看一眼）：
-
-| 人物卡 · AI 立绘 + 分层信息 | 生图服务可配置（设置页） |
-|---|---|
-| ![](docs/screenshots/人物卡-AI立绘.png) | ![](docs/screenshots/设置-生图配置.png) |
-
-叙事系统协同（故事线工作台：总纲 / 时间轴 / 线索 / 因果四页签，AI 可起草可补全；世界卡工作台：15 类，势力卡里的主要人物可直接点开；名录：重要角色才立卡，退场角色卡永远打得开）：
-
-| 故事线工作台 | 世界卡工作台 · 15 类 | 名录 · 殁章与退场 |
-|---|---|---|
-| ![](docs/screenshots/叙事移植-故事页.png) | ![](docs/screenshots/叙事移植-设定页.png) | ![](docs/screenshots/角色卡探查-名录殁章.png) |
+`宣纸朱墨` · `GitHub 晴白` · `Notion 文稿` · `柔和深夜` · `墨金书房`
 
 ---
 
@@ -167,16 +142,16 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 
 ### 按你的目标，找对应能力
 
-| 你想做成的事 | Novel Smith 怎么帮你 |
+| 你想做成的事 | 说书人怎么帮你 |
 | --- | --- |
 | 用 AI 写一部长篇网文 | AI 起草：从灵感、世界观、章纲到逐章正文，全程 AI 帮你写，你只管拍板 |
 | 套用成熟写法，少走弯路 | 创意工坊预设市场：文风 / 世界观 / 角色卡 / 世界书 / 剧情推进模板一键应用 |
-| 把一句话灵感变成完整世界观 | 探讨模式：11 步引导式对话，把灵感聊成设定 / 角色 / 大纲 |
+| 把一句话灵感变成完整世界观 | 探讨模式：先聊明白再收卡，Agent 记得已选内容并按缺口引导，把灵感聊成设定 / 角色 / 大纲 |
 | 想写「自己进入原作」的同人 | 同人小说页：导入原作或选示例预设，只抽人设与世界卡、不改剧情正文；填好扮演者与切入点，小说 / 游戏双模式一键进入 |
 | 写长也不崩人设、不丢伏笔 | 分层记忆引擎：近 4 章全文 + 近 3 章摘要 + 远楼层压缩，写 100 章不降智 |
 | 写了几十章，怕前后矛盾 | 全书互审：全部设定事实跨章 LLM 互审，抓出「物品凭空移动」「时间线断裂」类漂移，带章号锚点与误报抑制 |
 | 不想拿小本本记设定 | 自动填表管线：每章抽人物 / 地点 / 势力 → 角色卡 + 世界书（15 类自动分类） |
-| 界面看着舒服再写 | 八档主题全端切换：宣纸朱墨 / 暖白纸稿 / 素和深夜 / 德古拉 / 墨金书房 / 北境极夜 / 东京夜 / 猫布丁 |
+| 界面看着舒服再写 | 五档主题全端切换：宣纸朱墨 / GitHub 晴白 / Notion 文稿 / 柔和深夜 / 墨金书房 |
 | 给世界和人物配上图 | 画图中心三栏勾选一键生图；地点 / 角色 / 物品可开自动配图 |
 | （可选）降低稿子的机器味 | 本地过审自检：12 条规则逐句标「为什么像 AI、怎么改」，不联网不花钱 |
 | 稿件别传上云 | 本地 SQLite 单文件库：无账号、无云、无遥测，一个字节不上传 |
@@ -187,7 +162,7 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 ```
 你：一句话灵感「修真世界里，一个不能用术法的少年」
 
-  Round 1  探讨模式     → 11 步引导式对话，把一句话聊成完整世界观
+  Round 1  探讨模式     → 先聊明白再收卡，把一句话聊成完整世界观
   Round 2  自动建档     → 抽取人物/地点/势力 → 建角色卡 + 世界书词条（15 类自动路由）
   Round 3  批量写作     → 先出 1-10 章章纲给你改，确认后后台逐章写正文
   Round 4  分层记忆注入 → 近 4 章全文 + 近 3 章摘要 + 远楼层 AI 压缩，写 100 章不降智
@@ -213,7 +188,7 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 - 🤖 **AI 写作引擎（核心）** —— 从灵感、世界观、章纲到逐章正文，AI 帮你起草；内置「创意工坊」预设市场。实现见 `src/app/workshop`、`src/core/write-generation.ts`。
 - 🧠 **分层记忆引擎（默认）** —— 近 4 章全文 + 近 3 章摘要 + 远楼层 AI 压缩三层装配，配 S/A/B/C 四级事件衰减（S 级永久、C 级 5 章后清理），写 100 章人设/伏笔/设定不丢。实现见 `src/lib/memory-decay.ts`、`src/core/memory/`。
 - 🔍 **全书一致性互审（默认）** —— 单章检测抓不到跨章累积矛盾。把全部设定事实交给 LLM 跨章互审，自带误报抑制三准则（悬念反转 / 状态演进 / 行动方式变化不算矛盾）与「凑数过滤」，矛盾带章号锚点。实现见 `src/core/consistency/detectConflicts.ts`。
-- 🎨 **八档主题系统** —— CSS 变量驱动、一处切换全站生效（`nf-themechange` 事件广播）；防闪烁脚本开机前定主题；全部主题配色过 WCAG 对比度守卫（静态解析 hex，muted 文字全表面 ≥4.5:1）。实现见 `src/components/ui/ThemeToggle.tsx`、`src/hooks/use-theme-link.ts`、`src/lib/theme-palette.ts`。
+- 🎨 **五档主题系统** —— CSS 变量驱动、一处切换全站生效（`nf-themechange` 事件广播）；防闪烁脚本开机前定主题；全部主题配色过 WCAG 对比度守卫（静态解析 hex，muted 文字全表面 ≥4.5:1）。实现见 `src/components/ui/ThemeToggle.tsx`、`src/hooks/use-theme-link.ts`、`src/lib/theme-palette.ts`。
 - 📚 **同人小说生产线** —— 原作只收人设与世界卡（角色 / 地点 / 势力 / 力量体系 / 蝴蝶效应规则），剧情正文不碰；内置示例预设与自导入原作走同一套装配，角色进角色卡、世界进世界书，开局章标与世界线隔离，一个入口分叉小说 / 游戏双模式。实现见 `src/app/fanfic/page.tsx`、`src/lib/fanfic/`。
 - 🗺️ **分区嵌套地图** —— 游戏模式地图按行政层级分区归块（zone 横带 + 嵌套名牌），点选取景自动对焦；地点画像按名字哈希落盘，改名不重画。实现见 `src/core/game/map-view.ts`、`src/components/game/saga/SagaMapFull.tsx`、`src/app/api/game/places/image/route.ts`。
 - 🖌️ **画图中心** —— 地点 / 角色 / 物品三栏勾选、全选、一键生图 / 一键重 roll，生成前有确认态；自动生图按类别开关（地点 / 角色 / 物品独立控制）。入口见 `src/app/api/game/figure/route.ts`。
@@ -236,14 +211,12 @@ Novel Smith 是一个**写长篇的本地工作台**——它解决的不是「�
 
 - **下载地址**：[GitHub Releases · 最新版](https://github.com/huanweide/novel-smith/releases/latest)
 - 两个包任选：
-  - `NovelSmith-<版本>-setup.exe`（安装版）—— 双击安装，自动建桌面 / 开始菜单快捷方式，**装完自动更新**（推荐）。
-  - `NovelSmith-<版本>.zip`（便携版）—— **解压即用、免安装**，可以放 U 盘随身带；代价是收不到自动更新，想升级时下载新 zip 覆盖即可。
+  - `Storyloom-<版本>-setup.exe`（安装版）—— 双击安装，自动建桌面 / 开始菜单快捷方式，**装完自动更新**（推荐）。
+  - `Storyloom-<版本>.zip`（便携版）—— **解压即用、免安装**，可以放 U 盘随身带；代价是收不到自动更新，想升级时下载新 zip 覆盖即可。
 - **自动更新（仅安装版）**：每次启动自动检查新版，后台下载，退出或重启时静默安装；设置页与托盘菜单都可手动触发。更新源是 GitHub Releases 上的 `latest.yml`，不要删除它。
 - **首次运行被 Windows SmartScreen 拦？** 这是正常的「未代码签名」提示，不是病毒，点「仍要运行」即可。
-- **双击没反应？** 多数是上一次没真正退出，进程还占着单实例锁：任务管理器结束所有 `Novel Smith` 进程再双击；日志在 `%TEMP%\ns-app.log`；端口被占可用环境变量 `NS_PORT` 换端口。
+- **双击没反应？** 多数是上一次没真正退出，进程还占着单实例锁：任务管理器结束所有 `说书人 Storyloom` 进程再双击；日志在 `%TEMP%\ns-app.log`；端口被占可用环境变量 `NS_PORT` 换端口。
 - 数据落在本地单一 SQLite 文件，备份 = 复制那个文件。
-
-![桌面版真实运行界面](docs/screenshots/desktop-app-home.png)
 
 ---
 
@@ -305,7 +278,7 @@ $ npm run dev:db
 | `npm run dev` | 仅启动开发服务器（`localhost:3001`，Turbopack HMR） |
 | `npm run build` | 生产构建（走 `scripts/safe-build.mjs` 守卫） |
 | `npm start` | 启动生产服务器 |
-| `npm test` | 跑全部 vitest 用例（4602 个） |
+| `npm test` | 跑全部 vitest 用例（4826 个） |
 | `npm run test:coverage` | 带覆盖率的测试 |
 | `npx tsc --noEmit` | TypeScript 严格模式检查（零错误才算过） |
 | `npm run lint` | ESLint（**存量技术债，暂不硬门禁**） |
@@ -341,7 +314,7 @@ $ npm run dev:db
   一句话灵感                                        │
         │                                          │
         ▼                                          │
-   探讨模式（11 步）──► 世界观 / 角色 / 势力           │
+   探讨模式（自由引导）──► 世界观 / 角色 / 势力        │
         │                                          │
         ▼                                          │
    装载上下文 ◄──── 分层记忆（近章全文 + 摘要 + 远楼压缩）│
@@ -376,7 +349,7 @@ $ npm run dev:db
 | 世界书分类器 | `src/lib/world-category-classifier.ts` | 15 类确定性路由，单一权威源派生标签 |
 | 写作规则引擎 | `src/core/rules.ts` | 6 档作用域权重 + 冲突裁决 |
 | 一致性检查（双层） | `src/core/consistency/detectConflicts.ts` | 单章抽取→冲突检测；全书基线 LLM 互审抓跨章累积矛盾 |
-| 主题系统 | `src/components/ui/ThemeToggle.tsx` | 八档主题、CSS 变量驱动、WCAG 守卫 |
+| 主题系统 | `src/components/ui/ThemeToggle.tsx` | 五档主题、CSS 变量驱动、WCAG 守卫 |
 | 游戏地图视图 | `src/core/game/map-view.ts` | 分区归块、取景对焦、嵌套层级 |
 | 伏笔追踪 | `src/core/foreshadowing.ts` | 埋了没收的自动提醒 |
 | 故事线推进 | `src/core/storyline/generate.ts`、`execute-task.ts` | 主线/支线七要素 + 缝合怪推进 |
@@ -417,7 +390,7 @@ export function detectNegativeParallel(text: string, offset = 0): AiTraceHit[] {
 export const PARAGRAPH_RULES = [/* ...既有规则, */ detectNegativeParallel] as const;
 ```
 
-规则写好后 `npm test` 会跑全部 4602 个用例守住既有行为。模板类扩展（大纲 / 风格卡 / 角色卡）直接往 `templates/` 目录提即可。
+规则写好后 `npm test` 会跑全部 4826 个用例守住既有行为。模板类扩展（大纲 / 风格卡 / 角色卡）直接往 `templates/` 目录提即可。
 
 ---
 
@@ -432,7 +405,7 @@ export const PARAGRAPH_RULES = [/* ...既有规则, */ detectNegativeParallel] a
 - [x] `/api/*` 访问控制与三种信任模式
 - [x] 全书一致性互审（跨章累积矛盾检测）
 - [x] 游戏本模式：分区嵌套地图 + 地点 AI 画像 + 画图中心
-- [x] 八档主题 + 全端统一切换 + WCAG 对比度守卫
+- [x] 五档主题 + 全端统一切换 + WCAG 对比度守卫
 - [ ] 清理 ESLint 存量技术债（1134 errors，多为历史 `no-explicit-any`），解除豁免转为硬门禁
 - [ ] 预设社区化：内置示范预设的导入/导出与分享闭环
 - [ ] 更多内置示范预设与题材开局
@@ -464,7 +437,7 @@ turso db tokens create novel-smith   # 拿到访问 token
 | `DATABASE_AUTH_TOKEN` | 你刚拿到的 token |
 | `ALLOW_PUBLIC` | `true`（放行公网访问，这是应用内置网段门禁的开关） |
 
-**③ 点 Deploy**——两分钟后你会得到 `https://你的项目名.vercel.app`，打开就是完全属于你的 Novel Smith。首次打开后进网页 ⚙️ 设置 填你自己的 LLM Key 即可写作。
+**③ 点 Deploy**——两分钟后你会得到 `https://你的项目名.vercel.app`，打开就是完全属于你的说书人。首次打开后进网页 ⚙️ 设置 填你自己的 LLM Key 即可写作。
 
 > **数据在哪**：不在服务器本地，在你的 Turso 云库里——Vercel 怎么重启都不会丢，换机器连上同一个 Turso 地址数据还在。想搬家：`turso db export` 一条命令导出。
 
@@ -509,7 +482,7 @@ npm start              # 启动生产服务器
 ```bash
 npm run dev            # 开发服务器 (localhost:3001)
 npx tsc --noEmit       # 类型检查（零错误才算过）
-npm test               # 4602 个用例
+npm test               # 4826 个用例
 npx prisma studio      # 数据库面板 (localhost:5555)
 ```
 
@@ -549,4 +522,4 @@ MIT License — 详见 [LICENSE](LICENSE)
 
 [![Star History Chart](https://api.star-history.com/svg?repos=huanweide/novel-smith&type=Date)](https://star-history.com/#huanweide/novel-smith&Date)
 
-> Novel Smith · AI 小说工坊 · 本地优先 · 数据自有
+> 说书人 Storyloom · AI 长篇写作工坊 · 本地优先 · 数据自有
