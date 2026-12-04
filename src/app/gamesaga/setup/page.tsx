@@ -29,6 +29,7 @@ import {
   type ExploreStep,
 } from "@/core/explore/types";
 import { stripAdoptBlocks } from "@/core/explore/adopt";
+import { adoptedFromCard, resolveAssetKind, ASSET_KIND_LABELS, findExistingAsset, mergeAssetRevision } from "@/core/explore/assets";
 import {
   WORLD_SETUP_DIRECTION,
   WORLD_SETUP_LABELS,
@@ -80,6 +81,7 @@ function WorldSetupInner() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
+  const [editKind, setEditKind] = useState<NonNullable<AdoptedItem["kind"]>>("world");
   // AI 打磨：侧重点是提示词，不是让模型自由发挥；模型自带上下文（已收设定+历史）不会忘事
   const [polishingId, setPolishingId] = useState<string | null>(null);
   const [polishHint, setPolishHint] = useState("");
@@ -177,23 +179,10 @@ function WorldSetupInner() {
     const cardsContext = prevCards.length
       ? `\n\n【你上一轮给的卡——用户正在看，可能不满意】\n${prevCards.map((c) => `- ${c.title}：${c.content.slice(0, 90)}`).join("\n")}\n用户这一轮若是要换/不满意，就给全新的 1-3 张，不要重复上面的标题与思路；若只是补充，就照他的话把上面的卡修正成新的。别把设定写进正文却让卡空着。`
       : "";
-    // 按世界书聊（2026-12-01 用户令）：已收下的设定就是这个世界的既有事实，
-    // 不注入的话聊到第 5 步模型不知道第 2 步定了什么——会另编一套打架的。
-    // 从旧到新装，超预算先丢最旧的（新收的永远在）。
-    const adoptedList = adoptedRef.current;
-    const adoptedBudget = 2400;
-    let adoptedUsed = 0;
-    const adoptedLines: string[] = [];
-    for (const a of adoptedList) {
-      const line = `- ${a.title}：${a.content.slice(0, 110)}`;
-      if (adoptedUsed + line.length > adoptedBudget) continue;
-      adoptedLines.push(line);
-      adoptedUsed += line.length;
-    }
-    const adoptedContext = adoptedLines.length
-      ? `\n\n【已收下的设定——这是这个世界的既有事实，聊新东西必须与它们咬合】\n${adoptedLines.join("\n")}\n给新卡时引用这些设定里已有的人名/地名/规矩（它们是既成事实，不要改写、不要另编一套）；发现用户的新想法与它们冲突，先指出再给方案。`
-      : "";
-    const enriched = `[这一步：${WORLD_SETUP_LABELS[step]}]\n为什么聊：${purpose.why}\n对后面的故事：${purpose.helps}${breadth}${adoptedContext}${cardsContext}\n\n${apiText}`;
+    // 已选资产由共享提示词按“角色/物品/世界规则 + 来源”统一注入，
+    // 这里不再按步骤重复拼一份，避免同一批卡在上下文里出现两次、类型口径打架。
+    const adoptedContext = "";
+    const enriched = `[当前话题参考：${WORLD_SETUP_LABELS[step]}；用户这句话优先，不要强行按步骤推进]\n可讨论方向：${purpose.why}；${purpose.helps}${breadth}${adoptedContext}${cardsContext}\n\n${apiText}`;
     const mid = `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const history = messagesRef.current
       .filter((m) => m.content && m.content.trim() && !m.streaming)
@@ -354,17 +343,17 @@ function WorldSetupInner() {
 
   const handleAdopt = useCallback((card: AdoptCard) => {
     if (adoptedRef.current.some((a) => a.title === card.title && a.content === card.content)) return;
-    const item: AdoptedItem = {
-      id: `adopt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      step: card.step,
-      title: card.title,
-      content: card.content,
-      timestamp: Date.now(),
-    };
-    // 打磨卡收下＝替换原来那条，不是再添一条（否则同一设定越打磨越多）
-    setAdopted((prev) => card.polishOf
-      ? prev.map((a) => (a.id === card.polishOf ? { ...item, id: a.id } : a))
-      : [...prev, item]);
+    const item = adoptedFromCard(card);
+    setAdoptStatus((prev) => ({ ...prev, [card.id]: "adopted" }));
+    // 打磨卡收下＝替换原来那条；同名同类型的新卡也视为对旧卡的迭代覆盖。
+    setAdopted((prev) => {
+      if (card.polishOf) {
+        return prev.map((a) => (a.id === card.polishOf ? { ...item, id: a.id } : a));
+      }
+      const existing = findExistingAsset(prev, card);
+      if (!existing) return [...prev, item];
+      return prev.map((a) => a.id === existing.id ? mergeAssetRevision(a, item) : a);
+    });
     setAdoptStatus((prev) => ({ ...prev, [card.id]: "adopted" }));
     if (card.polishOf) {
       setPolishingId(null);
@@ -379,13 +368,8 @@ function WorldSetupInner() {
     })));
     // 打磨是就地替换，不该顺手跳到下一步
     if (card.polishOf) return;
-    // 顺手推进一步：和小说探讨的手感一致，但不会跳过没聊透的那步
-    const idx = WORLD_SETUP_STEPS.indexOf(currentStep);
-    const next = WORLD_SETUP_STEPS[idx + 1];
-    if (next) {
-      setCurrentStep(next);
-      stepIntro(next);
-    }
+    // 收卡不跳步骤：用户可能连续比较多张角色卡，也可能马上转去聊势力或剧情。
+    // 当前步骤只作为卡片来源，后续话题由用户输入与共享缺口分析决定。
   }, [currentStep, stepIntro]);
 
   const handleReroll = useCallback((hint?: string) => {
@@ -403,12 +387,13 @@ function WorldSetupInner() {
     setEditingId(a.id);
     setEditTitle(a.title);
     setEditContent(a.content);
+    setEditKind(resolveAssetKind(a));
   };
 
   const saveEdit = () => {
     if (!editingId || !editTitle.trim() || !editContent.trim()) return;
     setAdopted((prev) => prev.map((a) =>
-      a.id === editingId ? { ...a, title: editTitle.trim(), content: editContent.trim() } : a,
+      a.id === editingId ? { ...a, title: editTitle.trim(), content: editContent.trim(), kind: editKind } : a,
     ));
     setEditingId(null);
   };
@@ -756,6 +741,19 @@ function WorldSetupInner() {
                               rows={4}
                               className="w-full resize-none rounded border border-[var(--nv-border-2)] bg-transparent px-2 py-1 text-[11px] leading-relaxed outline-none focus:border-[var(--nv-creative)]/60"
                             />
+                            <div className="mb-1.5 flex items-center gap-2">
+                              <label htmlFor={`game-kind-${a.id}`} className="text-[9px] text-[var(--nv-text-muted)]">类型</label>
+                              <select
+                                id={`game-kind-${a.id}`}
+                                value={editKind}
+                                onChange={(e) => setEditKind(e.target.value as NonNullable<AdoptedItem["kind"]>)}
+                                className="rounded border border-[var(--nv-border-2)] bg-transparent px-1.5 py-1 text-[10px] text-[var(--nv-text-secondary)]"
+                              >
+                                <option value="character">角色</option>
+                                <option value="item">物品</option>
+                                <option value="world">世界/势力/规则</option>
+                              </select>
+                            </div>
                             <div className="flex gap-2">
                               <button onClick={saveEdit} className="text-[10px] font-medium text-[var(--nv-creative)]">保存</button>
                               <button onClick={() => setEditingId(null)} className="text-[10px] text-[var(--nv-text-muted)]">取消</button>
@@ -764,7 +762,7 @@ function WorldSetupInner() {
                         ) : (
                           <>
                             <p className="text-[11px] font-semibold">{a.title}</p>
-                            <p className="mt-0.5 text-[10px] text-[var(--nv-text-muted)]">{WORLD_SETUP_LABELS[a.step]}</p>
+                            <p className="mt-0.5 text-[10px] text-[var(--nv-text-muted)]">{ASSET_KIND_LABELS[resolveAssetKind(a)]} · 来源：{WORLD_SETUP_LABELS[a.step]}</p>
                             <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">{a.content}</p>
                             {polishingId === a.id ? (
                               <div className="mt-1.5 space-y-1.5 rounded border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/[0.04] p-1.5">

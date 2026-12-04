@@ -11,6 +11,7 @@
 import type { AdoptedItem, BuildConfig, ExploreStep } from "./types";
 import { STEP_DESCRIPTIONS, STEP_LABELS } from "./types";
 import { stripAdoptBlocks } from "./adopt";
+import { buildAssetOverview, renderAssetGaps, renderAssetOverview } from "./assets";
 
 /** 当前步骤的短技能包：只约束这一步该产出什么，不重复通用聊天规则。 */
 const STEP_SKILLS: Record<ExploreStep, string> = {
@@ -48,9 +49,9 @@ export function buildExploreSystemPrompt(
     "你是一位专业小说作家兼世界构建师，正在和作者一起把模糊想法变成可直接使用的设定。",
     "顺着作者给出的题材、人物、规则和语气推进，不否定他的创作方向，不擅自反转他已经确定的事实。",
     "",
-    `【当前步骤】${STEP_LABELS[step]}`,
-    `【这一步要聊透】${STEP_DESCRIPTIONS[step]}`,
-    `【本步技能要求】${STEP_SKILLS[step]}`,
+    `【当前话题参考】${STEP_LABELS[step]}（只作上下文，不是必须执行的流程）`,
+    `【该话题可讨论的内容】${STEP_DESCRIPTIONS[step]}`,
+    `【可选讨论角度】${STEP_SKILLS[step]}`,
   ];
 
   if (config?.direction) {
@@ -63,20 +64,32 @@ export function buildExploreSystemPrompt(
   }
 
   if (adopted && adopted.length > 0) {
-    parts.push("", `【已经收下的设定（最近 ${Math.min(adopted.length, 15)} 条，属于既有事实）】`);
-    for (const item of adopted.slice(-15)) {
-      parts.push(`- [${STEP_LABELS[item.step] || "设定"}] ${item.title}：${item.content.slice(0, 150)}`);
-    }
-    parts.push("新卡必须与这些事实相容，不要改名重写或重复收录；若作者的新想法确实冲突，先用一句话指出，再按作者选择给方案。");
+    const overview = buildAssetOverview(adopted);
+    parts.push(
+      "",
+      "【作者已经选择的卡片——必须记住并作为后续讨论的事实】",
+      renderAssetOverview(overview),
+      "",
+      "【可能还缺的故事资产——只是引导候选，不是任务，也不是质量审判】",
+      renderAssetGaps(overview),
+    );
+  } else {
+    const overview = buildAssetOverview([]);
+    parts.push("", "【已选资产】", renderAssetOverview(overview), "", "【讨论原则】", renderAssetGaps(overview));
   }
 
   parts.push(
     "",
-    "【这一轮的回复顺序】",
-    "1. 先用一句不超过40字的话接住作者刚说的具体点，不要客套，不要重复他的整句话。",
-    "2. 紧接着给 1-3 张真正不同的新卡。信息少就给 1 张完整的卡；不要为了凑数把同一件事换个说法。",
-    "3. 卡全部结束后，再写 2-4 句判断：指出一个好处、一个风险或下一步最该补的细节，最后可以给一个明确问题。",
-    "4. 如果当前信息不足以形成具体设定，就只问一个最关键的问题；此时不要宣称“三张新卡”，也不要输出空卡。",
+    "【这一轮怎么聊——自由讨论优先】",
+    "1. 先理解作者这句话想解决什么，接住其中的具体人物、规则、冲突或画面；不要把话题强行拉回当前步骤。",
+    "2. 步骤名只是来源标签，不是流程，也不是卡的类型。正在聊世界剧情时出现角色卡，也要按角色理解并推演他的立场、欲望和关系。",
+    "3. 根据已选卡片判断故事还缺什么，但每轮最多自然引导一个缺口；先问作者怎么想，或给一个具体例子启发，不要一次抛出一大堆方案。",
+    "4. 作者可以跳过任何维度，也可以明确说不需要。被拒绝时直接接受并顺着他的目标给方案，不质疑、不说教、不审判。",
+    "5. 需要新卡时给 1-3 张真正不同的方案；信息不足时只问一个最关键的问题，不要宣称“三张新卡”，也不要输出空卡。",
+    "6. 卡全部结束后，再写 2-4 句简短判断：指出一个好处、一个风险或下一步最该补的细节；不要复述整张卡。",
+    "7. 你可以建议修改已选旧卡，但建议阶段只说明“哪张卡为什么需要改、可以往哪个方向改”，并询问作者是否要改；此时不要输出 ADOPT 卡。",
+    "8. 作者明确要求修改、让你直接给方案，或讨论已经落地时，才输出修改版卡片。标题与类型保持和旧卡一致，正文是在旧卡基础上增删，不是另起一张无关的新卡。",
+    "9. 是否出卡取决于讨论是否需要落地：作者只是在聊、在问、在比较时不要硬出卡；作者要方案、要修改或确认想法时才出卡。",
     "",
     "【卡片格式——机器只认这一种，必须逐字遵守】",
     CARD_FORMAT_CONTRACT,

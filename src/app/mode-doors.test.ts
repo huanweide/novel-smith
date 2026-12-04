@@ -144,7 +144,7 @@ describe("⑥ 聊天可读、每步有说明、收下的设定可改可撤", () 
   });
 
   it("模型也收到目的，不只是玩家看到", () => {
-    expect(setup).toContain("为什么聊：${purpose.why}");
+    expect(setup).toContain("可讨论方向：${purpose.why}");
   });
 
   it("已收的设定可以改、让 AI 打磨、去掉", () => {
@@ -188,19 +188,19 @@ describe("⑧ 否掉上一批要有新卡、张数少而准、听用户", () => 
 
   it("否掉上一批仍要求新卡，但允许信息不足时先问一个关键问题", () => {
     expect(route).not.toContain("他否掉了你的方案");
-    expect(prompt).toContain("紧接着给 1-3 张真正不同的新卡");
+    expect(prompt).toContain("需要新卡时给 1-3 张真正不同的方案");
     expect(prompt).toContain("只问一个最关键的问题");
   });
 
   it("卡仍在正文判断前，闭卡实时推送保留", () => {
-    expect(prompt).toContain("卡全部结束后，再写 2-4 句判断");
+    expect(prompt).toContain("卡全部结束后，再写 2-4 句简短判断");
     expect(route).toContain('send("card"');
   });
 
   it("侧重不同、听用户、正文短仍在提示词中", () => {
-    expect(prompt).toContain("真正不同的新卡");
+    expect(prompt).toContain("需要新卡时给 1-3 张真正不同的方案");
     expect(prompt).toContain("不否定他的创作方向");
-    expect(prompt).toContain("再写 2-4 句判断");
+    expect(prompt).toContain("再写 2-4 句简短判断");
   });
 
   it("上一批卡回传模型，它才有东西可改可换（不靠它记住 history 里被剥离的卡）", () => {

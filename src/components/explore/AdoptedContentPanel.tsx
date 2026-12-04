@@ -16,7 +16,7 @@ interface Props {
   pendingItems?: AdoptedItem[];
   onRemove: (id: string) => void;
   onRemovePending?: (id: string) => void;
-  onEditItem?: (id: string, patch: Partial<Pick<AdoptedItem, "title" | "content">>) => void;
+  onEditItem?: (id: string, patch: Partial<Pick<AdoptedItem, "title" | "content" | "kind">>) => void;
   onEditPending?: (id: string, patch: Partial<Pick<AdoptedItem, "title" | "content">>) => void;
   onDeepDive?: (item: AdoptedItem) => void;
   creating: boolean;
@@ -302,7 +302,7 @@ function AdoptedItemCard({
   item: AdoptedItem;
   onRemove: () => void;
   onDeepDive?: (item: AdoptedItem) => void;
-  onEdit?: (patch: Partial<Pick<AdoptedItem, "title" | "content">>) => void;
+  onEdit?: (patch: Partial<Pick<AdoptedItem, "title" | "content" | "kind">>) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(item.title);
@@ -331,6 +331,19 @@ function AdoptedItemCard({
           className="w-full bg-[var(--nv-surface-2)] border border-[var(--nv-border-2)] rounded-lg px-2.5 py-1.5 text-[10px] text-[var(--nv-text-secondary)] focus:outline-none focus:border-[var(--nv-primary)]/40 resize-none mb-2"
           aria-label="编辑内容"
         />
+        <div className="mb-2 flex items-center gap-2">
+          <label htmlFor={`asset-kind-${item.id}`} className="text-[9px] text-[var(--nv-text-muted)]">卡片类型</label>
+          <select
+            id={`asset-kind-${item.id}`}
+            value={item.kind ?? detectCardKind(item.content, item.title) ?? "world"}
+            onChange={(e) => onEdit?.({ kind: e.target.value as ItemKind })}
+            className="rounded border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-1.5 py-1 text-[10px] text-[var(--nv-text-secondary)] focus:outline-none focus:border-[var(--nv-primary)]/40"
+          >
+            <option value="character">角色</option>
+            <option value="item">物品</option>
+            <option value="world">世界/势力/规则</option>
+          </select>
+        </div>
         <div className="flex items-center justify-end gap-1.5">
           <button
             onClick={() => setEditing(false)}

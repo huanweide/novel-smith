@@ -15,7 +15,8 @@ import type {
   AdoptCard,
 } from "@/core/explore/types";
 import { DEFAULT_BUILD_CONFIG, EXPLORE_STEPS, STEP_LABELS, STEP_DESCRIPTIONS, STEP_PROMPTS, EXPLORE_SNAPSHOT_KIND, EXPLORE_SNAPSHOT_VERSION } from "@/core/explore/types";
-import { stripAdoptBlocks, detectCardKind } from "@/core/explore/adopt";
+import { stripAdoptBlocks } from "@/core/explore/adopt";
+import { adoptedFromCard, findExistingAsset, mergeAssetRevision } from "@/core/explore/assets";
 import { STEP_LUCIDE } from "@/components/explore/step-icons";
 import type { ExploreSnapshot } from "@/core/explore/types";
 import { toastError, toastCreated, toastSubtle } from "@/components/ui/toast";
@@ -356,19 +357,8 @@ export default function ExplorePage() {
       if (adoptedRef.current.some((a) => a.title === card.title && a.content === card.content)) return;
       if (adoptStatus[card.id] === "writing") return;
 
-      const itemId = `adopt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      setAdoptStatus((prev) => ({ ...prev, [card.id]: "writing" }));
-
-      const item: AdoptedItem = {
-        id: itemId,
-        step: card.step,
-        title: card.title,
-        content: card.content,
-        timestamp: Date.now(),
-        // 类型口径（2026-12-02 用户令「是人就是角色，是物品就是物品，是地区就是地区」）：
-        // 模型打的标优先；没打标用启发式兜底，右栏分区与筛选都靠它
-        kind: card.kind ?? detectCardKind(card.content, card.title),
-      };
+      const item = adoptedFromCard(card);
+      const existing = findExistingAsset(adoptedRef.current, card);
 
       try {
         const res = await fetch("/api/explore/adopt", {
@@ -377,13 +367,17 @@ export default function ExplorePage() {
           body: JSON.stringify({
             projectId: createdProjectId,
             config,
-            card: { title: card.title, content: card.content, step: card.step },
+            card: { title: card.title, content: card.content, step: card.step, kind: item.kind },
           }),
         });
         const data = await res.json();
         if (res.ok) {
           // 成功后才置 adopted + 写入已采纳列表 + 卡片标记已采纳
-          setAdopted((prev) => [...prev, item]);
+          setAdopted((prev) => {
+            const current = findExistingAsset(prev, card) || existing;
+            if (!current) return [...prev, item];
+            return prev.map((a) => a.id === current.id ? mergeAssetRevision(a, item) : a);
+          });
           setMessages((prev) =>
             prev.map((m) => ({
               ...m,
@@ -399,15 +393,7 @@ export default function ExplorePage() {
           if (data.projectId && !createdProjectId) {
             setCreatedProjectId(data.projectId);
           }
-          // 采纳后推进：仅当本次是该步骤的【首条采纳】时自动跳下一步（带大字过渡提示），
-          // 后续补采不打断节奏；最后一步采纳后落回自由讨论。
-          const hadAdoptedInStep = adopted.some((a) => a.step === card.step);
-          if (!hadAdoptedInStep) {
-            const idx = EXPLORE_STEPS.indexOf(card.step);
-            if (idx >= 0 && idx < EXPLORE_STEPS.length - 1) {
-              handleStepChange(EXPLORE_STEPS[idx + 1]);
-            }
-          }
+          // 收卡只保存资产，不自动跳步骤。后续聊什么由用户当前话语和缺口引导决定。
         } else {
           // 失败：保留卡片可重试，状态串结构化（"failed"），绝不提前置 adopted
           setAdoptStatus((prev) => ({ ...prev, [card.id]: "failed" }));

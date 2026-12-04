@@ -7,22 +7,22 @@ import {
 } from "./prompt";
 import { CARD_FORMAT_CONTRACT } from "./prompt";
 
-describe("探讨模式提示词：短契约 + 按步骤加载", () => {
-  it("每个步骤都有专属技能要求，且只出现一份 ADOPT 输出格式", () => {
+describe("探讨模式提示词：自由讨论 + 资产缺口 + 短格式契约", () => {
+  it("每个话题都有可选讨论角度，且只出现一份 ADOPT 输出格式", () => {
     const steps = ["opening", "worldview", "power_system", "map", "free_talk"] as const;
     for (const step of steps) {
       const prompt = buildExploreSystemPrompt(undefined, [], step);
-      expect(prompt).toContain("【本步技能要求】");
+      expect(prompt).toContain("【可选讨论角度】");
       expect(prompt).toContain("<ADOPT title=");
       expect(prompt.match(/【卡片格式——机器只认这一种/g)).toHaveLength(1);
       expect(prompt).toContain("禁止把卡片放进 Markdown 引用块");
     }
   });
 
-  it("不再同时要求“一开口就给卡”和“先接话”", () => {
+  it("先理解用户话语，不强制按步骤或立刻出卡", () => {
     const prompt = buildExploreSystemPrompt();
-    expect(prompt).toContain("先用一句不超过40字的话接住");
-    expect(prompt).toContain("紧接着给 1-3 张");
+    expect(prompt).toContain("先理解作者这句话想解决什么");
+    expect(prompt).toContain("作者只是在聊、在问、在比较时不要硬出卡");
     expect(prompt).not.toContain("一开口就给 <ADOPT> 卡");
     expect(prompt).not.toContain("每轮必出卡");
   });

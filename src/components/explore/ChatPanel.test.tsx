@@ -86,14 +86,13 @@ describe("ChatPanel - 探讨对话面板", () => {
     expect(screen.queryByText("换一批")).toBeNull();
   });
 
-  it("卡片带步骤徽标（如「开篇」）", () => {
+  it("卡片带来源话题标记（如「来源·开篇」），不把来源当类型", () => {
     const messages: ExploreMessage[] = [
       { role: "agent", content: "三个方向：", cards: [card("c1", "深夜异单系统"), card("c2", "B"), card("c3", "C")] },
     ];
-    setup(messages);
+    setup(messages, { currentStep: "worldview" });
     expect(screen.getByText("深夜异单系统")).toBeTruthy();
-    // 徽标文本出现（卡片 step 标签）
-    expect(screen.getAllByText("开篇").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("来源·开篇").length).toBeGreaterThan(0);
   });
 });
 

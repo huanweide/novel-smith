@@ -540,8 +540,8 @@ function CardRow({
           {card.title}
         </span>
         {!hideStep && (
-          <span className="shrink-0 rounded-full border border-[var(--nv-creative)]/20 bg-[var(--nv-creative)]/10 px-1.5 py-0.5 text-[9px] text-[var(--nv-creative)]">
-            {(labels ?? STEP_LABELS)[card.step]}
+          <span className="shrink-0 rounded-full border border-[var(--nv-creative)]/20 bg-[var(--nv-creative)]/10 px-1.5 py-0.5 text-[9px] text-[var(--nv-creative)]" title="来源话题，不决定卡片类型">
+            来源·{(labels ?? STEP_LABELS)[card.step]}
           </span>
         )}
         {status === "writing" && (

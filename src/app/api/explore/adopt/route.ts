@@ -21,6 +21,7 @@ import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api-error";
 import { safeJson } from "@/lib/api-body";
 import type { BuildConfig, ExploreStep } from "@/core/explore/types";
+import { resolveAssetKind, normalizeAssetTitle } from "@/core/explore/assets";
 import { syncGlobalPrompt } from "@/core/sync-global-prompt";
 import {
   stepToCategory,
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
     const { projectId, config, card } = r.body as {
       projectId?: string;
       config?: BuildConfig;
-      card?: { title: string; content: string; step: ExploreStep };
+      card?: { title: string; content: string; step: ExploreStep; kind?: "character" | "item" | "world" };
     };
 
     if (!card || !card.title) {
@@ -73,12 +74,13 @@ export async function POST(req: NextRequest) {
       pid = project.id;
     }
 
-    // ── 判断实体类型（character vs lore）──
+    // ── 判断实体类型：kind 优先，正文结构兜底；step 只是来源，不决定角色/词条 ──
     const preStructured = tryExtractStructured(card);
-    const entityType: "character" | "lore" =
-      preStructured && preStructured.name && preStructured.role
-        ? "character"
-        : classifyCardStep(card.step);
+    const kind = resolveAssetKind(card);
+    const hasExplicitKind = card.kind === "character" || card.kind === "item" || card.kind === "world";
+    const entityType: "character" | "lore" = hasExplicitKind
+      ? (kind === "character" ? "character" : "lore")
+      : (kind === "character" || (preStructured && preStructured.name && preStructured.role) ? "character" : "lore");
 
     let entityId: string | undefined;
     let message = "";
@@ -86,31 +88,40 @@ export async function POST(req: NextRequest) {
     if (entityType === "character") {
       // 规则提取 + card 兜底（v3.1.50 简化：不再调 LLM aiParseToCharacter）
       const name =
-        (preStructured?.name || card.title.split(/[·\s\-—:：]/)[0] || "未命名角色").slice(0, 30);
-      const char = await prisma.characterCard.create({
-        data: {
-          projectId: pid,
-          name,
-          role: preStructured?.role || "supporting",
-          background: preStructured?.background || card.content.slice(0, 500),
-          abilities: Array.isArray(preStructured?.abilities) ? preStructured!.abilities : [],
-          personality: preStructured?.personality || {},
-          age: preStructured?.age || "未知",
-          gender: preStructured?.gender || "未知",
-          appearance: preStructured?.appearance || {},
-          aliases: Array.isArray(preStructured?.aliases) ? preStructured!.aliases : [],
-          dialogueStyle:
-            preStructured?.dialogueStyle && typeof preStructured.dialogueStyle === "object"
-              ? preStructured.dialogueStyle
-              : {},
-          hiddenMotives: Array.isArray(preStructured?.hiddenMotives) ? preStructured!.hiddenMotives : [],
-          relationships: Array.isArray(preStructured?.relationships) ? preStructured!.relationships : [],
-          tags: ["📥探讨采纳"],
-          currentStatus: "alive",
-        },
+        (preStructured?.name || normalizeAssetTitle(card.title) || "未命名角色").slice(0, 30);
+      const existing = await prisma.characterCard.findFirst({
+        where: { projectId: pid, name },
+        select: { id: true },
       });
+      const data = {
+        role: preStructured?.role || "supporting",
+        background: preStructured?.background || card.content.slice(0, 500),
+        abilities: Array.isArray(preStructured?.abilities) ? preStructured!.abilities : [],
+        personality: preStructured?.personality || {},
+        age: preStructured?.age || "未知",
+        gender: preStructured?.gender || "未知",
+        appearance: preStructured?.appearance || {},
+        aliases: Array.isArray(preStructured?.aliases) ? preStructured!.aliases : [],
+        dialogueStyle:
+          preStructured?.dialogueStyle && typeof preStructured.dialogueStyle === "object"
+            ? preStructured.dialogueStyle
+            : {},
+        hiddenMotives: Array.isArray(preStructured?.hiddenMotives) ? preStructured!.hiddenMotives : [],
+        relationships: Array.isArray(preStructured?.relationships) ? preStructured!.relationships : [],
+        currentStatus: "alive",
+      };
+      const char = existing
+        ? await prisma.characterCard.update({ where: { id: existing.id }, data })
+        : await prisma.characterCard.create({
+          data: {
+            projectId: pid,
+            name,
+            ...data,
+            tags: ["📥探讨采纳"],
+          },
+        });
       entityId = char.id;
-      message = `✅ 角色「${char.name}」已写入`;
+      message = `✅ 角色「${char.name}」已${existing ? "更新" : "写入"}`;
     } else {
       // lore 分支：直接 card 落库（v3.1.50 简化：不再调 LLM aiParseToLore）
       // 用户反馈"已采纳内容当大纲处理"—— 本分支就是把卡当 lorebookEntry 写：
@@ -119,6 +130,12 @@ export async function POST(req: NextRequest) {
       const title = (card.title || "未命名词条").slice(0, 60);
       const content = (card.content || "").slice(0, 2500);
       const category = stepToCategory(card.step) || "custom";
+      const existingEntries = await prisma.lorebookEntry.findMany({
+        where: { projectId: pid },
+        select: { id: true, title: true },
+      });
+      const normalizedTitle = normalizeAssetTitle(title);
+      const existing = existingEntries.find((entry) => normalizeAssetTitle(entry.title) === normalizedTitle);
       const keys = (() => {
         try {
           return extractCharacterKeys(title, preStructured ?? {}) || [];
@@ -127,20 +144,25 @@ export async function POST(req: NextRequest) {
         }
       })();
       const isWorldviewCat = category === "worldview";
-      const entry = await prisma.lorebookEntry.create({
-        data: {
-          projectId: pid,
-          title,
-          category,
-          keys,
-          content,
-          depth: isWorldviewCat ? 2 : 3,
-          insertionOrder: 50,
-          enabled: true,
-        },
-      });
+      const entryData = {
+        title,
+        category,
+        keys,
+        content,
+        depth: isWorldviewCat ? 2 : 3,
+        insertionOrder: 50,
+        enabled: true,
+      };
+      const entry = existing
+        ? await prisma.lorebookEntry.update({ where: { id: existing.id }, data: entryData })
+        : await prisma.lorebookEntry.create({
+          data: {
+            projectId: pid,
+            ...entryData,
+          },
+        });
       entityId = entry.id;
-      message = `✅ 词条「${entry.title}」已写入（${entry.category}）`;
+      message = `✅ 词条「${entry.title}」已${existing ? "更新" : "写入"}（${entry.category}）`;
     }
 
     syncGlobalPrompt(pid).catch((e) =>
