@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildCardRepairMessages,
+  buildExploreMessages,
+  buildExploreSystemPrompt,
+  needsCardFormatRepair,
+} from "./prompt";
+import { CARD_FORMAT_CONTRACT } from "./prompt";
+
+describe("探讨模式提示词：短契约 + 按步骤加载", () => {
+  it("每个步骤都有专属技能要求，且只出现一份 ADOPT 输出格式", () => {
+    const steps = ["opening", "worldview", "power_system", "map", "free_talk"] as const;
+    for (const step of steps) {
+      const prompt = buildExploreSystemPrompt(undefined, [], step);
+      expect(prompt).toContain("【本步技能要求】");
+      expect(prompt).toContain("<ADOPT title=");
+      expect(prompt.match(/【卡片格式——机器只认这一种/g)).toHaveLength(1);
+      expect(prompt).toContain("禁止把卡片放进 Markdown 引用块");
+    }
+  });
+
+  it("不再同时要求“一开口就给卡”和“先接话”", () => {
+    const prompt = buildExploreSystemPrompt();
+    expect(prompt).toContain("先用一句不超过40字的话接住");
+    expect(prompt).toContain("紧接着给 1-3 张");
+    expect(prompt).not.toContain("一开口就给 <ADOPT> 卡");
+    expect(prompt).not.toContain("每轮必出卡");
+  });
+
+  it("信息不足时允许只问一个问题，不允许伪造三张空卡", () => {
+    const prompt = buildExploreSystemPrompt();
+    expect(prompt).toContain("只问一个最关键的问题");
+    expect(prompt).toContain("不要宣称“三张新卡”");
+  });
+
+  it("已采纳设定进入提示词，步骤标签不会丢", () => {
+    const prompt = buildExploreSystemPrompt(undefined, [
+      { id: "a1", step: "power_system", title: "借寿", content: "每次借力消耗一年寿命。", timestamp: 1 },
+    ], "power_system");
+    expect(prompt).toContain("借寿");
+    expect(prompt).toContain("每次借力消耗一年寿命");
+    expect(prompt).toContain("力量体系");
+  });
+
+  it("历史里的 ADOPT 与引用骨架会被洗掉，用户消息原样保留", () => {
+    const messages = buildExploreMessages(undefined, [], "opening", [
+      { role: "agent", content: "> <ADOPT title=\"旧卡\" kind=\"world\">这是一段旧卡片正文，足够长。</ADOPT>\n>\n我们继续聊。" },
+      { role: "user", content: "> 这是用户自己写的引用，不能删" },
+    ], "新的想法");
+    const assistant = messages.find((m) => m.role === "assistant");
+    expect(assistant?.content).toContain("我们继续聊");
+    expect(assistant?.content).not.toContain("ADOPT");
+    expect(assistant?.content).not.toMatch(/^\s*>\s*$/m);
+    const user = messages.filter((m) => m.role === "user")[0];
+    expect(user.content).toContain("这是用户自己写的引用");
+  });
+});
+
+describe("格式修复触发条件", () => {
+  it("只有显式 ADOPT 且零卡、未中断时才修复", () => {
+    expect(needsCardFormatRepair("<ADOPT title=\"坏\">", 0, false)).toBe(true);
+    expect(needsCardFormatRepair("普通正文", 0, false)).toBe(false);
+    expect(needsCardFormatRepair("<ADOPT title=\"好\">", 2, false)).toBe(false);
+    expect(needsCardFormatRepair("<ADOPT title=\"断\">", 0, true)).toBe(false);
+  });
+
+  it("修复消息只要求重出卡，不要求第二轮闲聊", () => {
+    const messages = buildCardRepairMessages("<ADOPT title=\"坏\">", "power_system");
+    expect(messages).toHaveLength(2);
+    expect(messages[0].content).toContain(CARD_FORMAT_CONTRACT);
+    expect(messages[0].content).toContain("不要解释");
+    expect(messages[1].content).toContain("<ADOPT");
+  });
+});

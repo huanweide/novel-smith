@@ -84,7 +84,11 @@ export default function ExplorePage() {
       const saved = localStorage.getItem("explore_state");
       if (saved) {
         const state = JSON.parse(saved);
-        if (state.messages?.length) setMessages(state.messages);
+        if (state.messages?.length) {
+          setMessages(state.messages.map((m: ExploreMessage) => m.role === "agent" && !m.stepIntro
+            ? { ...m, content: stripAdoptBlocks(m.content) }
+            : m));
+        }
         if (state.adopted?.length) setAdopted(state.adopted);
         if (state.config) setConfig(state.config);
         if (state.createdProjectId)
@@ -334,8 +338,8 @@ export default function ExplorePage() {
       const lastUser = [...messagesRef.current].reverse().find((m) => m.role === "user");
       if (!lastUser) return;
       const apiText = hint
-        ? `${lastUser.content}\n\n（重摇提示：${hint}。请重新给出 3 张方向明显不同的候选卡）`
-        : `${lastUser.content}\n\n（请重新给出 3 张方向明显不同的候选卡，不要重复上一批）`;
+        ? `${lastUser.content}\n\n（重摇提示：${hint}。请重新给出 1-3 张方向明显不同的候选卡）`
+        : `${lastUser.content}\n\n（请重新给出 1-3 张方向明显不同的候选卡，不要重复上一批）`;
       void runChat(apiText, hint ? `🔄 重摇：${hint}` : "🔄 换一批候选卡");
     },
     [runChat],

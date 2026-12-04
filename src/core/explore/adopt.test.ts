@@ -6,6 +6,7 @@ import {
   parseAdoptCards,
   stripAdoptBlocks,
   detectCardKind,
+  finalizeChatText,
 } from "./adopt";
 
 const card = (title: string, body: string) => `<ADOPT title="${title}">${body}</ADOPT>`;
@@ -329,5 +330,67 @@ describe("stripAdoptBlocks 收尾：剥卡后不剩空引用骨架", () => {
     expect(out).not.toMatch(/^\s*>\s*$/m);
     expect(out).toContain("正文第一行");
     expect(out).toContain("有用的引用");
+  });
+});
+
+describe("2026-12-04 截图故障：卡片被 Markdown 包住、空引用与半截协议", () => {
+  it("ADOPT 每行带 > 引用前缀时仍能解析，且正文不泄露协议", () => {
+    const reply = [
+      "> <ADOPT title=\"苦海阶梯\" kind=\"world\">轮海、道宫、四极、化龙、仙台，每一步都是生命层次的跃迁。</ADOPT>",
+      "> <ADOPT title=\"采补有上限\" kind=\"world\">采补能加快修行，却会留下无法消除的因果，越到后期越走不通。</ADOPT>",
+      "先给判断：这条体系强调代价。",
+    ].join("\n");
+    const cards = collectCards(reply, "power_system");
+    expect(cards).toHaveLength(2);
+    expect(cards[0].title).toBe("苦海阶梯");
+    expect(cards[1].kind).toBe("world");
+    const shown = stripAdoptBlocks(reply);
+    expect(shown).toContain("先给判断");
+    expect(shown).not.toContain("ADOPT");
+    expect(shown).not.toContain("苦海阶梯");
+  });
+
+  it("只有三个空引用骨架时不显示成三行 >，也不伪造卡片", () => {
+    const reply = "三张新卡，力量体系核心：\n>\n>\n>\n三张卡把骨架立住了。";
+    const shown = stripAdoptBlocks(reply);
+    expect(shown).not.toMatch(/^\s*>\s*$/m);
+    expect(shown).toContain("三张新卡");
+    expect(shown).toContain("三张卡把骨架立住了");
+    expect(collectCards(reply, "power_system")).toEqual([]);
+  });
+
+  it("模型宣告三张卡却没有任何卡内容时，保留正文但不生成垃圾空卡", () => {
+    const reply = "三张新卡，力量体系核心：\n>\n>\n>\n你想先铺哪个？";
+    const cards = collectCards(reply, "power_system");
+    expect(cards).toEqual([]);
+  });
+
+  it("未闭合的 ADOPT 也不会把后半段正文和标记显示出来", () => {
+    const reply = "开头判断。\n<ADOPT title=\"残卡\" kind=\"world\">这张卡写到一半断了\n后面这句也属于机器块，不该上屏";
+    expect(stripAdoptBlocks(reply)).toBe("开头判断。");
+  });
+
+  it("流式路径会清掉 ADOPT 前的引用符号，不留下三行 >", () => {
+    const reply = [
+      "> <ADOPT title=\"苦海阶梯\" kind=\"world\">轮海、道宫、四极、化龙、仙台，每一步都是生命层次的跃迁。</ADOPT>",
+      "> <ADOPT title=\"采补有上限\" kind=\"world\">采补能加快修行，却会留下无法消除的因果，越到后期越走不通。</ADOPT>",
+      "先给判断：这条体系强调代价。",
+    ].join("\n");
+    const s = createAdoptStripper();
+    let shown = s.push(reply) + s.flush();
+    shown = stripAdoptBlocks(shown);
+    expect(shown).not.toMatch(/^\s*>\s*$/m);
+    expect(shown).toContain("先给判断");
+  });
+
+  it("整段只有 ADOPT 卡时，终态正文显示正常引导，绝不回退成原始标记", () => {
+    const raw = '<ADOPT title="燃寿登阶" kind="world">每突破一转消耗十年阳寿，境界越高越接近寿元枯竭。</ADOPT>';
+    const stripper = createAdoptStripper();
+    const shown = stripper.push(raw) + stripper.flush();
+    expect(shown.trim()).toBe("");
+    const text = finalizeChatText(shown, true);
+    expect(text).toContain("设定卡已整理好");
+    expect(text).not.toContain("ADOPT");
+    expect(text).not.toContain("燃寿登阶");
   });
 });

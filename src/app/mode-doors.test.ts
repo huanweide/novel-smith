@@ -181,24 +181,26 @@ describe("⑦ 广域聊与大纲导入导出流程", () => {
   });
 });
 
-describe("⑧ 否掉上一批必须有新卡、张数少而准、听用户", () => {
+describe("⑧ 否掉上一批要有新卡、张数少而准、听用户", () => {
   const route = read("src/app/api/explore/chat/route.ts");
+  const prompt = read("src/core/explore/prompt.ts");
   const setup = read("src/app/gamesaga/setup/page.tsx");
 
-  it("删掉了「否掉方案可以不给卡」的豁免，改成硬要求给新卡（2026-12-01：3 张→1-3 张，速度优先）", () => {
+  it("否掉上一批仍要求新卡，但允许信息不足时先问一个关键问题", () => {
     expect(route).not.toContain("他否掉了你的方案");
-    expect(route).toContain("或接着深挖这一轮：必须给新的卡（1-3 张）");
+    expect(prompt).toContain("紧接着给 1-3 张真正不同的新卡");
+    expect(prompt).toContain("只问一个最关键的问题");
   });
 
-  it("**卡在前**：卡先写完再写正文（卡一闭合就推送，不等正文）", () => {
-    expect(route).toContain("一开口就给 <ADOPT> 卡，卡全部写完，再写正文判断");
+  it("卡仍在正文判断前，闭卡实时推送保留", () => {
+    expect(prompt).toContain("卡全部结束后，再写 2-4 句判断");
     expect(route).toContain('send("card"');
   });
 
-  it("侧重不同、不黑深长、听用户都写进了提示词", () => {
-    expect(route).toContain("侧重点必须真的不同");
-    expect(route).toContain("听用户的，不要跟用户较劲");
-    expect(route).toContain("正文**短**");
+  it("侧重不同、听用户、正文短仍在提示词中", () => {
+    expect(prompt).toContain("真正不同的新卡");
+    expect(prompt).toContain("不否定他的创作方向");
+    expect(prompt).toContain("再写 2-4 句判断");
   });
 
   it("上一批卡回传模型，它才有东西可改可换（不靠它记住 history 里被剥离的卡）", () => {
@@ -206,8 +208,9 @@ describe("⑧ 否掉上一批必须有新卡、张数少而准、听用户", () 
     expect(setup).toContain("prevCards");
   });
 
-  it("换一批指令写死四条：全新、侧重不同、别黑深长、正文短", () => {
-    expect(setup).toContain("三张侧重真的不同");
+  it("换一批指令保留全新、不同侧重、别黑深长、正文短，但不强制三张", () => {
+    expect(setup).toContain("1-3 张全新的卡");
+    expect(setup).toContain("每张侧重点真的不同");
     expect(setup).toContain("不要为了显得深刻");
     expect(setup).toContain("正文三五句");
   });

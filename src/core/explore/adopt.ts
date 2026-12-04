@@ -179,7 +179,7 @@ export function createAdoptStripper() {
 /** 去掉所有 ADOPT 块与残留标记，得到干净的对话文本 */
 export function stripAdoptBlocks(reply: string): string {
   const s = createAdoptStripper();
-  let text = (s.push(String(reply || "")) + s.flush()).replace(/\n{3,}/g, "\n\n");
+  let text = (s.push(normalizeProtocolText(reply)) + s.flush()).replace(/\n{3,}/g, "\n\n");
   // 引用体卡块（2026-12-02 第二形态）：标题行「名」：… 且块内出现 kind= 行（机器指纹）。
   // 原版只剥 ADOPT 标记，模型把卡写成 > 「名」：… > kind="character" 时标记会挂进气泡。
   const lines = text.split(/\r?\n/);
@@ -207,7 +207,17 @@ export function stripAdoptBlocks(reply: string): string {
     .split(/\r?\n/)
     .filter((l) => !/^\s*(?:>|&gt;)+\s*$/.test(l))
     .join("\n");
-  return text.replace(/\n{3,}/g, "\n\n").trim();
+  return removeEmptyCardAnnouncements(text.replace(/\n{3,}/g, "\n\n").trim());
+}
+
+/**
+ * 终态可见文本：不能用 raw 作为 shown 的回退——整段只有 ADOPT 卡时，
+ * shown 会是空串，`shown || raw` 会把机器标记重新当成正文发出去。
+ */
+export function finalizeChatText(shown: string, hasCards: boolean): string {
+  const clean = stripAdoptBlocks(shown);
+  if (clean) return clean;
+  return hasCards ? "设定卡已整理好，点卡片即可收下；也可以继续告诉我要改哪里。" : "";
 }
 
 /**
@@ -248,11 +258,34 @@ function titleFrom(content: string): string {
 }
 
 /**
+ * 模型常把整段协议放进 Markdown 引用块或代码围栏。
+ * 解析前只去掉行首的引用/列表/围栏装饰，不改正文内容。
+ */
+function normalizeProtocolText(reply: string): string {
+  return String(reply || "")
+    .replace(/```[a-zA-Z0-9_-]*\s*/g, "")
+    .replace(/^\s*(?:>\s*)+/gm, "")
+    .replace(/^\s*[-*+]\s+(?=<\s*ADOPT\b)/gim, "");
+}
+
+/** 去掉只有“几张卡”的空宣告；带具体判断的总结句不动。 */
+function removeEmptyCardAnnouncements(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return true;
+      return !/^(?:下面|接下来|这一轮|我给你|给你)?[，,：:\s]*(?:[一二三1-3两]+张(?:新)?(?:候选)?卡|候选卡如下|卡片如下)\s*[：:]?$/i.test(t);
+    })
+    .join("\n");
+}
+
+/**
  * 解析一张回复里的候选卡。
  * 容错点：未闭合的块吃到结尾；无 title 自动从正文摘；重复（同题同文）去重。
  */
 export function parseAdoptCards(reply: string, step: ExploreStep): AdoptCard[] {
-  const text = String(reply || "");
+  const text = normalizeProtocolText(reply);
   const cards: AdoptCard[] = [];
   const seen = new Set<string>();
   const open = /<\s*ADOPT\b([^>]*)>/gi;

@@ -632,6 +632,8 @@ function RichText({ text }: { text: string }) {
       {lines.map((line, i) => {
         const t = line.trim();
         if (!t) return <div key={i} className="h-2" />;
+        // 旧流式消息可能暂存 Markdown 引用骨架；它不是正文，不能显示成一行行 >。
+        if (/^(?:>|&gt;)+$/.test(t)) return null;
         if (/^#{1,6}\s+/.test(t)) {
           return (
             <div key={i} className="mt-1.5 mb-0.5 font-semibold text-[var(--nv-text-primary)]">

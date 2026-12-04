@@ -28,6 +28,7 @@ import {
   type ExploreMessage,
   type ExploreStep,
 } from "@/core/explore/types";
+import { stripAdoptBlocks } from "@/core/explore/adopt";
 import {
   WORLD_SETUP_DIRECTION,
   WORLD_SETUP_LABELS,
@@ -107,7 +108,12 @@ function WorldSetupInner() {
       if (!raw) return;
       const s = JSON.parse(raw) as Stored;
       if (typeof s.title === "string") setTitle(s.title);
-      if (Array.isArray(s.messages) && s.messages.length) setMessages(s.messages);
+      if (Array.isArray(s.messages) && s.messages.length) {
+        // 旧版本可能把 ADOPT 原文和引用骨架存进本地历史；恢复时统一清洗，卡片数据原样保留。
+        setMessages(s.messages.map((m) => m.role === "agent" && !m.stepIntro
+          ? { ...m, content: stripAdoptBlocks(m.content) }
+          : m));
+      }
       if (Array.isArray(s.adopted)) setAdopted(s.adopted);
       if (s.step && WORLD_SETUP_STEPS.includes(s.step)) setCurrentStep(s.step);
       if (s.flow === "free" || s.flow === "outline") setFlow(s.flow);
@@ -169,7 +175,7 @@ function WorldSetupInner() {
     // 这里把上一批连标题带内容塞进上下文，它才有东西可改、可换。
     const prevCards = [...messagesRef.current].reverse().find((m) => m.role === "agent" && m.cards?.length)?.cards || [];
     const cardsContext = prevCards.length
-      ? `\n\n【你上一轮给的卡——用户正在看，可能不满意】\n${prevCards.map((c) => `- ${c.title}：${c.content.slice(0, 90)}`).join("\n")}\n用户这一轮若是要换/不满意，就给全新的 3 张，不要重复上面的标题与思路；若只是补充，就照他的话把上面的卡修正成新的。别把设定写进正文却让卡空着。`
+      ? `\n\n【你上一轮给的卡——用户正在看，可能不满意】\n${prevCards.map((c) => `- ${c.title}：${c.content.slice(0, 90)}`).join("\n")}\n用户这一轮若是要换/不满意，就给全新的 1-3 张，不要重复上面的标题与思路；若只是补充，就照他的话把上面的卡修正成新的。别把设定写进正文却让卡空着。`
       : "";
     // 按世界书聊（2026-12-01 用户令）：已收下的设定就是这个世界的既有事实，
     // 不注入的话聊到第 5 步模型不知道第 2 步定了什么——会另编一套打架的。
@@ -311,7 +317,8 @@ function WorldSetupInner() {
       fresh = fresh.map((c) => (opts?.polishOf ? { ...c, polishOf: opts.polishOf } : c));
       setMessages((prev) => prev.map((m) => {
         if (m.id !== mid) return m;
-        const text = (m.content + tail).replace(/\n{3,}/g, "\n\n").trim();
+        // 与小说探讨页一致：终态再清洗一次，去掉流式剥离后残留的引用骨架和历史脏标记。
+        const text = stripAdoptBlocks((m.content + tail).replace(/\n{3,}/g, "\n\n"));
         return {
           ...m,
           content: text || (errorText ? `出错了：${errorText}` : note === "已停止" ? "（已停止）" : "……"),
@@ -382,12 +389,11 @@ function WorldSetupInner() {
   }, [currentStep, stepIntro]);
 
   const handleReroll = useCallback((hint?: string) => {
-    // 换一批＝用户明确否掉了上一批。指令必须硬，且把他反复强调的几条写死：
-    // 要给新的、三张侧重不同、别黑深长、别强迫逻辑、听他的。
+    // 换一批＝用户明确否掉了上一批。要求给新的、侧重不同，但不为凑数硬给三张。
     const text = `换一批「${WORLD_SETUP_LABELS[currentStep]}」。${hint ? `\n用户补充：${hint}\n` : ""}
 硬性要求：
-1. 给 3 张全新的卡，标题和思路都不要沿用上一批（上一批内容我在上一条消息里给你了）。
-2. 三张侧重真的不同：一张偏稳、一张偏狠/有反转、一张另辟蹊径。不要三张换皮。
+1. 给 1-3 张全新的卡，标题和思路都不要沿用上一批（上一批内容我在上一条消息里给你了）。
+2. 每张侧重点真的不同：可以一张偏稳、一张偏狠/有反转、一张另辟蹊径；只有一个完整方向时就只给一张。
 3. 不要为了显得深刻就往黑、往长、往复杂里凑；用户要什么就给什么，别强迫你自己的逻辑。
 4. 正文三五句，把具体设定写在卡上，不要正文一大段、卡里一句空话。`;
     void runChat(text, "换一批");
@@ -427,7 +433,7 @@ function WorldSetupInner() {
     const hint = polishHint.trim();
     if (!hint || loadingRef.current) return;
     void runChat(
-      `【打磨任务 · 短平快】把这条已收设定按侧重点改一版：${hint}\n\n硬性要求：\n1. 正文最多一句话，别铺陈、别反问、别先教我做事——直接给结果。\n2. 立刻给 3 张改造版候选卡，三张侧重不同（更具体／加代价／换个角度），每张写清是什么、怎么运作、代价或限制。卡是必须项，不是可选项；只说"三个方向"却不给卡＝没完成任务。\n3. 别照抄原文，也别写成另一条新设定。你手上已有全部已收设定和聊天记录，自己咬合上下文，不要问我。`,
+      `【打磨任务 · 短平快】把这条已收设定按侧重点改一版：${hint}\n\n硬性要求：\n1. 正文最多一句话，别铺陈、别反问、别先教我做事——直接给结果。\n2. 立刻给 1-3 张改造版候选卡，每张侧重不同（更具体／加代价／换个角度），每张写清是什么、怎么运作、代价或限制。卡是必须项，不是可选项；只说“几个方向”却不给卡＝没完成任务。\n3. 别照抄原文，也别写成另一条新设定。你手上已有全部已收设定和聊天记录，自己咬合上下文，不要问我。`,
       `打磨 · ${hint.slice(0, 18)}`,
       { step: a.step, polishOf: a.id },
     );
