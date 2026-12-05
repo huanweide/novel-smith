@@ -4785,6 +4785,10 @@ main.zm-col > * { flex-shrink: 0; }
   border-color: #B54A38;
   color: #FFF3E4;
 }
+@media (max-height: 780px), (max-width: 900px) {
+  .zm-spine-tools { gap: 3px; margin-bottom: 6px; }
+  .zm-spine-tools button { width: 30px; height: 25px; font-size: 11px; }
+}
 
 .zm-leftnav {
   flex: 0 0 auto;

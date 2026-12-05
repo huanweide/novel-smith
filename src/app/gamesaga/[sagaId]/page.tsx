@@ -2537,6 +2537,17 @@ function SagaDetailInner() {
             >
               灵
             </button>
+            {LEFT_TABS.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                className={showLeftDrawer && leftTab === key ? "on" : ""}
+                onClick={() => { setLeftTab(key); setShowLeftDrawer(true); }}
+                title={`${label} · ${key === "toc" ? "章目" : key === "plot" ? "情节进度与行动记录" : key === "causality" ? "因果与伏笔" : key === "story" ? "故事线工作台" : "目标 / 声明的世界事实"}`}
+              >
+                {{ toc: "目", plot: "事", causality: "因", story: "故", freedom: "自" }[key]}
+              </button>
+            ))}
             <button
               type="button"
               onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
@@ -2552,7 +2563,6 @@ function SagaDetailInner() {
               世
             </button>
           </div>
-          <button className="zm-spine-btn" onClick={() => setShowLeftDrawer(true)} title="章目 · 情节 · 人物 · 自由行动">目</button>
           <div className="zm-seal">{saga.narrativeMode === "god" ? "目送" : saga.narrativeMode === "third" ? "旁观" : "在此"}</div>
         </aside>
 
