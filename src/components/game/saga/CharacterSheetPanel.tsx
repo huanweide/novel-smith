@@ -36,6 +36,7 @@ import { Icon } from "@/components/ui/icons";
 import { toastError, toastSubtle } from "@/components/ui/toast";
 import { CharacterSheetView } from "./CharacterSheetView";
 import { Figure, NameGlyph } from "@/components/game/NameGlyph";
+import { looksLikePersonName } from "@/core/game/character-admission";
 
 export interface CharacterSheet {
   /**
@@ -243,18 +244,30 @@ export function CharacterSheetPanel({
 
   const save = async () => {
     if (!form || !name) return;
+    const nextName = (form.name || "").trim() || name;
     setSaving(true);
     try {
       const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, patch: form }),
+        body: JSON.stringify({
+          name,
+          ...(nextName !== name ? { renameTo: nextName } : {}),
+          patch: form,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "保存失败");
-      setSheets((prev) => ({ ...prev, [name]: data.sheet }));
+      setSheets((prev) => {
+        if (nextName === name) return { ...prev, [name]: data.sheet };
+        const copy = { ...prev };
+        delete copy[name];
+        copy[nextName] = data.sheet;
+        return copy;
+      });
+      if (nextName !== name) setName(nextName);
       setEditing(false);
-      toastSubtle("角色卡已保存。后续每轮叙事均参考此档案。");
+      toastSubtle(nextName !== name ? `已改名为「${nextName}」。` : "角色卡已保存。后续每轮叙事均参考此档案。");
     } catch (e: any) {
       toastError(e.message || "保存失败");
     } finally {
@@ -506,7 +519,14 @@ export function CharacterSheetPanel({
 
   if (!open) return null;
 
-  const roster = Object.keys(sheets);
+  /**
+   * 名录只列人（2026-12-05 用户令）：「规矩」「明白了」这种规则/应答词曾被建成本，
+   * 混进人物名录后看着像 AI 把设定当成了人。已有档案不删（数据还在），
+   * 只是不再占人物名录的位置；当前扮演者永远保留。
+   */
+  const roster = Object.keys(sheets).filter(
+    (n) => n === playAsName || !!sheets[n]?.isPlayer || looksLikePersonName(n),
+  );
   /**
    * 筛 + 分（纯派生，不进 state）：
    *   · 搜索打在名字 / 身份 / 势力 / 位置上——玩家想找"漕帮那个"比想找"第 7 号"多；
@@ -777,7 +797,11 @@ export function CharacterSheetPanel({
                 {orderedNames.map((n) => {
                   const sh = sheets[n];
                   const on = n === name;
-                  const sub = [sh?.role, sh?.realm].filter(Boolean).join(" · ");
+                  /* 称号是卡自带的字段，不并进名字：名字一行、身份/境界一行。
+                     数据里若被模型写成「陈九渊·漕帮帮主」，这里拆开显示；
+                     改名走编辑表单，不靠显示层改数据。 */
+                  const [bareName, inlineTitle] = n.split(/[·・]/);
+                  const sub = [sh?.role || inlineTitle?.trim(), sh?.realm].filter(Boolean).join(" · ");
                   return (
                     <button
                       key={n}
@@ -806,7 +830,7 @@ export function CharacterSheetPanel({
                             on ? "font-semibold text-[var(--nv-creative)]" : sh?.dead ? "text-[var(--nv-text-muted)] line-through" : "text-[var(--nv-text-secondary)]"
                           }`}
                         >
-                          {n}
+                          {bareName}
                         </span>
                         {sub && (
                           <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-[var(--nv-text-muted)]">{sub}</span>
@@ -996,6 +1020,12 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
 
   return (
     <div className="space-y-3">
+      {/* 姓名（2026-12-05 用户令「我怎么没法改名」）：名字是这张卡的 key，
+          表单里能改，保存时一并改名录与扮演视角。 */}
+      <label className="block">
+        <span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">姓名（改这里，名录与扮演视角一起改）</span>
+        <input value={form.name || ""} onChange={(e) => set({ name: e.target.value })} className={inputCls} placeholder="如：陈九渊" />
+      </label>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
         <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">身份 / 职业</span>
           <input value={form.role || ""} onChange={(e) => set({ role: e.target.value })} className={inputCls} placeholder="如：外卖员 / 剑修" /></label>

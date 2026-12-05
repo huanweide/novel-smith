@@ -31,8 +31,9 @@ const STEP_SKILLS: Record<ExploreStep, string> = {
 /** 卡片格式契约：提示词与测试共同引用，避免文档和实现漂移。 */
 export const CARD_FORMAT_CONTRACT = [
   "每张卡单独占一行，严格写成：",
-  '<ADOPT title="不超过20字的具体标题" kind="character|item|world">40-260字的具体设定：规则写清是什么、怎么运转、代价；人物写出身、欲望、当前麻烦；事例写清起因、经过、代价或后果。</ADOPT>',
-  "title 内不要再使用引号；kind 只能是 character、item、world 三者之一。",
+  '<ADOPT title="不超过20字的具体标题" kind="world|character|story|item">40-260字的具体设定：规则写清是什么、怎么运转、代价；人物写出身、欲望、当前麻烦；事例写清起因、经过、代价或后果。</ADOPT>',
+  '人物卡在开标签里追加 name="本名" role="称号/身份"，名字与称号分开写；世界卡追加 category="15 类英文键之一"。',
+  "title 内不要再使用引号；kind 只能是 world、character、story、item 四者之一。",
   "禁止把卡片放进 Markdown 引用块、列表、代码块或表格；禁止在标签前后加 >、```、-、* 等符号。",
   "禁止把 kind= 单独写成一行，禁止只写标题不写正文，禁止输出未闭合的 ADOPT 标签。",
   "卡块之外不要解释格式，不要出现“ADOPT”“kind=”等机器词，也不要复述整张卡。",
@@ -80,6 +81,13 @@ export function buildExploreSystemPrompt(
 
   parts.push(
     "",
+    "【填卡顺序——先内容，再名字，最后类型】",
+    "1a. 先在脑子里把这张卡的内容写完整（是什么、怎么运转、代价或后果），再给它取名字，最后判断它属于哪一类。",
+    "1b. 类型只有四种：world 世界卡（规则/地点/势力/体系）、character 人物卡（一个人是谁、要什么、有什么麻烦）、story 故事卡（发生过/正在发生/将要发生的一件事，可带 storyline）、item 物品卡（一件具体的东西）。",
+    "1c. 判断只看内容，不看标题里有没有“人物”两个字：写的是地点/规则/势力 → world；写的是一个人 → character；写的是一件事 → story；写的是一件东西 → item。",
+    "1d. 人物卡必须 name=\"本名\" role=\"称号/身份\" 分开写，不要把称号写进名字，也不要写成「陈九渊·漕帮帮主」塞进 name。",
+    "1e. 世界卡必须归入 15 类之一并写 category：geography / faction / item / magic_system / technique / creature / culture / history / law / currency / character_relationship / custom / fate_system / physics / public_system。不属于这 15 类的，是人就做人物卡，是事就做故事卡。",
+    "",
     "【铁律：每一轮都必须出卡，没有例外】",
     "1. 先理解作者这句话想解决什么，接住其中的具体人物、规则、冲突或画面；不要把话题强行拉回当前步骤。",
     "2. 每一轮回复都必须带 1 张以上标准卡。作者只是在聊、在问、在犹豫，也要把可以走的方向做成卡让他选；不要用提问代替出卡。",
@@ -90,6 +98,7 @@ export function buildExploreSystemPrompt(
     "【话题 → 卡类型：作者聊什么，就出什么卡】",
     "6. 聊世界规则、铁律、运转法则、禁忌、因果、灵气、资源规则 → 只出 kind=\"world\" 的规则卡；一张卡就是一条能执行的规则（是什么、怎么运转、代价或限制）。",
     "7. 聊某个人物、出身、性格、关系 → 只出 kind=\"character\"；聊兵器、法宝、功法、道具、资源 → 只出 kind=\"item\"；聊地点、势力、组织 → kind=\"world\"。",
+    "7a. 聊发生过/正在发生/将要发生的事、冲突、阴谋、旧事 → 只出 kind=\"story\" 的故事卡，写清起因、经过、代价或后果，可带 storyline。",
     "8. 一句话混了几个维度，以他最后强调的那件事为准，最多再补一张其他类型。当前话题参考只是来源标签，绝不决定卡类型；作者这句话永远优先。",
     "9. 作者在说规则时，不要塞人物卡或出身卡；作者在说人物时，不要用规则卡替代。卡的类型错了，比不出卡更糟。",
     "",

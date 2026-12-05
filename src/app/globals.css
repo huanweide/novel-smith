@@ -4769,6 +4769,25 @@ main.zm-col > * { flex-shrink: 0; }
   border-top: 1px solid var(--zm-rule);
   background: var(--zm-paper);
 }
+/* 目录上方的面板（2026-12-05）：7 个入口横排，不占抽屉底部。
+   宽了就横向滚，不缩字、不换行。 */
+.zm-leftnav-top {
+  display: flex;
+  overflow-x: auto;
+  border-top: 0;
+  border-bottom: 1px solid var(--zm-rule);
+  scrollbar-width: none;
+}
+.zm-leftnav-top::-webkit-scrollbar { display: none; }
+.zm-leftnav-top button {
+  flex: 0 0 auto;
+  min-width: 50px;
+  padding: 7px 9px 8px;
+}
+.zm-leftnav-top button.on {
+  box-shadow: inset 0 -2px 0 var(--zm-zhu);
+  background: rgba(155, 58, 44, 0.06);
+}
 .zm-leftnav button {
   min-width: 0; padding: 9px 0 10px; border: 0;
   background: none; cursor: pointer;

@@ -14,13 +14,16 @@ export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
   character: "角色",
   item: "物品",
   world: "世界/势力/规则",
+  story: "故事/事件",
 };
 
 /** 统一判定：模型显式 kind 优先，旧卡按标题与正文补判；无法判断归 world。 */
 export function resolveAssetKind(
   item: Pick<AdoptedItem, "kind" | "title" | "content"> & { step?: ExploreStep },
 ): AssetKind {
-  if (item.kind === "character" || item.kind === "item" || item.kind === "world") return item.kind;
+  if (item.kind === "character" || item.kind === "item" || item.kind === "world" || item.kind === "story") {
+    return item.kind;
+  }
   return detectCardKind(item.content, item.title) ?? "world";
 }
 
@@ -111,6 +114,7 @@ export interface AssetOverview {
   characters: AdoptedItem[];
   items: AdoptedItem[];
   worlds: AdoptedItem[];
+  stories: AdoptedItem[];
   gaps: AssetGap[];
 }
 
@@ -120,17 +124,24 @@ export function buildAssetOverview(adopted: AdoptedItem[] | undefined): AssetOve
   const characters = items.filter((a) => resolveAssetKind(a) === "character");
   const assetItems = items.filter((a) => resolveAssetKind(a) === "item");
   const worlds = items.filter((a) => resolveAssetKind(a) === "world");
-  const worldText = worlds.map((a) => `${a.title}\n${a.content}`).join("\n");
+  const stories = items.filter((a) => resolveAssetKind(a) === "story");
+  const worldText = [...worlds, ...stories].map((a) => `${a.title}\n${a.content}`).join("\n");
   const gaps = GAP_RULES
     .filter((rule) => !rule.test(items, characters, worldText))
     .map(({ key, label, hint, priority }) => ({ key, label, hint, priority }))
     .sort((a, b) => b.priority - a.priority);
   return {
     total: items.length,
-    counts: { character: characters.length, item: assetItems.length, world: worlds.length },
+    counts: {
+      character: characters.length,
+      item: assetItems.length,
+      world: worlds.length,
+      story: stories.length,
+    },
     characters,
     items: assetItems,
     worlds,
+    stories,
     gaps,
   };
 }
@@ -141,10 +152,10 @@ export function renderAssetOverview(overview: AssetOverview, maxItems = 30): str
     return "目前还没有已收下的设定。先理解作者最想写的画面，不要一次列出一整套世界表单。";
   }
   const lines: string[] = [
-    `已收下 ${overview.total} 项：角色 ${overview.counts.character}、物品 ${overview.counts.item}、世界/势力/规则 ${overview.counts.world}。`,
+    `已收下 ${overview.total} 项：角色 ${overview.counts.character}、物品 ${overview.counts.item}、世界/势力/规则 ${overview.counts.world}、故事/事件 ${overview.counts.story}。`,
     "以下都是作者已经选择的事实；[来源步骤] 只用于追溯，不代表卡片类型，也不决定下一步必须聊什么。",
   ];
-  for (const item of [...overview.characters, ...overview.items, ...overview.worlds].slice(0, maxItems)) {
+  for (const item of [...overview.characters, ...overview.items, ...overview.worlds, ...overview.stories].slice(0, maxItems)) {
     const kind = ASSET_KIND_LABELS[resolveAssetKind(item)];
     const source = item.step || "free_talk";
     lines.push(`- [${kind}｜来源:${source}] ${item.title}：${item.content.slice(0, 150)}`);
@@ -194,6 +205,10 @@ export function adoptedFromCard(card: AdoptCard, timestamp = Date.now()): Adopte
     content: card.content,
     timestamp,
     kind: resolveAssetKind(card),
+    // 名字/称号/世界分类必须跟着卡一起收下，否则建本时又只能从标题拆
+    ...(card.name ? { name: card.name } : {}),
+    ...(card.role ? { role: card.role } : {}),
+    ...(card.category ? { category: card.category } : {}),
   };
 }
 

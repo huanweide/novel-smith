@@ -238,15 +238,28 @@ function readTitle(attrs: string): string {
   return bare ? strip(bare[1]) : "";
 }
 
-/** 读 kind 属性（2026-12-01）：character=人物（建本入角色表）/ item=武器物品 / world=缺省。
- *  模型常写成中文（kind="人物"），中文别名一并收。 */
-function readKind(attrs: string): "character" | "item" | "world" | undefined {
+/** 读属性（name / role / category / storyline）：与 title 同一套引号容错，
+ *  2026-12-05 用户令「先内容 → 再名字 → 再类型」——人物名与称号必须是两个字段。 */
+function readAttr(attrs: string, attr: string): string {
+  const esc = attr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const dq = new RegExp(`${esc}\\s*=\\s*["“]([\\s\\S]*?)["”]\\s*(?=[A-Za-z_]+\\s*=|$)`, "i").exec(attrs);
+  if (dq) return dq[1].replace(/["“”]/g, "").trim();
+  const sq = new RegExp(`${esc}\\s*=\\s*'([\\s\\S]*?)'\\s*(?=[A-Za-z_]+\\s*=|$)`, "i").exec(attrs);
+  if (sq) return sq[1].replace(/["“”]/g, "").trim();
+  const bare = new RegExp(`${esc}\\s*=\\s*([^\\s>]+)`, "i").exec(attrs);
+  return bare ? bare[1].replace(/["“”]/g, "").trim() : "";
+}
+
+/** 读 kind 属性（2026-12-01）：character=人物（建本入角色表）/ item=武器物品 /
+ *  story=故事事件 / world=缺省。模型常写成中文，中文别名一并收。 */
+function readKind(attrs: string): "character" | "item" | "world" | "story" | undefined {
   const m = /kind\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
   const v = (m?.[1] || m?.[2] || m?.[3] || "").trim().toLowerCase();
-  if (v === "character" || v === "item" || v === "world") return v;
+  if (v === "character" || v === "item" || v === "world" || v === "story") return v;
   if (/人物|角色|npc/.test(v)) return "character";
   if (/物品|武器|道具|装备|法宝/.test(v)) return "item";
-  if (/世界|设定|规则/.test(v)) return "world";
+  if (/故事|事件|剧情|故事线|情节/.test(v)) return "story";
+  if (/世界|设定|规则|地点|势力/.test(v)) return "world";
   return undefined;
 }
 
@@ -310,15 +323,25 @@ export function parseAdoptCards(reply: string, step: ExploreStep): AdoptCard[] {
     if (seen.has(key)) continue;
     seen.add(key);
 
+    const kind = readKind(attrs);
+    const name = readAttr(attrs, "name");
+    const role = readAttr(attrs, "role");
+    const category = readAttr(attrs, "category");
+    const storyline = readAttr(attrs, "storyline");
+
     cards.push({
       id: `card_${Date.now()}_${cards.length}_${Math.random().toString(36).slice(2, 7)}`,
       title: title.slice(0, 60),
       content,
       step,
-      ...(readKind(attrs) ? { kind: readKind(attrs) } : {}),
+      ...(kind ? { kind } : {}),
+      ...(name ? { name: name.slice(0, 20) } : {}),
+      ...(role ? { role: role.slice(0, 30) } : {}),
+      ...(category ? { category: category.toLowerCase().slice(0, 30) } : {}),
+      ...(storyline ? { storyline: storyline.slice(0, 40) } : {}),
     });
-    // 2026-12-01：kind 标记 + 主动扩人物后，一轮可能给出 3-5 张（含人物卡）——上限从 3 放到 6
-    if (cards.length >= 6) break;
+    // 用户点名 5 张就要给 5 张（2026-12-05）：上限从 6 放到 10，避免解析层先砍掉。
+    if (cards.length >= 10) break;
   }
 
   return cards;

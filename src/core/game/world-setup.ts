@@ -9,6 +9,8 @@
  * 只替换步骤名、引导问题、开场方向——这就是"大幅参考，但页面不一样"。
  */
 import type { AdoptedItem, ExploreStep } from "@/core/explore/types";
+import { ALL_WORLD_CATEGORIES } from "@/lib/world-category-classifier";
+import { looksLikePersonName } from "./character-admission";
 import { chainsFromMapCards } from "./geo-chain";
 
 /**
@@ -246,16 +248,22 @@ const ITEM_TITLE_RE = /武器|法宝|装备|兵刃|锤|剑|刀|弓|弩|甲|盾|�
 
 /**
  * 卡片产物类型判定：AI 的 kind 标记优先，没有就按标题/正文猜。
- * 判据宁可偏 world 也不要乱入册——人物错了能删，物品错了一背包都是杂物。
+ * 2026-12-05 用户令「先内容 → 再名字 → 再类型」：
+ *   - 标题里出现“人物”两个字不再直接算人物卡（「人物关系」会被误判）；
+ *   - 必须有明确的姓名 + 身份/背景字段，且名字像人名，才进人物册；
+ *   - 故事/事件卡单独一类，不再混进世界规则。
  */
-export function detectCardKind(card: { kind?: string; title: string; content: string; step: ExploreStep }): "character" | "item" | "world" {
+export function detectCardKind(card: { kind?: string; title: string; content: string; step: ExploreStep }): "character" | "item" | "world" | "story" {
   const k = (card.kind || "").toLowerCase();
-  if (k === "character" || k === "item" || k === "world") return k;
+  if (k === "character" || k === "item" || k === "world" || k === "story") return k;
   const title = card.title || "";
   const content = card.content || "";
   if (ITEM_TITLE_RE.test(title) && !/人物/.test(title)) return "item";
-  if (/(?:名字|姓名)\s*[：:]/.test(content) && /身份|称号|背景|外貌|性格|故事/.test(content)) return "character";
-  if (/人物/.test(title)) return "character";
+  if (/(?:故事|事件|旧事|往事|战役|之战|阴谋|起因|经过|后果|传说|历史|旧闻)/.test(title) && !/人物|角色/.test(title)) {
+    return "story";
+  }
+  const hasPersonFields = /(?:名字|姓名)\s*[：:]/.test(content) && /身份|称号|背景|外貌|性格/.test(content);
+  if (hasPersonFields && looksLikePersonName(characterNameFrom(title, content))) return "character";
   return "world";
 }
 
@@ -277,7 +285,8 @@ export function buildSagaPayload(
   // 卡片标题常写「主角·苏砚」「伙计·阿槐」——名字在后面，不是前面。
   // 泛称（主角/玩家/伙计）一律不算名字，否则会把"伙计"当成角色名送进引擎。
   const nameFromCard = protagonist
-    ? (protagonist.title
+    ? ((protagonist.name || "").trim()
+      || protagonist.title
         .split(/[·:：\-—\s（(]/)
         .map((s) => s.trim())
         .filter((s) => s && !/^(主角|主人公|玩家|我|你|某人|伙计|角色)$/.test(s))
@@ -296,14 +305,17 @@ export function buildSagaPayload(
   const seenNames = new Set<string>();
   const characterCardIds = new Set<string>();
   const pushCharacter = (card: AdoptedItem, isProtagonist: boolean) => {
-    const name = characterNameFrom(card.title, card.content);
-    if (!name || GENERIC_NAMES.test(name) || seenNames.has(name)) return;
+    /* 名字与称号分开（2026-12-05）：AI 新卡带 name/role 就直接用；
+       旧卡才从标题拆。拆出来的名字必须像人名——「规矩」「明白了」不建卡。 */
+    const name = (card.name || "").trim() || characterNameFrom(card.title, card.content);
+    if (!name || GENERIC_NAMES.test(name) || !looksLikePersonName(name) || seenNames.has(name)) return;
     seenNames.add(name);
     characterCardIds.add(card.id);
     const roleLine = /^身份\s*[：:]?\s*(.+)$/m.exec(card.content || "")?.[1]?.trim();
+    const titleRole = card.title.split(/[·:：\-—｜|]+/).map((s) => s.trim()).filter((s) => s && s !== name && !GENERIC_NAMES.test(s))[0];
     characters.push({
       name,
-      role: isProtagonist ? "玩家扮演" : (roleLine || card.title.split(/[·:：\-—｜|]+/).map((s) => s.trim()).filter((s) => s && s !== name && !GENERIC_NAMES.test(s))[0] || "人物"),
+      role: isProtagonist ? "玩家扮演" : ((card.role || "").trim() || roleLine || titleRole || "人物"),
       background: card.content || "",
     });
   };
@@ -315,7 +327,13 @@ export function buildSagaPayload(
   }
   for (const c of list) {
     if (c.step === "protagonist") continue;
-    if (detectCardKind({ kind: c.kind, title: c.title, content: c.content, step: c.step }) === "character") {
+    /* 2026-12-05 用户令：只有明确的人物卡（或旧卡里确实有姓名+身份字段的）才入册。
+       地点/规则/势力卡不再因为正文里出现一个名字就被当成人。 */
+    if (c.kind === "character") {
+      pushCharacter(c, false);
+      continue;
+    }
+    if (!c.kind && detectCardKind({ title: c.title, content: c.content, step: c.step }) === "character") {
       pushCharacter(c, false);
     }
   }
@@ -348,7 +366,10 @@ export function buildSagaPayload(
     .filter((a) => !characterCardIds.has(a.id))
     .map((a) => {
       const kind = detectCardKind({ kind: a.kind, title: a.title, content: a.content, step: a.step });
-      const category = a.category || (kind === "item" ? "item" : undefined);
+      /* 世界卡只用 15 类分类（2026-12-05）：AI 给了合法 category 就用它；
+         故事卡归历史背景；物品卡归物品列表；其余按旧口径让分类器自己认。 */
+      const given = a.category && ALL_WORLD_CATEGORIES.includes(a.category as any) ? a.category : undefined;
+      const category = given || (kind === "item" ? "item" : kind === "story" ? "history" : undefined);
       return {
         title: `${WORLD_SETUP_LABELS[a.step]} · ${a.title}`,
         content: a.content,

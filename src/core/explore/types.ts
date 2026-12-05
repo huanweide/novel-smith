@@ -278,13 +278,22 @@ export interface AdoptCard {
   step: ExploreStep;
   adopted?: boolean;
   /**
-   * 产物类型（2026-12-01 用户令「开局设定要能聊出角色」）：
+   * 产物类型（2026-12-01 用户令「开局设定要能聊出角色」；2026-12-05 限定四类）：
    *  - character：人物——建本时写进角色表（引擎建人物卡：可点、有好感、有经历）；
    *  - item：武器/法宝/装备——建本时进世界书 category=item（物品卡：外观五格、可画图）；
-   *  - world（缺省）：世界观/势力/规则——进世界书按步骤分类。
+   *  - story：故事/事件——建本时进梗概与历史背景，可带故事线；
+   *  - world（缺省）：世界观/势力/规则/地点——进世界书按 15 类分类。
    * AI 在 <ADOPT kind="…"> 上打标；玩家收卡时可改。建本映射另有启发式兜底（detectCardKind）。
    */
-  kind?: "character" | "item" | "world";
+  kind?: "character" | "item" | "world" | "story";
+  /** 人物卡的本名（与称号分开）：name="陈九渊" role="漕帮帮主" */
+  name?: string;
+  /** 人物卡的称号/身份；世界卡不用 */
+  role?: string;
+  /** 世界卡的 15 类英文键（geography/faction/law/…）：只影响归位，不决定是不是人物 */
+  category?: string;
+  /** 故事卡：这条故事属于哪条线（可空） */
+  storyline?: string;
   /** 打磨卡：标出它要替换的已收设定 id；收下时替换原条而不是新增一条 */
   polishOf?: string;
 }
@@ -297,7 +306,10 @@ export interface AdoptedItem {
   content: string;
   timestamp: number;
   /** 产物类型（同 AdoptCard.kind，收下时随卡带上） */
-  kind?: "character" | "item" | "world";
+  kind?: "character" | "item" | "world" | "story";
+  /** 人物卡本名 / 称号（AI 分开给；建本时直接用，不再从标题拆） */
+  name?: string;
+  role?: string;
   /**
    * 世界书分类（2026-12-01 大纲导入细粒度归位）：解析引擎给出的原始 category
    * （geography/faction/item/…15 类）。建本时原样透传进世界书——

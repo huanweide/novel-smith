@@ -146,7 +146,7 @@ describe("角色卡名录（平移 CharacterList）", () => {
   });
 
   it("行里带身份与境界", () => {
-    expect(panel).toContain("const sub = [sh?.role, sh?.realm].filter(Boolean).join");
+    expect(panel).toContain("const sub = [sh?.role || inlineTitle?.trim(), sh?.realm].filter(Boolean).join");
     expect(panel).toContain("{sub && (");
   });
 

@@ -613,8 +613,8 @@ function CardRow({
         <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--nv-creative)]/12 text-[9px] font-bold text-[var(--nv-creative)]">
           {index + 1}
         </span>
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--nv-text-secondary)]">
-          {card.title}
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--nv-text-secondary)]" title={card.title}>
+          {card.name ? `${card.name}${card.role ? ` · ${card.role}` : ""}` : card.title}
         </span>
         {!hideStep && (
           <span className="shrink-0 rounded-full border border-[var(--nv-creative)]/20 bg-[var(--nv-creative)]/10 px-1.5 py-0.5 text-[9px] text-[var(--nv-creative)]" title="来源话题，不决定卡片类型">

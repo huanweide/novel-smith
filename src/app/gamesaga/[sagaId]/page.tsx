@@ -43,7 +43,7 @@ import { shouldEnterCompare } from "@/lib/compare-mode";
 import { normalizeClock, type WorldClock } from "@/core/game/world-clock";
 import { WorldPushPanel } from "@/components/game/saga/WorldPushPanel";
 import { normalizePlaces, type PlaceState } from "@/core/game/place-ledger";
-import { isGenericName } from "@/core/game/character-admission";
+import { isGenericName, looksLikePersonName } from "@/core/game/character-admission";
 import { scanRepeatedAddresses, addressBrief } from "@/core/game/semantic-names";
 import { resolveSemanticTarget } from "@/core/game/semantic-alias";
 import { groupAddresses } from "@/core/game/semantic-identity";
@@ -169,12 +169,11 @@ interface DiceState {
 }
 
 const LEFT_TABS = [
-  // 「情节」排第一（2026-12-05）：点书脊「目」先看到章目 + 本章进度、逐轮行动、暗线，
-  // 而不是一进来就是角色卡 / 世界卡。人物第二，世界素材池第三。
-  // 页签不再叫「目录」——章目就在抽屉顶部，同名会让玩家以为点进去还是章节列表。
-  { key: "plot", label: "情节", icon: "book" },
+  // 「目录」只放章目（2026-12-05 用户令）：目录里只有目录，
+  // 情节/事件、人物、因果、故事、自由从目录上方的面板单独进。
+  { key: "toc", label: "目录", icon: "book" },
+  { key: "plot", label: "事件", icon: "scroll" },
   { key: "characters", label: "人物", icon: "user" },
-  { key: "lore", label: "世界", icon: "grid" },
   /*
    * 「势力」页 2026-11-29 删除（用户：「删」）。
    * 它读的是会话实体 entities[type=faction]——实测跑 15 轮 0 条（模型从不吐 faction 实体，
@@ -184,9 +183,11 @@ const LEFT_TABS = [
   // 因果脉络（伏笔）：现在并进故事线工作台，这一页只留一句统计 + 入口
   { key: "causality", label: "因果", icon: "link" },
   // 叙事系统移植：故事线树 / 伏笔五状态 / 世界线编年 / 6 阶段
-  { key: "story", label: "故事", icon: "scroll" },
+  { key: "story", label: "故事", icon: "gitBranch" },
   // R9 自由度：目标 / 声明事实 / 因果——玩家改写世界的一栏
   { key: "freedom", label: "自由", icon: "pencil" },
+  // 世界素材池：15 类世界卡，单独一页
+  { key: "lore", label: "世界", icon: "grid" },
 ] as const;
 const RIGHT_TABS = [
   { key: "text", label: "正文", icon: "file" },
@@ -578,7 +579,7 @@ function SagaDetailInner() {
   /** 真实世界时钟 / 地点账：从后端权威摘要恢复，刷新后不靠轮次取模猜 */
   const [clock, setClock] = useState<WorldClock>({ day: 1, period: 0 });
   const [places, setPlaces] = useState<PlaceState>({ current: "", known: [], visits: {} });
-  const [leftTab, setLeftTab] = useState<"plot" | "characters" | "causality" | "story" | "lore" | "freedom">("plot");
+  const [leftTab, setLeftTab] = useState<"toc" | "plot" | "characters" | "causality" | "story" | "lore" | "freedom">("toc");
   const [rightTab, setRightTab] = useState<"text" | "backpack" | "world" | "map">("text");
 
   /**
@@ -2210,10 +2211,11 @@ function SagaDetailInner() {
    */
   const rosterChars: Array<{ name: string; description: string }> = [
     ...charEntities
-      .filter((e) => e.name && e.name !== saga?.playAsName)
+      .filter((e) => e.name && e.name !== saga?.playAsName && looksLikePersonName(e.name))
       .map((e) => ({ name: e.name, description: e.description || "" })),
     ...(saga?.playAsCandidates || [])
       .filter((c) => c.name && c.name !== saga?.playAsName && !charEntities.some((e) => e.name === c.name))
+      .filter((c) => looksLikePersonName(c.name))
       .map((c) => ({ name: c.name, description: c.brief || "" })),
   ];
   const activeChapterOutline = activeChapter?.outline || null;
@@ -2544,13 +2546,29 @@ function SagaDetailInner() {
             <div className="zm-drawer">
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--nv-border-2)] px-4 py-2.5">
                 <span className="text-[11px] tracking-[0.3em] text-[var(--nv-text-tertiary)]">
-                  {leftTab === "plot"
+                  {leftTab === "toc"
                     ? "章 目"
-                    : (LEFT_TABS.find((t) => t.key === leftTab)?.label ?? "章 目")}
+                    : leftTab === "plot"
+                      ? "事 件"
+                      : (LEFT_TABS.find((t) => t.key === leftTab)?.label ?? "章 目")}
                 </span>
                 <button onClick={() => setShowLeftDrawer(false)} className="text-sm text-[var(--nv-text-tertiary)] transition-colors hover:text-[var(--nv-text-primary)]">✕</button>
               </div>
-          {leftTab === "plot" && (
+              {/* 目录上方的面板（2026-12-05 用户令）：人物 / 事件 / 因果 / 故事 / 自由 / 世界
+                  全部从这里进；目录页只保留章目，不再把入口混进章节列表。 */}
+              <nav className="zm-leftnav zm-leftnav-top">
+                {LEFT_TABS.map(({ key, label }) => (
+                  <button
+                    key={key}
+                    onClick={() => setLeftTab(key)}
+                    className={leftTab === key ? "on" : ""}
+                    title={key === "toc" ? "章目目录" : `打开${label}面板`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+          {leftTab === "toc" && (
           <>
           {/* 章节目录（2026-11-29 重做）：从"每章一张卡片 + 一颗全宽按钮"压成一行一章。
               旧版一章要 78px，三章就吃掉抽屉三分之一，下面世界素材只剩两行能看
@@ -2619,6 +2637,18 @@ function SagaDetailInner() {
           </>
           )}
           <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3 text-xs">
+            {/* 目录页只放章目与卷末小账——情节、人物、因果、故事、自由各走各的面板 */}
+            {leftTab === "toc" && (
+              <div className="zm-toc-end">
+                <span>卷 一</span>
+                <span>共 {saga.chapters.length} 章</span>
+                <span>
+                  {activeChapter
+                    ? `${(activeChapter.sessionRound > 0 ? (activeChapter as any).sessionWords : activeChapter.wordCount) || 0} 字`
+                    : "未开局"}
+                </span>
+              </div>
+            )}
             {leftTab === "plot" && (
               <div>
                 {/* 上帝/GM：暗线账本（全知特权的可视证据）——放在默认的情节页，进来就能看见 */}
@@ -2661,16 +2691,6 @@ function SagaDetailInner() {
                     <p className="mt-0.5 line-clamp-2 text-[var(--nv-text-tertiary)]">{t.playerAction}</p>
                   </button>
                 ))}
-                {/* 卷末小账：目录页的收尾信息，别让下半页空得像漏画 */}
-                <div className="zm-toc-end">
-                  <span>卷 一</span>
-                  <span>共 {saga.chapters.length} 章</span>
-                  <span>
-                    {activeChapter
-                      ? `${(activeChapter.sessionRound > 0 ? (activeChapter as any).sessionWords : activeChapter.wordCount) || 0} 字`
-                      : "未开局"}
-                  </span>
-                </div>
               </div>
             )}
             {leftTab === "characters" && (
@@ -2812,20 +2832,6 @@ function SagaDetailInner() {
               />
             )}
           </div>
-          {/* 左下角专属入口（2026-12-05 用户令）：人物/世界/故事…不再混进目录，
-              目录打开只有章目与情节；其余面板从这排按钮单独进。 */}
-          <nav className="zm-leftnav">
-            {LEFT_TABS.map(({ key, label }) => (
-              <button
-                key={key}
-                onClick={() => setLeftTab(key)}
-                className={leftTab === key ? "on" : ""}
-                title={key === "plot" ? "回到章目与情节" : `打开${label}面板`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
             </div>
           </>
         )}

@@ -16,7 +16,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getApprovedCharacters } from "@/lib/approved-cards";
-import { admissionReason, shouldAdmitCard, sortRoster } from "@/core/game/character-admission";
+import { admissionReason, looksLikePersonName, shouldAdmitCard, sortRoster } from "@/core/game/character-admission";
 import { dedupeRoster } from "@/core/game/semantic-identity";
 import { normalizeWorldSettings } from "@/core/game/npc-line";
 
@@ -214,6 +214,8 @@ export async function PATCH(req: Request, { params }: Params) {
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return NextResponse.json({ error: "缺少角色名" }, { status: 400 });
+    /** 改名（2026-12-05 用户令）：角色名是档案的 key，改名要连名录、关系引用、扮演视角一起搬。 */
+    const renameTo = typeof body.renameTo === "string" ? body.renameTo.trim() : "";
     const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
 
     const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { characterSheets: true, playAsName: true } });
@@ -224,12 +226,29 @@ export async function PATCH(req: Request, { params }: Params) {
         ? { ...(saga.characterSheets as Record<string, any>) }
         : {};
 
+    const nextName = renameTo && renameTo !== name ? renameTo : name;
+    if (nextName !== name) {
+      // 概念词/应答词不允许变成人名（「规矩」「明白了」这类）
+      if (!looksLikePersonName(nextName)) {
+        return NextResponse.json({ error: "这个名字不像人物名，换一个吧" }, { status: 400 });
+      }
+      delete all[name];
+      // 其他角色卡里「关系：某某」的引用一起改，不能留下一个指向旧名的关系
+      for (const s of Object.values(all)) {
+        if (Array.isArray((s as any)?.relations)) {
+          (s as any).relations = (s as any).relations.map((r: any) =>
+            r?.name === name ? { ...r, name: nextName } : r,
+          );
+        }
+      }
+    }
+
     // 这张卡此前存在吗？前端据此决定要不要立刻给它做「初步档案」（新卡才预设一次），
     // 已经存在的卡不重复烧模型。
-    const existed = !!all[name];
-    const prev = all[name] || { name };
+    const existed = !!all[nextName];
+    const prev = all[nextName] || { name: nextName };
     // 深合并 status / relations 之外的浅字段；abilities 整体替换（表单提交数组）
-    const next: any = { ...prev, ...patch, name };
+    const next: any = { ...prev, ...patch, name: nextName };
     if (patch.status && typeof patch.status === "object") {
       next.status = { ...(prev.status || {}), ...patch.status };
     }
@@ -249,17 +268,28 @@ export async function PATCH(req: Request, { params }: Params) {
       "dead", "exitRound", "revealed", "avatarVersion", "marked", "relationNote", "aliases",
       // 换视角时旧好感账归档到这张卡（2026-11-26）：{ [viewer]: RelationMap }
       "viewRelations"];
-    const cleaned: any = { name, updatedAt: new Date().toISOString() };
+    const cleaned: any = { name: nextName, updatedAt: new Date().toISOString() };
     for (const k of allowed) if (next[k] !== undefined) cleaned[k] = next[k];
-    all[name] = cleaned;
+    all[nextName] = cleaned;
 
     const updated = await prisma.gameSaga.update({
       where: { id: sagaId },
-      data: { characterSheets: all },
-      select: { characterSheets: true },
+      data: {
+        characterSheets: all,
+        // 改名时若改的正是当前扮演者，扮演视角跟着搬——否则下一轮还在找旧名字
+        ...(nextName !== name && saga.playAsName === name ? { playAsName: nextName } : {}),
+      },
+      select: { characterSheets: true, playAsName: true },
     });
 
-    return NextResponse.json({ ok: true, created: !existed, sheet: cleaned, sheets: updated.characterSheets });
+    return NextResponse.json({
+      ok: true,
+      created: !existed,
+      name: nextName,
+      sheet: cleaned,
+      sheets: updated.characterSheets,
+      playAsName: updated.playAsName,
+    });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "保存角色卡失败" }, { status: 500 });
   }

@@ -53,6 +53,57 @@ const GENERIC_NAMES = new Set([
 
 import { isPersonLike } from "./semantic-names";
 
+/**
+ * 概念词 / 应答词 —— 它们不是人，哪怕模型给它们写了「简介」。
+ *
+ * 2026-12-05 真机：人物名录里躺着「规矩（天道有常，但天道也管不住人心）」
+ * 和「明白了（人物）」。前者是规则，后者是一句应答，都被建成了角色卡。
+ * 这一类不能像「店小二」那样用 hasBrief 放行——简介写得再长，它也不是一个人。
+ *
+ * 只做精确匹配 + 明确的构词后缀，不做模糊猜测：宁可漏一个怪名字，
+ * 也不把「沈规矩」这种真名误杀。
+ */
+const NON_PERSON_NAMES = new Set([
+  "规矩", "规则", "法则", "天道", "大道", "道理", "因果", "命运", "天命", "气运", "灵气",
+  "体系", "世界", "设定", "故事", "事件", "历史", "文化", "风俗", "地图", "势力", "阵营",
+  "关系", "物品", "货币", "境界", "功法", "武学", "招式", "阵法", "丹药", "法宝", "朝廷",
+  "江湖", "天下", "市场", "客栈", "酒楼", "药铺", "铁匠铺", "破庙", "城门", "山门", "后山",
+  "城外", "城内", "街上", "路上", "屋里", "门外", "心中", "眼下", "此刻", "当天",
+  "明白了", "明白了么", "知道了", "懂了", "好吧", "行了", "可以", "没错", "当然",
+  "原来", "原来如此", "所以", "但是", "然后", "因为", "如果", "这里", "那里",
+  "他们", "我们", "你们", "自己", "别人", "众人", "世人", "有人", "没人",
+]);
+
+/**
+ * 这个名字是不是概念/规则/应答词（不是人，简介再长也不放行）。
+ * 与「泛称」分开：泛称（店小二）在有作者简介时可以放行，概念词不行。
+ */
+export function isConceptName(name: string): boolean {
+  const n = (name || "").trim();
+  if (!n) return false;
+  if (n.includes("的")) return true;
+  if (/^[那这某啥谁]/.test(n)) return true;
+  if (NON_PERSON_NAMES.has(n)) return true;
+  // 概念构词：XX规则 / XX法则 / XX体系 / XX之道 / XX地图 / XX势力 / XX关系
+  if (/(?:规则|法则|体系|之道|大道|地图|势力|阵营|货币|境界|功法|武学|阵法|设定|历史|文化|风俗|传说|预言|禁忌|关系)$/.test(n)) {
+    return true;
+  }
+  // 应答/口头语构词
+  return /^(?:明白了?|知道了?|懂了|好吧|行了|没错|当然|原来|所以|但是|然后|因为|如果)/.test(n);
+}
+
+/**
+ * 这个名字像不像一个人。
+ * 名录显示、建卡准入、建本入册三处共用同一判据——各写一份必然漂。
+ */
+export function looksLikePersonName(name: string): boolean {
+  const n = (name || "").trim();
+  if (!n || n.length > 12) return false;
+  if (isConceptName(n)) return false;
+  if (isGenericName(n)) return false;
+  return true;
+}
+
 /** 名字合法性：空、太长、纯标点都不算名字 */
 function hasValidName(name: string): boolean {
   const n = (name || "").trim();
@@ -60,6 +111,8 @@ function hasValidName(name: string): boolean {
   if (n.length > 20) return false;
   if (/^[^\p{Script=Han}\p{L}\p{N}]+$/u.test(n)) return false; // 纯标点/符号
   if (looksLikeDescription(n)) return false;
+  // 概念词不放行；泛称（店小二）留给 shouldAdmitCard 按 hasBrief 决定
+  if (isConceptName(n)) return false;
   return true;
 }
 
