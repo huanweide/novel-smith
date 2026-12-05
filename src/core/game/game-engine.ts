@@ -773,6 +773,29 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
     ]);
     if (!chapter || !saga) throw new Error("游戏本或章节不存在");
 
+    /**
+     * 上一章记忆兜底（2026-12-05 用户令）：
+     * 收尾时章纲是后台写的，玩家可能几秒内就进了下一章——第一次组 prompt 时
+     * 上一章的 digest 还没落库，于是「第一章和第二章没有记忆的公园」。
+     * 这里发现上一章缺纪要就当场补写一次，再重新读取；保证下一章第一轮就接得上。
+     */
+    let digests = pastDigests;
+    if (digests.length === 0) {
+      const lastArchived = await prisma.gameSagaChapter.findFirst({
+        where: { sagaId: session.sagaId!, status: "archived" },
+        orderBy: { index: "desc" },
+        select: { id: true, digest: true },
+      }).catch(() => null);
+      if (lastArchived && !String(lastArchived.digest || "").trim()) {
+        await writeChapterDigest(lastArchived.id).catch(() => {});
+        digests = await prisma.gameSagaChapter.findMany({
+          where: { sagaId: session.sagaId!, status: "archived", digest: { not: "" } },
+          select: { index: true, title: true, digest: true },
+          orderBy: { index: "asc" },
+        }).catch(() => []);
+      }
+    }
+
     // 叙事账本：从 saga.causality 信封读出（零迁移，老存档裸数组 → 空账本）。
     // 注入提示词让 AI 知道当前主线、未收伏笔、已确认世界设定与阶段——
     // 只看 UI 不注入，等于系统没协同。
@@ -975,7 +998,7 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
        * 检索键只给"这一轮真会出场的东西"：脚下这地方、在场的实体、身上的物品。
        * 不拿全量世界卡当键——那等于把整本书再检索一遍，捞回来一堆不相干的旧账。
        */
-      memorySection: digestMemorySection(pastDigests, {
+      memorySection: digestMemorySection(digests, {
         recent: 1,
         names: [
           sagaPlace,

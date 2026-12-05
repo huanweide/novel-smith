@@ -1826,9 +1826,31 @@ function SagaDetailInner() {
     } catch { /* 建章失败不挡收尾展示，玩家仍可手动去下一章 */ }
   };
 
+  /** 后台等本章记忆整理完（章纲落库），最多约 30 秒 */
+  const waitForDigest = async (chapterId?: string): Promise<string> => {
+    if (!chapterId) return "";
+    for (let i = 0; i < 12; i++) {
+      const d = await load();
+      const ch = d?.chapters?.find((c) => c.id === chapterId);
+      const dg = String(ch?.digest || "").trim();
+      if (dg) {
+        // 把纪要回填到当前章节对象，避免每次点「前往下一章」都重新等
+        setActiveChapter((prev) => (prev && prev.id === chapterId ? { ...prev, digest: dg } : prev));
+        return dg;
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    return "";
+  };
+
   /** 前往目前进度的最新一章（不是固定 index+1）；没有更新的章才创建 */
   const goLatestChapter = async () => {
     const current = activeChapter?.index || 1;
+    // 本章记忆还没整理完就先等——否则下一章第一轮会接不上（2026-12-05 用户令）
+    if (!String(activeChapter?.digest || "").trim()) {
+      toastInfo("正在整理本章记忆，稍等几秒再进下一章…");
+      await waitForDigest(activeChapter?.id);
+    }
     const chapters = saga?.chapters || [];
     const maxIdx = chapters.reduce((m, c) => Math.max(m, c.index), current);
     const targetIdx = maxIdx > current ? maxIdx : current + 1;
@@ -1971,6 +1993,8 @@ function SagaDetailInner() {
       setStatus("idle");
       // 自动把下一章建好，但不切过去——玩家看完收尾自己点「前往下一章」
       void ensureNextChapter(endingChapter?.index || activeChapter?.index || 1);
+      // 后台等章纲落库并刷新章节数据，玩家点「前往下一章」时不必干等
+      void waitForDigest(endingChapter?.id);
       load();
     } catch (e: any) {
       toastError(e.message || "收束失败");
