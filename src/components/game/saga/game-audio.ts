@@ -77,6 +77,17 @@ const SONG_SECONDS = 48;
 /** 真实骰子音效（Kenney Casino Audio · CC0 1.0，无版权风险） */
 const DICE_SFX = ["/audio/sfx/dice-throw-1.wav", "/audio/sfx/dice-throw-2.wav"];
 
+/**
+ * BGM 走媒体文件（2026-12-05 用户令）：
+ * 测试音用 <audio> 能出声，合成 BGM 却无声——所以三首曲牌离线渲染成 WAV，
+ * 运行时同样用 <audio> 播放，与测试音完全同一条通道。
+ */
+const BGM_FILES: Record<string, string> = {
+  "song-pine": "/audio/bgm/song-pine.wav",
+  "song-moon": "/audio/bgm/song-moon.wav",
+  "song-blade": "/audio/bgm/song-blade.wav",
+};
+
 class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -98,6 +109,9 @@ class GameAudio {
   private trackChoice = "cycle"; // cycle | 曲牌 id
   /** 骰子采样预载池（真实音效，合成兜底） */
   private sfxEls = new Map<string, HTMLAudioElement>();
+  /** BGM 媒体元素（与测试音同通道） */
+  private bgmEl: HTMLAudioElement | null = null;
+  private usingFileBgm = false;
 
   constructor() {
     if (typeof window === "undefined") return;
@@ -134,6 +148,10 @@ class GameAudio {
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.outGain(), this.ctx.currentTime, 0.05);
     }
+    if (this.bgmEl) {
+      this.bgmEl.volume = next ? 0 : this.fileVolume();
+      if (next) this.bgmEl.pause();
+    }
     if (!next) {
       this.start(this.mode || "game");
     } else {
@@ -147,6 +165,7 @@ class GameAudio {
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.outGain(), this.ctx.currentTime, 0.05);
     }
+    if (this.bgmEl) this.bgmEl.volume = this.fileVolume();
   }
 
   /** "cycle"=一首播完换下一首；曲牌 id=固定循环 */
@@ -161,6 +180,8 @@ class GameAudio {
         this.step = 0;
       }
     }
+    // 正在播就立刻切到新选曲目（媒体通道）
+    if (this.mode && !this.muted) this.startBgmFile();
   }
 
   // ── 生命周期 ──────────────────────────────────────────────
@@ -180,7 +201,7 @@ class GameAudio {
           if (mode && !this.muted) this.start(mode);
         }).catch(() => { /* 下次手势再试 */ });
       } else if (this.mode && !this.muted) {
-        this.startScheduler();
+        this.start(this.mode);
       }
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
@@ -196,6 +217,8 @@ class GameAudio {
   start(mode: BgmMode = "game") {
     this.mode = mode;
     if (this.muted) return;
+    // BGM 优先走媒体文件——与测试音同一条通道，不受 AudioContext 静音影响
+    if (this.startBgmFile()) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
     if (ctx.state !== "running") {
@@ -221,16 +244,71 @@ class GameAudio {
     this.mode = null;
     this.pendingMode = null;
     this.stopScheduler();
+    if (this.bgmEl) {
+      try { this.bgmEl.pause(); } catch { /* ignore */ }
+    }
+    this.usingFileBgm = false;
+  }
+
+  // ── BGM 媒体播放（与测试音同通道） ───────────────────────
+
+  /** 返回 true 表示已交给 <audio> 播放 */
+  private startBgmFile(): boolean {
+    if (typeof window === "undefined" || this.muted) return false;
+    try {
+      if (!this.bgmEl) {
+        this.bgmEl = new Audio();
+        this.bgmEl.preload = "auto";
+        this.bgmEl.addEventListener("ended", () => {
+          if (this.muted || this.mode !== "game") return;
+          if (this.trackChoice === "cycle") {
+            this.songIndex = (this.songIndex + 1) % SONGS.length;
+          }
+          this.startBgmFile();
+        });
+        this.bgmEl.addEventListener("error", () => this.fallbackToSynth());
+      }
+      const song = this.currentSong();
+      const file = BGM_FILES[song.id];
+      if (!file) return false;
+      // 切歌或刚播完才重设 src，避免每次 start 都重头
+      const current = this.bgmEl.getAttribute("src") || "";
+      if (!current.endsWith(file)) this.bgmEl.src = file;
+      this.bgmEl.loop = this.trackChoice !== "cycle" && this.mode === "game";
+      this.bgmEl.volume = this.fileVolume();
+      this.stopScheduler();
+      this.usingFileBgm = true;
+      void this.bgmEl.play().catch(() => this.fallbackToSynth());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private fallbackToSynth() {
+    this.usingFileBgm = false;
+    if (this.bgmEl) {
+      try { this.bgmEl.pause(); } catch { /* ignore */ }
+    }
+    if (this.mode && !this.muted) this.startScheduler();
   }
 
   // ── 投骰：压低 BGM，骰声独占（默认 1.9 秒后恢复） ─────────
 
   duckBgm(ms = 1900) {
     const ctx = this.ensureCtx();
-    if (!ctx) return;
+    if (this.bgmEl) this.bgmEl.volume = this.fileVolume() * 0.12;
+    if (!ctx) {
+      if (this.duckTimer != null) window.clearTimeout(this.duckTimer);
+      this.duckTimer = window.setTimeout(() => {
+        if (this.bgmEl) this.bgmEl.volume = this.fileVolume();
+      }, ms);
+      return;
+    }
     if (this.bgmBus) this.bgmBus.gain.setTargetAtTime(this.bgmLevel() * 0.12, ctx.currentTime, 0.08);
     if (this.duckTimer != null) window.clearTimeout(this.duckTimer);
     this.duckTimer = window.setTimeout(() => {
+      if (this.bgmEl) this.bgmEl.volume = this.fileVolume();
       const c = this.ctx;
       if (!c || !this.bgmBus) return;
       this.bgmBus.gain.setTargetAtTime(this.bgmLevel(), c.currentTime, 0.25);
@@ -427,6 +505,11 @@ class GameAudio {
     return this.muted ? 0 : Math.min(1.2, this.volume * 1.3);
   }
 
+  /** BGM 媒体元素音量（比音效小，避免盖住骰声与剑声） */
+  private fileVolume(): number {
+    return this.muted ? 0 : Math.min(0.6, this.volume * 0.42);
+  }
+
   private ensureCtx(): AudioContext | null {
     if (typeof window === "undefined") return null;
     if (!this.ctx) {
@@ -472,7 +555,8 @@ class GameAudio {
   /** 提前量调度：每 240ms 排未来 0.8 秒的音符，避免 setInterval 抖动 */
   private schedule() {
     const ctx = this.ctx;
-    if (!ctx || !this.mode || this.muted) return;
+    // 媒体 BGM 在响时不再叠合成音
+    if (!ctx || !this.mode || this.muted || this.usingFileBgm) return;
     this.rotateSongIfNeeded();
     const song = this.currentSong();
     const now = ctx.currentTime;

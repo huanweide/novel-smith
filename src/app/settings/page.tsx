@@ -760,7 +760,7 @@ export default function SettingsPage() {
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => { gameAudio.arm(); gameAudio.rollReveal("成功"); }}
+                    onClick={() => { gameAudio.arm(); void gameAudio.testSound(); }}
                     className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[11px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)]"
                     title="点一下确认扬声器与音量是否正常"
                   >
