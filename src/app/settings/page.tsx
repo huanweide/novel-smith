@@ -757,7 +757,17 @@ export default function SettingsPage() {
             <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm font-medium text-[var(--nv-text-primary)]">音量</span>
-                <span className="text-xs tabular-nums text-[var(--nv-text-tertiary)]">{Math.round(bgmVolume * 100)}%</span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => { gameAudio.arm(); gameAudio.rollReveal("成功"); }}
+                    className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[11px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)]"
+                    title="点一下确认扬声器与音量是否正常"
+                  >
+                    试听
+                  </button>
+                  <span className="text-xs tabular-nums text-[var(--nv-text-tertiary)]">{Math.round(bgmVolume * 100)}%</span>
+                </div>
               </div>
               <input
                 type="range"

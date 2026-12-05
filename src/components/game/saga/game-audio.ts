@@ -169,10 +169,19 @@ class GameAudio {
     if (typeof window === "undefined" || this.armed) return;
     this.armed = true;
     const unlock = () => {
-      this.ensureCtx();
+      const ctx = this.ensureCtx();
       // 有真实骰子采样就预热（解锁手势内才能顺利出声）
       this.warmSfx();
-      if (this.mode && !this.muted) this.startScheduler();
+      // 手势里 resume 成功后再真正启动调度器——只调 startScheduler 会在 suspended 时静音
+      if (ctx) {
+        void ctx.resume().then(() => {
+          const mode = this.pendingMode || this.mode;
+          this.pendingMode = null;
+          if (mode && !this.muted) this.start(mode);
+        }).catch(() => { /* 下次手势再试 */ });
+      } else if (this.mode && !this.muted) {
+        this.startScheduler();
+      }
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
       window.removeEventListener("touchstart", unlock);
@@ -191,7 +200,12 @@ class GameAudio {
     if (!ctx) return;
     if (ctx.state !== "running") {
       this.pendingMode = mode;
-      void ctx.resume().catch(() => {});
+      // resume 成功后必须真的把调度器拉起来——否则「已解锁但永远没声」
+      void ctx.resume().then(() => {
+        const pending = this.pendingMode;
+        this.pendingMode = null;
+        if (pending && !this.muted) this.start(pending);
+      }).catch(() => { /* 下次手势再试 */ });
       return;
     }
     this.songStartedAt = Date.now();

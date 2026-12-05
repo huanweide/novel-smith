@@ -131,18 +131,21 @@ function FighterCard({
 }
 
 export function BattleStage({
-  sagaId, battle: initial, onClose, onFinished,
+  sagaId, battle: initial, onClose, onFinished, inline,
 }: {
   sagaId: string;
   battle: BattleRecord;
   onClose: () => void;
   onFinished?: (b: BattleRecord) => void;
+  /** 直接嵌在正文里（2026-12-05 用户令），而不是铺满全屏 */
+  inline?: boolean;
 }) {
   const [battle, setBattle] = useState<BattleRecord>(initial);
   const battleRef = useRef(initial);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [auto, setAuto] = useState(false);
+  // 战斗一旦开始就自动推演（用户令：过程中不需要玩家一轮轮点）
+  const [auto, setAuto] = useState(true);
   const [sound, setSound] = useState(true);
   const [error, setError] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -267,7 +270,12 @@ export function BattleStage({
   const latestMoveOf = (name: string) => latest?.moves.find((m) => m.actor === name)?.move;
 
   return (
-    <div className="battle-stage" role="dialog" aria-modal="true" aria-label="战斗或切磋">
+    <div
+      className={`battle-stage${inline ? " battle-inline" : ""}`}
+      role={inline ? "region" : "dialog"}
+      aria-modal={inline ? undefined : true}
+      aria-label="战斗或切磋"
+    >
       <style>{`
         .battle-stage { position: fixed; inset: 0; z-index: 130; display: flex; flex-direction: column;
           background:
@@ -275,6 +283,8 @@ export function BattleStage({
             radial-gradient(ellipse at 80% 20%, color-mix(in oklch, #6FB3D2 14%, transparent), transparent 55%),
             linear-gradient(180deg, #12151c 0%, #0b0e14 70%, #07090d 100%);
           color: #efe7d6; overflow: hidden; }
+        .battle-inline { position: relative; inset: auto; z-index: 1; height: 540px; max-height: 72vh;
+          margin: 14px 0 6px; border-radius: 14px; border: 1px solid rgba(228,184,99,.28); box-shadow: 0 18px 50px -24px rgba(0,0,0,.55); }
         .battle-stage::before { content:""; position:absolute; inset:0; pointer-events:none; opacity:.16;
           background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.05) 3px 4px); }
         .battle-head { position:relative; z-index:2; display:flex; align-items:center; justify-content:space-between;

@@ -53,6 +53,11 @@ export interface BattleRecord {
   rounds: BattleRound[];
   status: "active" | "finished" | "exited";
   result?: string;
+  /**
+   * 触发这一场的正文轮次（2026-12-05 用户令）：
+   * 战斗卡必须跟在那一段正文后面，而不是全堆在正文末尾。
+   */
+  triggerRound?: number;
   createdAt: number;
   updatedAt: number;
 }

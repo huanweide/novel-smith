@@ -182,6 +182,8 @@ export async function POST(req: Request) {
         maxHp,
         rounds: opening ? [{ index: 1, moves: [], narration: opening, events: [] }] : [],
         status: "active",
+        // 战斗卡跟着触发它的正文轮次走，不再全堆在正文末尾
+        ...(Number.isFinite(Number(body.triggerRound)) ? { triggerRound: Math.max(0, Math.round(Number(body.triggerRound))) } : {}),
         createdAt: now,
         updatedAt: now,
       };

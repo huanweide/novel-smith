@@ -453,7 +453,7 @@ function SagaDetailInner() {
     } catch { /* 战斗记录读不到不影响正文 */ }
   }, [sagaId]);
   useEffect(() => { void loadBattles(); }, [loadBattles]);
-  const startBattle = async (rightName: string, opts?: { leftName?: string; openingNarrative?: string }) => {
+  const startBattle = async (rightName: string, opts?: { leftName?: string; openingNarrative?: string; triggerRound?: number }) => {
     const right = String(rightName || "").trim();
     if (!right) return;
     const left = String(opts?.leftName || saga?.playAsName || "").trim()
@@ -467,6 +467,7 @@ function SagaDetailInner() {
         body: JSON.stringify({
           action: "start", sagaId, left: [left], right: [right], mode: "spar", hpPercent: 60,
           ...(opts?.openingNarrative ? { openingNarrative: opts.openingNarrative.slice(0, 3000) } : {}),
+          ...(opts?.triggerRound != null ? { triggerRound: opts.triggerRound } : {}),
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -482,7 +483,7 @@ function SagaDetailInner() {
    * 优先玩家 vs 目标；玩家不在场时，取正文里同时出现的两个有名有姓的人。
    * 正文已经写出的这一场作为第一轮开场白，不重新打一遍。
    */
-  const maybeAutoBattle = (done: any, roundNo: number, actionType: string, actionText: string, extra?: any) => {
+  const maybeAutoBattle = async (done: any, roundNo: number, actionType: string, actionText: string, extra?: any) => {
     if (activeBattleRef.current) return;
     if (autoBattleRoundsRef.current.has(roundNo)) return;
     const narrative = String(done?.narrative || "").trim();
@@ -502,8 +503,23 @@ function SagaDetailInner() {
     });
     if (!pair) return;
     autoBattleRoundsRef.current.add(roundNo);
-    toastInfo(`检测到战斗：${pair.left} vs ${pair.right}，已接入战斗舞台`);
-    void startBattle(pair.right, { leftName: pair.left, openingNarrative: narrative });
+    /**
+     * 不硬拉（2026-12-05 用户令）：
+     * 检测到战斗只是「可以进入战斗推演」，由玩家确认；
+     * 不进入就按正文正常继续，绝不把人强拽进战斗界面。
+     */
+    const enter = await confirmDialog({
+      title: "进入战斗推演？",
+      description: `检测到「${pair.left} vs ${pair.right}」已经在正文里动起手。进入后按双方本事自动推演，过程写进这一轮正文；不进入就照常往下走。`,
+      confirmText: "进入战斗",
+      cancelText: "不进入",
+    });
+    if (!enter) {
+      toastInfo("已跳过战斗推演，正文照常继续");
+      return;
+    }
+    toastInfo(`进入战斗：${pair.left} vs ${pair.right}`);
+    void startBattle(pair.right, { leftName: pair.left, openingNarrative: narrative, triggerRound: roundNo });
   };
 
   /**
@@ -1367,8 +1383,8 @@ function SagaDetailInner() {
      */
     const liveBattle = battles.find((b) => b.status === "active");
     if (liveBattle) {
-      toastInfo(`「${liveBattle.title}」还没收束——先回到战斗打完或停手，战斗过程要写回正文`);
-      setActiveBattle(liveBattle);
+      // 只拦「已确认进入、但还没收束」的战斗；不把人强拽进界面
+      toastInfo(`「${liveBattle.title}」还没收束——先打完或停手，再继续正文（可点上方「战录」回去）`);
       return;
     }
     setBlocked(null);
@@ -1441,8 +1457,8 @@ function SagaDetailInner() {
             if (d?.text) window.setTimeout(() => fireDiscovery(d.text as string, d.kind), i * 120);
           });
         }
-        // 正文里已经打起来了 → 自动把这一场接进战斗舞台
-        maybeAutoBattle(done, newRound, actionType, actionText, extra);
+        // 正文里已经打起来了 → 先问玩家要不要进入战斗推演（不硬拉）
+        void maybeAutoBattle(done, newRound, actionType, actionText, extra);
         setTurns((prev) => [...prev, {
           round: newRound,
           playerAction: actionText,
@@ -3532,6 +3548,31 @@ function SagaDetailInner() {
                             )}
                           </>
                         )}
+                        {/* 战斗卡只跟着触发它的这一段正文，不再全堆到章末（2026-12-05 用户令） */}
+                        {battles.filter((b) => b.triggerRound === t.round).map((b) => (
+                          <div key={b.id} className="mt-2.5">
+                            {activeBattle?.id === b.id ? (
+                              <BattleStage
+                                inline
+                                sagaId={sagaId}
+                                battle={b}
+                                onClose={() => setActiveBattle(null)}
+                                onFinished={() => { void loadBattles(); }}
+                              />
+                            ) : (
+                              <button
+                                onClick={() => setActiveBattle(b)}
+                                className="flex w-full items-center gap-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-2 text-left text-[11px] text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
+                              >
+                                <Icon name="zap" size={11} className="text-[var(--nv-gold)]" />
+                                <span className="truncate">{b.mode === "spar" ? "切磋" : "战斗"} · {b.title}</span>
+                                <span className="ml-auto shrink-0 text-[10px] text-[var(--nv-text-tertiary)]">
+                                  {b.status === "active" ? "进行中" : b.result || "已结束"}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     ))}
                     {/* 流式输出接在列表末尾，而不是替换整个列表——
@@ -3587,22 +3628,16 @@ function SagaDetailInner() {
                 ) : null}
               </div>
 
-              {/* 战斗记录：接在正文最后，可点开回看整场（2026-12-05） */}
-              {battles.length > 0 && (
-                <div className="mt-3 space-y-1.5">
-                  {battles.slice(0, 3).map((b) => (
-                    <button
-                      key={b.id}
-                      onClick={() => setActiveBattle(b)}
-                      className="flex w-full items-center gap-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-2 text-left text-[11px] text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
-                    >
-                      <Icon name="zap" size={11} className="text-[var(--nv-gold)]" />
-                      <span className="truncate">{b.mode === "spar" ? "切磋" : "战斗"} · {b.title}</span>
-                      <span className="ml-auto shrink-0 text-[10px] text-[var(--nv-text-tertiary)]">
-                        {b.status === "active" ? "进行中" : b.result || "已结束"}
-                      </span>
-                    </button>
-                  ))}
+              {/* 旧记录没有触发轮次，不往正文里堆；只在你从「战录」点开时于此处内联展示 */}
+              {activeBattle && activeBattle.triggerRound == null && (
+                <div className="mt-3">
+                  <BattleStage
+                    inline
+                    sagaId={sagaId}
+                    battle={activeBattle}
+                    onClose={() => setActiveBattle(null)}
+                    onFinished={() => { void loadBattles(); }}
+                  />
                 </div>
               )}
 
@@ -4509,18 +4544,11 @@ function SagaDetailInner() {
         onExtChange={setExtSlots}
         sessionId={sessionId}
         onOpenChat={(who) => { setInteractChar(null); setChatWith(who); setShowChat(true); }}
-        onSpar={(who) => { setInteractChar(null); void startBattle(who); }}
+        onSpar={(who) => { setInteractChar(null); void startBattle(who, { triggerRound: round }); }}
         onClose={() => setInteractChar(null)}
       />
 
-      {activeBattle && (
-        <BattleStage
-          sagaId={sagaId}
-          battle={activeBattle}
-          onClose={() => setActiveBattle(null)}
-          onFinished={() => { void loadBattles(); }}
-        />
-      )}
+      {/* 战斗已在正文对应轮次里内联展开；这里不再挂全屏舞台 */}
 
       {/* ── 角色卡 / 个人界面（我的角色 + 同伴） ── */}
       <CharacterSheetPanel
