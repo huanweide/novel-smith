@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Icon, type IconName } from "@/components/ui/icons";
+import { Switch } from "@/components/ui/switch";
+import { toastError, toastSuccess } from "@/components/ui/toast";
 import { ChapterConfirmBar } from "@/components/workspace/ChapterConfirmBar";
 import { ProjectDiagnostics } from "@/components/workspace/ProjectDiagnostics";
 
@@ -36,6 +38,50 @@ export function ProjectSettingsDialog({
   // v2.55.0：章节标题风格（本地态 + 即时 PATCH 保存）
   const [titleStyle, setTitleStyle] = useState<string>(project?.titleStyle || "default");
   const [titleSaving, setTitleSaving] = useState(false);
+
+  // 写作行为（2026-12-05）：工作台内直接改流式 / 生成后分析，不用再翻全局设置页
+  const [streaming, setStreaming] = useState(true);
+  const [postGenMode, setPostGenMode] = useState<"silent" | "auto" | "panel">("silent");
+  const [behaviorBusy, setBehaviorBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((s) => { if (alive && typeof s.streaming === "boolean") setStreaming(s.streaming); })
+      .catch(() => { /* 读不到就按默认开 */ });
+    try {
+      const v = localStorage.getItem("nf-postgen-mode");
+      if (v === "auto" || v === "panel" || v === "silent") setPostGenMode(v);
+    } catch { /* localStorage 不可用则保持默认 */ }
+    return () => { alive = false; };
+  }, []);
+
+  async function handleStreaming(next: boolean) {
+    setStreaming(next);
+    setBehaviorBusy(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ streaming: next }),
+      });
+      if (!res.ok) throw new Error("save failed");
+      toastSuccess(next ? "已开启流式生成（逐字上屏）" : "已关闭流式生成（完成时整章出现）");
+    } catch {
+      setStreaming(!next);
+      toastError("流式设置保存失败");
+    } finally {
+      setBehaviorBusy(false);
+    }
+  }
+
+  function handlePostGenMode(next: "silent" | "auto" | "panel") {
+    setPostGenMode(next);
+    try { localStorage.setItem("nf-postgen-mode", next); } catch { /* ignore */ }
+    // 工作台已挂载时即时生效（同窗口不会触发 storage 事件）
+    window.dispatchEvent(new CustomEvent("nf-postgen-mode-changed", { detail: next }));
+  }
 
   async function handleTitleStyle(value: string) {
     setTitleStyle(value);
@@ -124,6 +170,49 @@ export function ProjectSettingsDialog({
                 {s.label}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="mt-5 border-t border-[var(--nv-border-2)] pt-4">
+          <h3 className="text-sm font-semibold mb-1 flex items-center gap-2">
+            <Icon name="zap" size={15} className="text-[var(--nv-primary)]" /> 写作行为
+          </h3>
+          <p className="text-xs text-[var(--nv-text-muted)] mb-2">
+            流式生成与生成后分析——控制写作时的显示方式，以及分析结果怎么通知你。
+          </p>
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium">流式生成（逐字上屏）</div>
+              <div className="mt-0.5 text-xs text-[var(--nv-text-muted)]">
+                关：一次性出文，生成中只显示进度，完成后整章出现。
+              </div>
+            </div>
+            <Switch checked={streaming} onCheckedChange={handleStreaming} disabled={behaviorBusy} size="sm" className="shrink-0" />
+          </div>
+          <div className="mt-2 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3">
+            <div className="text-sm font-medium">生成后分析</div>
+            <div className="mt-0.5 text-xs text-[var(--nv-text-muted)]">后台分析完成后怎么通知你。</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {([
+                { id: "silent", label: "小窗汇报" },
+                { id: "auto", label: "自动采纳" },
+                { id: "panel", label: "完整面板" },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handlePostGenMode(opt.id)}
+                  aria-pressed={postGenMode === opt.id}
+                  className={`rounded-lg border px-2.5 py-1 text-xs transition-colors ${
+                    postGenMode === opt.id
+                      ? "border-[var(--nv-primary)] bg-[var(--nv-primary)]/10 text-[var(--nv-primary)]"
+                      : "border-[var(--nv-border-2)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-primary)]/50"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

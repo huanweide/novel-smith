@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { PostGenPanel } from "@/components/workspace/PostGenPanel";
+import { PostGenMiniWindow } from "@/components/workspace/PostGenMiniWindow";
+import { RefillChaptersDialog } from "@/components/workspace/RefillChaptersDialog";
 import { Toolbar } from "@/components/workspace/Toolbar";
 import { SnapshotManager } from "@/components/workspace/SnapshotManager";
 import type { ToolboxItem } from "@/components/workspace/ToolboxDialog";
@@ -34,6 +36,29 @@ import { useWorkspaceDialogs } from "@/hooks/useWorkspaceDialogs";
 import { WorkspaceDialogs } from "@/components/workspace/WorkspaceDialogs";
 import { ProjectSwitcher } from "@/components/workspace/ProjectSwitcher";
 import { ConflictBadge } from "@/components/workspace/ConflictBadge";
+
+type PostGenMode = "silent" | "auto" | "panel";
+
+/** 生成后分析的默认采纳集：与旧面板「全部采纳」同口径（suggestion !== "ignore" 全选） */
+function buildDefaultExtractionSelection(data: any) {
+  const keep = (arr: any[] | undefined) => (arr || []).filter((x) => x?.suggestion !== "ignore");
+  const keyEvents = (data?.summary?.keyEvents || []).filter(
+    (e: unknown) => typeof e === "string" && (e as string).trim(),
+  );
+  return {
+    characters: keep(data?.characters),
+    locations: keep(data?.locations),
+    factions: keep(data?.factions),
+    items: keep(data?.items),
+    foreshadowings: keep(data?.foreshadowings),
+    characterExperiences: data?.characterExperiences || [],
+    relationshipChanges: data?.relationshipChanges || [],
+    summary: data?.summary,
+    nextChapter: data?.nextChapter,
+    writingElements: data?.writingElements,
+    plotEvents: keyEvents,
+  };
+}
 
 export default function WorkspacePage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -221,6 +246,42 @@ export default function WorkspacePage() {
   // ── 弹窗状态已迁移至 useWorkspaceDialogs（v2.50.1）──
   const [extractionData, setExtractionData] = useState<any>(null);
   const [extractionLoading, setExtractionLoading] = useState(false);
+  // ── 生成后分析（2026-12-05 用户令）：后台默认分析；silent=小窗汇报，auto=自动采纳，panel=旧大面板 ──
+  const [postGenMode, setPostGenMode] = useState<PostGenMode>("silent");
+  const postGenModeRef = useRef<PostGenMode>("silent");
+  const [miniWindowOpen, setMiniWindowOpen] = useState(false);
+  const [showPostGenPanel, setShowPostGenPanel] = useState(false);
+  const [applyingExtraction, setApplyingExtraction] = useState(false);
+  // 重新填表：选章节按当前正文重抽（重写后覆盖旧逻辑）
+  const [showRefill, setShowRefill] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("nf-postgen-mode");
+      if (saved === "auto" || saved === "panel" || saved === "silent") {
+        setPostGenMode(saved);
+        postGenModeRef.current = saved;
+      }
+    } catch {
+      /* localStorage 不可用时保持默认小窗 */
+    }
+    const applyMode = (v: unknown) => {
+      if (v === "silent" || v === "auto" || v === "panel") {
+        setPostGenMode(v);
+        postGenModeRef.current = v;
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "nf-postgen-mode") applyMode(e.newValue);
+    };
+    // 同窗口内从「项目设定」改完即时生效
+    const onModeEvent = (e: Event) => applyMode((e as CustomEvent).detail);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("nf-postgen-mode-changed", onModeEvent);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("nf-postgen-mode-changed", onModeEvent);
+    };
+  }, []);
   const [summarizing, setSummarizing] = useState(false);
   const [contextRefreshKey, setContextRefreshKey] = useState(0);
   const [conflict, setConflict] = useState<{
@@ -406,6 +467,12 @@ export default function WorkspacePage() {
   const handleRefineInstructionChange = (v: string) => {
     setRefineInstruction(v);
   };
+  // 换章即清空一次性指令（2026-12-05 用户令）：作者指令 / 重写需求只属于当前章，不跟着跳到下一章
+  useEffect(() => {
+    setAuthorNote("");
+    setRefineInstruction("");
+    setRefineMode(false);
+  }, [selectedNode?.id]);
   // v3.1.133 对比模式（统一）：任意生成操作（正文/精修/续写/游戏导出）只要目标章节原有内容非空，
   // 生成完成后进入左右对比，由作者显式选择保留哪一边——不再静默覆盖原稿。
   const [compareState, setCompareState] = useState<{
@@ -743,25 +810,68 @@ export default function WorkspacePage() {
     } finally { setLoading(false); }
   }, [projectId, router, refreshMonitorToday]);
 
-  // ── 自动提取（12 维度，生成完成后自动运行）──
+  // ── 采纳本章分析（全部采纳口径）：小窗确认 / 自动采纳共用 ──
+  const applyAllExtraction = useCallback(async (data: any, nodeId: string, title: string) => {
+    if (!data || !nodeId) return false;
+    setApplyingExtraction(true);
+    try {
+      const res = await fetch("/api/agent/apply-extraction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          nodeId,
+          chapterTitle: title || "",
+          selected: buildDefaultExtractionSelection(data),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toastError(d.error || "分析结果采纳失败");
+        return false;
+      }
+      toastSuccess(`已采纳本章分析：${d.summary || "无变更"}`);
+      setExtractionData(null);
+      setMiniWindowOpen(false);
+      setShowPostGenPanel(false);
+      await loadProject();
+      return true;
+    } catch (err) {
+      toastError("采纳失败：" + (err instanceof Error ? err.message : "网络错误"));
+      return false;
+    } finally {
+      setApplyingExtraction(false);
+    }
+  }, [projectId, loadProject]);
+
+  // ── 自动提取（12 维度，生成完成后在后台运行）──
   const autoExtractChapter = useCallback(async (content: string, title: string) => {
-    if (!content || content.length < 200 || !projectId) return;
+    if (!content || content.length < 200 || !projectId || !selectedNode?.id) return;
     setLastChapterContent(content); setLastChapterTitle(title || "");
     setExtractionLoading(true);
     try {
       const res = await fetch("/api/agent/extract-chapter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, chapterContent: content, chapterTitle: title || "", nodeId: selectedNode?.id }),
+        body: JSON.stringify({ projectId, chapterContent: content, chapterTitle: title || "", nodeId: selectedNode.id }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `服务器错误 ${res.status}`);
       setExtractionData(data);
+      // 分析完成后再按设置汇报：默认只弹右下角小窗，绝不自动展开「本章分析」大面板
+      const mode = postGenModeRef.current;
+      if (mode === "auto") {
+        void applyAllExtraction(data, selectedNode.id, title || selectedNode.title || "");
+      } else if (mode === "panel") {
+        setShowPostGenPanel(true);
+      } else {
+        setMiniWindowOpen(true);
+      }
     } catch (err) {
       console.error("自动提取失败:", err);
       toastError("章节自动提取失败：" + (err instanceof Error ? err.message : "请重试"));
     } finally { setExtractionLoading(false); }
-  }, [projectId, selectedNode?.id]);
+  }, [projectId, selectedNode?.id, selectedNode?.title, applyAllExtraction]);
 
   useEffect(() => { loadProject(); }, [loadProject]);
 
@@ -912,7 +1022,8 @@ export default function WorkspacePage() {
     if (!selectedNode || !project) return;
     setPreGenOpen(false); setGenStep("generating"); setIsGenerating(true); useWriterStore.getState().resetStream(); setReviewResult(null);
     const rollTarget = Math.min(targetWordCount, 5000);
-    const rollInstruction = refineInstruction || "重新写一版本章，保持人物设定与已定稿剧情走向一致，给出全新的叙事节奏与文字表达";
+    // 重掷也吃「作者指令」输入框：用户可能在点重掷前就把重写要求写在了上面
+    const rollInstruction = refineInstruction || authorNote.trim() || "重新写一版本章，保持人物设定与已定稿剧情走向一致，给出全新的叙事节奏与文字表达";
     await streamSSE("/api/generate/refine", { projectId: project.id, nodeId: selectedNode.id, mode: "roll", instruction: rollInstruction, targetWords: rollTarget, confirmedCardIds: cards, cardNotes: notes, newCharacterRequests: newChars, authorNote: finalAuthorNote || authorNote || undefined, storylineId, diffuseCompleted: !!diffuseCompleted });
     setIsGenerating(false);
   };
@@ -1158,7 +1269,9 @@ export default function WorkspacePage() {
     // #124：精修的「续写字数」收敛为合理增量（≤1500），避免传入全本 targetWordCount（星辰=30万）导致预算恒超上限、
     // 长章静默失效。仅当章节本身已很长（>上限-增量）时才触发 cap 告警，提示用户「分段精修」。
     const refineTarget = Math.min(targetWordCount, 1500);
-    await streamSSE("/api/generate/refine", { projectId: project.id, nodeId: selectedNode.id, instruction: refineInstruction || "续写本章，补充细节和描写，自然推进剧情", targetWords: refineTarget, confirmedCardIds: cards, cardNotes: notes, newCharacterRequests: newChars, selectedText: selectedText || undefined, authorNote: finalAuthorNote || authorNote || undefined, storylineId, diffuseCompleted: !!diffuseCompleted });
+    // 微调默认按「本章当前全文」整体打磨；用户写在作者指令框里的要求也一并生效
+    const refineInstructionFinal = refineInstruction || authorNote.trim() || "按本章当前内容整体微调：修正逻辑不顺、人物反应不自然、场景衔接生硬之处，保持既有剧情走向，输出完整修改后的本章正文。";
+    await streamSSE("/api/generate/refine", { projectId: project.id, nodeId: selectedNode.id, instruction: refineInstructionFinal, targetWords: refineTarget, confirmedCardIds: cards, cardNotes: notes, newCharacterRequests: newChars, selectedText: selectedText || undefined, authorNote: finalAuthorNote || authorNote || undefined, storylineId, diffuseCompleted: !!diffuseCompleted });
     setIsGenerating(false);
   };
 
@@ -1407,11 +1520,21 @@ export default function WorkspacePage() {
         isGenerating={isGenerating || continueLoading} outlineGenerating={outlineGenerating}
         projectId={project.id} styleTemplateId={styleTemplateId}
         onOpenAutomation={() => setShowAutomationSettings(true)}
+        onOpenRefill={() => setShowRefill(true)}
         onOpenExport={() => setShowExportDialog(true)}
         onBackup={() => setShowBackupDialog(true)}
         onOpenSnapshots={() => setSnapshotsOpen(true)}
       />
       <SnapshotManager open={snapshotsOpen} onClose={() => setSnapshotsOpen(false)} />
+      {showRefill && (
+        <RefillChaptersDialog
+          projectId={project.id}
+          nodes={project.storyNodes}
+          defaultNodeId={selectedNode?.id}
+          onClose={() => setShowRefill(false)}
+          onDone={loadProject}
+        />
+      )}
       </div>
 
       <div className={`px-4 py-2 border-b border-[var(--nv-border-2)] flex items-center gap-2 ${zenMode ? "hidden" : ""}`} inert={leftDrawerOpen || rightDrawerOpen}>
@@ -1586,8 +1709,8 @@ export default function WorkspacePage() {
 
           {/* 确认流程已收口到「项目设定」弹窗——正文区不再常驻确认栏，阅读不被遮挡 */}
 
-          {/* 统一分析面板（替代旧版浮动横幅+弹窗+按钮） */}
-          {(extractionData || distillSummary || forbiddenScanResult || logicCheckResult || reviewResult) && selectedNode && (
+          {/* 统一分析面板：默认不自动展开；仅设置=完整面板，或小窗点「查看详情」时出现 */}
+          {showPostGenPanel && (extractionData || distillSummary || forbiddenScanResult || logicCheckResult || reviewResult) && selectedNode && (
             <div className={`px-6 pb-4 max-w-[700px] mx-auto w-full ${zenMode ? "hidden" : ""}`}>
               <PostGenPanel
                 projectId={project.id}
@@ -1609,10 +1732,21 @@ export default function WorkspacePage() {
                   return res.json();
                 }}
                 onContinueWriting={handleContinue}
-                onClose={() => { setExtractionData(null); setDistillSummary(null); setForbiddenScanResult(null); setLogicCheckResult(null); setReviewResult(null); }}
+                onClose={() => { setShowPostGenPanel(false); setExtractionData(null); setDistillSummary(null); setForbiddenScanResult(null); setLogicCheckResult(null); setReviewResult(null); }}
                 onRefresh={loadProject}
               />
             </div>
+          )}
+
+          {/* 后台分析完成 → 右下角小窗汇报（默认；不打断写作，不展开大面板） */}
+          {miniWindowOpen && postGenMode === "silent" && extractionData && selectedNode && (
+            <PostGenMiniWindow
+              data={extractionData}
+              saving={applyingExtraction}
+              onAdopt={() => { void applyAllExtraction(extractionData, selectedNode.id, lastChapterTitle || selectedNode.title || ""); }}
+              onOpenDetails={() => { setShowPostGenPanel(true); setMiniWindowOpen(false); }}
+              onDismiss={() => setMiniWindowOpen(false)}
+            />
           )}
         </div>
         </ErrorBoundary>

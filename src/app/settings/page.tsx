@@ -55,6 +55,12 @@ export default function SettingsPage() {
   const [disableThinking, setDisableThinking] = useState(false);
   // 流式输出开关：开=逐字上屏；关=一次性出文（生成中转圈，完成后整章出现）
   const [streaming, setStreaming] = useState(true);
+  // 生成后分析汇报方式：silent=右下角小窗（默认）/ auto=自动采纳 / panel=正文下方完整面板
+  const [postGenMode, setPostGenMode] = useState<"silent" | "auto" | "panel">("silent");
+  const changePostGenMode = (v: "silent" | "auto" | "panel") => {
+    setPostGenMode(v);
+    try { localStorage.setItem("nf-postgen-mode", v); } catch { /* localStorage 不可用时仅本次生效 */ }
+  };
   // 分工模型（参考 Pagekin）：写稿/审稿/摘要各自可指定模型，留空=跟随上面的默认模型
   const [writerModel, setWriterModel] = useState("");
   const [reviewerModel, setReviewerModel] = useState("");
@@ -75,6 +81,12 @@ export default function SettingsPage() {
   useEffect(() => {
     const m = document.documentElement.className.match(/theme-[a-z]+/);
     if (m) setCurrentTheme(m[0] as ThemeId);
+  }, []);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem("nf-postgen-mode");
+      if (v === "auto" || v === "panel" || v === "silent") setPostGenMode(v);
+    } catch { /* ignore */ }
   }, []);
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
@@ -620,16 +632,7 @@ export default function SettingsPage() {
             </span>
           </div>
 
-          {/* 流式输出开关：开=逐字上屏；关=一次性出文（同上，统一复用 Switch） */}
-          <div className="flex items-center gap-3 mt-4 select-none group">
-            <Switch checked={streaming} onCheckedChange={setStreaming} size="md" />
-            <span className="text-sm text-[var(--nv-text-secondary)] group-hover:text-[var(--nv-text-primary)] transition-colors">
-              流式输出（逐字上屏）
-            </span>
-            <span className="text-xs text-[var(--nv-text-muted)]">
-              开：写正文时边生成边显示，实时看到进度。关：一次性出文——生成中只显示进度状态，完成后整章一次性出现。对生成速度与结果没有影响，纯显示偏好。
-            </span>
-          </div>
+          {/* 流式开关与生成后分析已下移到独立的「写作行为」区，入口更显眼 */}
 
           {/* ── 分工模型：写稿 / 审稿 / 摘要各用各的（留空=跟随默认模型） ── */}
           <div className="mt-5 pt-4 border-t border-[var(--nv-border-2)]">
@@ -661,6 +664,57 @@ export default function SettingsPage() {
             <p className="text-[10px] text-[var(--nv-text-muted)] mt-2">
               想省钱提速：写稿用大模型，摘要/填表用 Flash 类小模型。改完记得点下方「保存设置」。
             </p>
+          </div>
+        </section>
+
+        {/* 写作行为（2026-12-05）：流式/非流式与生成后分析集中一处，入口一眼可见 */}
+        <section>
+          <SectionHeader icon="zap">写作行为</SectionHeader>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-[var(--nv-text-primary)]">流式生成（逐字上屏）</div>
+                <div className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                  开：写作时逐字显示，实时看到进度。关：一次性出文，生成中只显示进度，完成后整章一次出现。对速度与结果没有影响，纯显示偏好。
+                </div>
+              </div>
+              <Switch checked={streaming} onCheckedChange={setStreaming} size="md" className="shrink-0" />
+            </div>
+
+            <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5">
+              <div className="text-sm font-medium text-[var(--nv-text-primary)]">生成后分析</div>
+              <div className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                AI 写完一章后，后台自动整理角色、场景、道具、线索并写回资料库。选择怎么向你汇报：
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                {([
+                  { id: "silent", label: "小窗汇报", desc: "完成后右下角弹小窗，点一下确认（推荐）" },
+                  { id: "auto", label: "自动采纳", desc: "分析完直接写入，不弹窗、不打扰" },
+                  { id: "panel", label: "完整面板", desc: "在正文下方展开「本章分析」，逐项勾选" },
+                ] as const).map((opt) => {
+                  const active = postGenMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => changePostGenMode(opt.id)}
+                      aria-pressed={active}
+                      className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                        active
+                          ? "border-[var(--nv-primary)] bg-[var(--nv-primary-soft)]"
+                          : "border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] hover:border-[var(--nv-border-3)]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--nv-text-primary)]">
+                        {active && <Icon name="check" size={12} className="text-[var(--nv-primary)]" />}
+                        {opt.label}
+                      </span>
+                      <span className="mt-1 block text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">{opt.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </section>
 

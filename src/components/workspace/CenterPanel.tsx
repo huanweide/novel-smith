@@ -1032,7 +1032,7 @@ export function CenterPanel({
                   <span className="text-xs text-[var(--nv-text-tertiary)]">字</span>
                 </div>
               </div>
-              <input placeholder={refineMode ? "微调指令 / 整章重掷的重写需求（改对话 / 加描写 / 换一种叙事节奏重写全章）…" : "作者指令（高优先级）…"}
+              <input placeholder={refineMode ? "微调指令 / 整章重掷的重写需求（改对话 / 加描写 / 换一种叙事节奏重写全章）…" : "作者指令 / 重写需求（微调、重掷都会读这里）…"}
                 value={refineMode ? refineInstruction : authorNote}
                 onChange={(e) => refineMode ? onRefineInstructionChange(e.target.value) : onAuthorNoteChange(e.target.value)}
                 className="input-glass w-full rounded-lg px-3 py-2 text-xs" aria-label={refineMode ? "微调指令或重写需求" : "作者指令"} />
@@ -1075,7 +1075,7 @@ export function CenterPanel({
               <input type="number" value={targetWordCount} onChange={(e) => onTargetWordCountChange(parseInt(e.target.value) || 3000)}
                 className="input-glass w-14 h-7 rounded-lg px-1.5 text-xs text-center shrink-0" title="目标字数" aria-label="目标字数" />
               <span className="text-xs text-[var(--nv-text-tertiary)] shrink-0">字</span>
-              <input placeholder={refineMode ? "微调指令 / 重写需求…" : "作者指令（高优先级）…"}
+              <input placeholder={refineMode ? "微调指令 / 重写需求…" : "作者指令 / 重写需求（微调、重掷都会读这里）…"}
                 value={refineMode ? refineInstruction : authorNote}
                 onChange={(e) => refineMode ? onRefineInstructionChange(e.target.value) : onAuthorNoteChange(e.target.value)}
                 className="input-glass flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-xs" aria-label={refineMode ? "微调指令" : "作者指令"} />

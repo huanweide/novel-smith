@@ -11,7 +11,7 @@ export function Toolbar({
   projectName, onBack, onGenerateOutline, onImportChapters,
   onEditStyle, onOpenExport, onBackup, isGenerating, outlineGenerating,
   projectId, styleTemplateId,
-  onOpenAutomation, onOpenSnapshots,
+  onOpenAutomation, onOpenSnapshots, onOpenRefill,
 }: {
   projectName: string; onBack: () => void; onGenerateOutline: () => void;
   onImportChapters: () => void;
@@ -20,6 +20,8 @@ export function Toolbar({
   projectId: string; styleTemplateId?: string;
   onOpenAutomation: () => void;
   onOpenSnapshots: () => void;
+  /** 重新填表：选章节按当前正文重抽（重写后覆盖旧逻辑） */
+  onOpenRefill: () => void;
 }) {
   const [copying, setCopying] = useState(false);
   const [copyTip, setCopyTip] = useState<string | null>(null);
@@ -172,6 +174,10 @@ export function Toolbar({
         {/* 自动填表：常用功能独立入口（v1.2.0：不再藏进「更多」，改叫「自动填表」） */}
         <Button size="sm" variant="outline" onClick={onOpenAutomation} disabled={isGenerating}
           className="flex h-7 items-center gap-1 text-xs text-[var(--nv-creative)]" title="自动填表：设置每章自动抽取回填 + 一键追评所有未填表章节"><Icon name="bot" size={12} /> 自动填表</Button>
+
+        {/* 重新填表（2026-12-05）：重写章节后按当前正文重抽，覆盖上一版错误逻辑 */}
+        <Button size="sm" variant="outline" onClick={onOpenRefill} disabled={isGenerating}
+          className="flex h-7 items-center gap-1 text-xs text-[var(--nv-creative)]" title="重新填表：选择章节，先撤销旧填表再按当前正文重新抽取（重写后覆盖逻辑不对的地方）"><Icon name="refresh" size={12} /> 重新填表</Button>
 
         {/* 复制提示（工具箱入口已合并进右栏「工具箱」tab，避免重复按钮） */}
         {copyTip && <span className="shrink-0 self-center text-xs text-[var(--nv-accent)]">{copyTip}</span>}

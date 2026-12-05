@@ -154,14 +154,16 @@ ${existingContent.slice(-600)}
 
 请从正文断点处无缝衔接，自然续写约${targetWords}字。只输出新增的续写内容本身，不要复述、不要总结、不要加「以下是续写」等开场白。`;
     } else if (hasContent) {
-      writingInstruction = `${cardNotesText ? "\n【用户角色备注——最高优先级】\n" + cardNotesText : ""}【${isTargetedFix ? "精准修复" : "微调"}任务——在以下已有正文上进行${isTargetedFix ? "定点修改" : "修改/续写"}，不要从头重写】
+      // 2026-12-05 用户令：微调是「基于本章当前全文，按指令重新打磨这一章」，
+      // 不是只让模型小修或续写；允许按指令重写受影响段落，输出完整修改后的全章。
+      writingInstruction = `${cardNotesText ? "\n【用户角色备注——最高优先级】\n" + cardNotesText : ""}【${isTargetedFix ? "精准修复" : "本章微调"}任务——${isTargetedFix ? "只定点修改指定片段" : "基于本章当前全文，按用户要求重新打磨这一章"}】
 
-已有正文（共${existingContent.length}字）：
+【本章当前正文（共${existingContent.length}字，这是要修改的原稿，不是待续写的片段）】
 ---
-${existingContent.slice(-3000)}${existingContent.length > 3000 ? "\n\n…(前文省略)…" : ""}
+${existingContent.slice(-5000)}${existingContent.length > 5000 ? "\n\n…(前文省略)…" : ""}
 ---
 
-用户指令：${refineInstruction}
+【用户要求（最高优先级）】${refineInstruction}
 
 ${isTargetedFix ? `【精准修复铁律——违反即不合格】
 1. 你是外科医生，不是重写作家。只动刀，不换人。
@@ -169,14 +171,13 @@ ${isTargetedFix ? `【精准修复铁律——违反即不合格】
 3. 如果问题位置引用的原文和你的修改之间不矛盾——优先保留原文。
 4. 输出的全文必须和原文99%相同——只有问题位置不同。
 5. 禁止顺手润色、禁止调段落、禁止改标点风格。
-6. 输出完整修改后全文——用原文+局部替换的方式，不要只输出修改片段。` : `【铁律】你的输出必须完整包含已有正文的全部内容（一字不落），仅在末尾追加续写或在指定处局部修改；严禁浓缩、删减、重写已有正文。
-操作指南：
-- 如果是修改指令（如"改对话""加描写"）：只修改指定部分，其他保留不变。输出完整修改后的版本。
-- 如果是续写指令（如"继续写""补500字"）：从已有正文断点处无缝衔接续写。输出已有正文+续写内容。
-- 如果是混合指令：先按修改要求调整，再从断点续写到目标字数。
-- 绝对不要改变已有正文中没要求修改的部分。
-- 保持文风、人称、节奏一致。
-- 续写字数约${targetWords}字。`}`;
+6. 输出完整修改后全文——用原文+局部替换的方式，不要只输出修改片段。` : `【执行规则】
+1. 你的输出是「修改后的完整本章正文」，不是续写片段、不是修改说明，也不要只输出局部。
+2. 用户要求改的地方，按指令直接改到位；允许重写、扩写或压缩受影响的段落。
+3. 用户没要求改的地方，保留原剧情、人物设定与既定事实，不要顺手删改。
+4. 如果用户指出的是整章问题（节奏 / 逻辑 / 文风 / 视角），就按新方向把整章重新组织一遍，不要只做表面润色。
+5. 与前后章保持连贯，章末衔接不要断裂。
+6. 只输出正文本身，不要「以下是修改版」等开场白。`}`;
     } else {
       writingInstruction = `${cardNotesText ? "\n【用户角色备注——最高优先级】\n" + cardNotesText : ""}此章节暂无正文。请按以下指令从零撰写：${refineInstruction}\n\n目标字数：约${targetWords}字。`;
     }
@@ -326,6 +327,8 @@ ${selectedText.trim()}
           // - 正常 → 拼接（原正文去尾空白 + 双换行 + 增量去头空白），后续统一以 newContent 落库
           // ── 全文重输出模式：保留原 L5-02 截断保护 + L5-06 缩短保护 ──
           const isShrinkIntent = /(缩写|精简|压缩|缩短|删减|提炼)/.test(refineInstruction);
+          // 用户明确要求重写/整体调整时，允许新版比旧版短（不再触发「输出过短」保护）
+          const isRewriteIntent = /(重写|重新写|重新|重做|大改|整体改|换一种|推翻|重构)/.test(refineInstruction);
           if (isContinuationIntent) {
             if (newContent.trim().length < Math.max(50, Math.floor(targetWords * 0.3))) {
               send({
@@ -378,7 +381,7 @@ ${selectedText.trim()}
             // 当新输出 < 原正文 90% 且指令非主动缩写时，判定为未完成重输出，降级保留原正文 + 告警，
             // 类比 L5-02，避免线上节点被缩短版覆盖。
             // roll 允许新正文比旧版短（重写可能更精炼），不受 L5-06「完整性保护」约束。
-            if (hasContent && !isShrinkIntent && !modeDecision.allowShorterOutput && newContent.length < existingContent.length * 0.9) {
+            if (hasContent && !isShrinkIntent && !isRewriteIntent && !modeDecision.allowShorterOutput && newContent.length < existingContent.length * 0.9) {
               send({
                 type: "done", content: "", nodeId,
                 status: data.currentNode.status, mode: "refine",
