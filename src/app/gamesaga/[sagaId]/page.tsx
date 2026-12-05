@@ -1809,6 +1809,43 @@ function SagaDetailInner() {
     }
   };
 
+  /**
+   * 静默创建下一章（2026-12-05 用户令）：
+   * 本章收尾后自动把下一章建好，但**不切过去**——玩家要先看完收尾，
+   * 再由人物志旁边的「前往下一章」自己跳。
+   */
+  const ensureNextChapter = async (currentIndex: number) => {
+    if (saga?.chapters.some((c) => c.index === currentIndex + 1)) return;
+    try {
+      const res = await fetch(`/api/game/saga/${sagaId}/chapter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) await load();
+    } catch { /* 建章失败不挡收尾展示，玩家仍可手动去下一章 */ }
+  };
+
+  /** 前往目前进度的最新一章（不是固定 index+1）；没有更新的章才创建 */
+  const goLatestChapter = async () => {
+    const current = activeChapter?.index || 1;
+    const chapters = saga?.chapters || [];
+    const maxIdx = chapters.reduce((m, c) => Math.max(m, c.index), current);
+    const targetIdx = maxIdx > current ? maxIdx : current + 1;
+    const target = chapters.find((c) => c.index === targetIdx);
+    if (target) {
+      setChapterReview(null);
+      setSessionEnded(false);
+      setActiveChapter(target);
+      setSessionId(null);
+      setStatus("idle");
+      setTurns([]);
+      setRound(0);
+      return;
+    }
+    await openNextChapter(current);
+  };
+
   // ── 结束本章：AI 自动写收尾（2-3 段，按当前视角口径）→ 归档本章（想停下来时用）──
   const endChapter = async (auto = false) => {
     if (!sessionId) return;
@@ -1915,7 +1952,8 @@ function SagaDetailInner() {
        */
       const originalContent = typeof data.originalContent === "string" ? data.originalContent : "";
       const finalContent = typeof data.finalContent === "string" ? data.finalContent : "";
-      if (shouldEnterCompare(originalContent, finalContent) && originalContent.trim() !== finalContent.trim()) {
+      // 自动收尾绝不能把收尾正文挡在对比面板后面——玩家要先读完收尾
+      if (!auto && shouldEnterCompare(originalContent, finalContent) && originalContent.trim() !== finalContent.trim()) {
         setExportError(null);
         setExportCompare({ original: originalContent, next: finalContent, chapterId: data.sagaChapterId || null, recap });
       } else {
@@ -1931,6 +1969,8 @@ function SagaDetailInner() {
         );
       }
       setStatus("idle");
+      // 自动把下一章建好，但不切过去——玩家看完收尾自己点「前往下一章」
+      void ensureNextChapter(endingChapter?.index || activeChapter?.index || 1);
       load();
     } catch (e: any) {
       toastError(e.message || "收束失败");
@@ -3964,15 +4004,23 @@ function SagaDetailInner() {
             <button onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }} title="我的人物志：状态 / 背包 / 能力">
               人物志
             </button>
-            {status === "playing" && (
+            {status === "playing" ? (
               <button
                 onClick={() => void endChapter()}
                 disabled={endingChapter}
-                title="结束本章：AI 自动为这一章写 2-3 段收尾，然后归档。收尾看完本章就不能再写，直接进下一章"
+                title="结束本章：AI 自动为这一章写 2-3 段收尾，然后归档。收尾看完本章就不能再写"
               >
                 {endingChapter ? "写收尾…" : "结束本章"}
               </button>
-            )}
+            ) : activeChapter?.status === "archived" ? (
+              <button
+                onClick={() => void goLatestChapter()}
+                className="!border-[var(--zm-zhu)] !text-[var(--zm-zhu)]"
+                title="前往目前进度的最新一章"
+              >
+                前往第 {Math.max(activeChapter.index + 1, ...(saga.chapters || []).map((c) => c.index))} 章
+              </button>
+            ) : null}
           </div>
         </aside>
 
