@@ -97,6 +97,16 @@ export default function ExplorePage() {
         if (state.config) setConfig(state.config);
         if (state.createdProjectId)
           setCreatedProjectId(state.createdProjectId);
+        /**
+         * 一键构筑的待确认结果也要持久化（2026-12-05 真机）：
+         * 只存消息不存结果，刷新后会看到「已生成 17 项，去右侧核对」，
+         * 但右侧空着——玩家根本找不到选卡/确认界面。
+         */
+        if (Array.isArray(state.generatePreview) && state.generatePreview.length > 0) {
+          setGeneratePreview(state.generatePreview);
+          setShowAdopted(true);
+          setRightDrawerOpen(true);
+        }
         // 旧版本存过 mode: "cards"/"outline"（双模式已并成一个讨论），直接忽略
         if (state.currentStep) setCurrentStep(state.currentStep);
       }
@@ -143,6 +153,7 @@ export default function ExplorePage() {
         const payload = JSON.stringify({
           messages: messages.slice(-50),
           adopted,
+          generatePreview,
           config,
           createdProjectId,
           currentStep,
@@ -156,7 +167,7 @@ export default function ExplorePage() {
       }
     }, 1000);
     return () => clearTimeout(timer);
-  }, [messages, adopted, config, createdProjectId, currentStep]);
+  }, [messages, adopted, generatePreview, config, createdProjectId, currentStep]);
 
   // ── ref 防抖 guard ──
   const loadingRef = useRef(false);
@@ -856,6 +867,24 @@ export default function ExplorePage() {
 
         {/* 中栏 */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0" inert={leftDrawerOpen || rightDrawerOpen}>
+          {/* 结果丢失兜底：消息里说「已生成」，但本机没有待确认卡（刷新/清缓存过）时，
+              不让玩家在空面板里找按钮——直接给一个重新生成的入口。 */}
+          {!createdProjectId
+            && generatePreview.length === 0
+            && messages.some((m) => m.role === "agent" && m.content.includes("已按你的方向生成")) && (
+            <div className="mx-4 mt-3 shrink-0 border border-[var(--nv-warning)]/35 bg-[var(--nv-warning)]/[0.08] px-3 py-2">
+              <p className="text-[11px] leading-relaxed text-[var(--nv-text-secondary)]">
+                上一次「一键构筑」的结果没有留在本机（多半刷新过）。重新生成一次，结果会自动在右侧打开确认台。
+              </p>
+              <button
+                onClick={() => { setBuildPrompt(""); setBuildModalOpen(true); }}
+                disabled={generatingAll || aiConfigured === false}
+                className="mt-1.5 rounded-lg border border-[var(--nv-creative)]/40 bg-[var(--nv-creative)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--nv-creative)] disabled:opacity-50"
+              >
+                重新生成并打开确认台
+              </button>
+            </div>
+          )}
           <ChatPanel
             messages={messages}
             loading={loading}
