@@ -1503,6 +1503,7 @@
 /* 标题：均衡断行 + 发光 */
 .nf-home h1, .nf-home h2, .nf-home h3 { text-wrap: balance; }
 .nf-hero-title .text-gradient {
+  letter-spacing: inherit;
   filter: drop-shadow(0 0 20px rgba(228, 184, 99, 0.30)) drop-shadow(0 0 44px rgba(228, 184, 99, 0.14));
 }
 .nf-hero-sub { color: #B7B4AC !important; }

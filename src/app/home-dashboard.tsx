@@ -85,13 +85,23 @@ function CountUp({
  * 每个字符一枚 span，按 22ms 间隔依次浮现——像被写出来，而不是整段砸出来。
  * SSR 输出完整文本，不依赖 JS；reduced-motion 下直接全部显示。
  */
-function TypeIn({ text, delay = 600, step = 22 }: { text: string; delay?: number; step?: number }) {
+function TypeIn({
+  text,
+  delay = 600,
+  step = 22,
+  className,
+}: {
+  text: string;
+  delay?: number;
+  step?: number;
+  className?: string;
+}) {
   return (
     <>
       {Array.from(text).map((ch, i) => (
         <span
           key={`${ch}-${i}`}
-          className="nf-type-char"
+          className={`nf-type-char${className ? ` ${className}` : ""}`}
           style={{ animationDelay: `${delay + i * step}ms` }}
         >
           {ch}
@@ -441,20 +451,20 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           <div className="nf-hero-rise inline-flex items-center gap-2 mb-7 px-4 py-1.5 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[13px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的世界构建引擎
           </div>
-          {/* 逐段墨迹浮现（2026-12-02 用户令「进入首页，一些字体慢慢浮现写入」）：
-              一段一个动画单元，delay 递增——整句像被慢慢写出来，而不是一次性砸出来 */}
-          <h2 aria-label="先造一个世界，再决定写成书，还是走进去。" className="nf-hero-title max-w-5xl text-5xl md:text-7xl font-bold tracking-tight text-foreground leading-[1.14]">
-            <span className="nf-ink-in inline-block" style={{ animationDelay: "80ms" }}>先造一个世界，</span>
+          {/* 标题逐字落下（2026-12-05 用户令「刷新之后文字会一点点落下」）：
+              一个字一枚 span，像说书人把这句话一个字一个字放到纸上。 */}
+          <h2 aria-label="先造一个世界，再决定写成书，还是走进去。" className="nf-hero-title max-w-5xl text-5xl md:text-7xl font-bold tracking-tight text-foreground leading-[1.26]">
+            <TypeIn text="先造一个世界，" delay={180} step={28} />
             <br className="hidden md:block" />
-            <span className="nf-ink-in inline-block" style={{ animationDelay: "260ms" }}>再决定</span>
-            <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "420ms" }}>写成书</span>
-            <span className="nf-ink-in inline-block" style={{ animationDelay: "540ms" }}>，</span>
+            <TypeIn text="再决定" delay={520} step={28} />
+            <TypeIn text="写成书" delay={660} step={28} className="text-gradient" />
+            <TypeIn text="，" delay={760} step={28} />
             <br className="hidden md:block" />
-            <span className="nf-ink-in inline-block" style={{ animationDelay: "600ms" }}>还是</span>
-            <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "700ms" }}>走进去。</span>
+            <TypeIn text="还是" delay={860} step={28} />
+            <TypeIn text="走进去。" delay={960} step={28} className="text-gradient" />
           </h2>
           <p
-            className="nf-hero-rise nf-hero-sub mt-6 max-w-3xl text-[19px] leading-[1.95] md:text-[21px]"
+            className="nf-hero-rise nf-hero-sub mt-8 max-w-3xl text-[21px] leading-[1.95] md:text-[23px]"
             style={{ animationDelay: "240ms", fontFamily: "var(--zm-song, serif)" }}
           >
             <TypeIn
