@@ -44,6 +44,102 @@ function useStaggerOnView(ready: boolean) {
   return ref;
 }
 
+/**
+ * 数字渐进滚动（2026-12-05 用户令「数字可以渐进性滚动」）。
+ * 首屏直接播放；尊重 reduced-motion（直接落到目标值）。
+ */
+function CountUp({
+  to,
+  duration = 1100,
+  delay = 0,
+  className,
+}: {
+  to: number;
+  duration?: number;
+  delay?: number;
+  className?: string;
+}) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setN(to);
+      return;
+    }
+    let raf = 0;
+    let start = 0;
+    const tick = (t: number) => {
+      if (!start) start = t;
+      const p = Math.min(1, Math.max(0, (t - start - delay) / duration));
+      const eased = 1 - Math.pow(1 - p, 3);
+      setN(Math.round(to * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to, duration, delay]);
+  return <span className={className}>{n.toLocaleString("zh-CN")}</span>;
+}
+
+/**
+ * Hero 右侧的「世界样本卡」（2026-12-05 用户令：
+ * 空白处放一块契合的 UI，文字与图案渐进出现）。
+ * 有存档就用真实书名 / 章节 / 世界线数；没有就摆一份示例，不显示空状态。
+ */
+function WorldSampleCard({
+  pulse,
+}: {
+  pulse: { count: number; title: string; chapter: number; playAs: string | null } | null;
+}) {
+  const title = (pulse?.title || "诡秘之主 · 同人").replace(/[《》]/g, "");
+  const chapter = pulse?.chapter || 1;
+  const playAs = pulse?.playAs || "克莱恩·莫雷格";
+  const lines = Math.max(1, pulse?.count || 30);
+  const cast = [playAs, "邓恩·史密斯", "老尼尔"].map((n) => ({
+    n,
+    ch: n.replace(/[·.].*$/, "").slice(0, 1) || "？",
+  }));
+  return (
+    <div className="nf-hero-card nf-hero-rise" style={{ animationDelay: "300ms" }} aria-label="世界样本">
+      <div className="nf-hero-card-head">
+        <span className="nf-hero-card-k">世 界 线 · 已 就 绪</span>
+        <span className="nf-hero-card-dot" title="正在运行" />
+      </div>
+      <p className="nf-hero-card-title">《{title}》</p>
+      <p className="nf-hero-card-sub">
+        第 {chapter} 章 · 你扮演 {playAs}
+      </p>
+      <div className="nf-hero-card-cast" aria-hidden="true">
+        {cast.map((c, i) => (
+          <span key={`${c.n}-${i}`} className={`nf-hero-card-ava c${i}`} title={c.n}>
+            {c.ch}
+          </span>
+        ))}
+        <span className="nf-hero-card-more">+3 位在场</span>
+      </div>
+      <div className="nf-hero-card-stats">
+        <div>
+          <b><CountUp to={lines} /></b>
+          <span>条世界线</span>
+        </div>
+        <div>
+          <b><CountUp to={12480} delay={140} /></b>
+          <span>字正文</span>
+        </div>
+        <div>
+          <b><CountUp to={6} delay={280} /></b>
+          <span>位人物</span>
+        </div>
+      </div>
+      <div className="nf-hero-card-dice">
+        <span className="nf-hero-card-dice-n"><CountUp to={27} duration={900} delay={420} /></span>
+        <span className="nf-hero-card-dice-v">成功</span>
+        <span className="nf-hero-card-dice-t">d100 · 目标 65%</span>
+      </div>
+      <p className="nf-hero-card-foot">「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来。」</p>
+    </div>
+  );
+}
+
 export default function HomeDashboard({ initialProjects }: { initialProjects?: ProjectSummary[] }) {
   const [hasUpdate, setHasUpdate] = useState(false);
 
@@ -306,6 +402,10 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           两门材质也不同——游戏门直接套纸本朱墨皮肤，免得进去之后突然变脸。 */}
       <section aria-label="欢迎" className="relative z-10 overflow-hidden border-b border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-1)] to-transparent">
         <div className="relative mx-auto max-w-[1600px] px-8 py-16 md:py-24">
+          {/* 两栏（2026-12-05 用户令「空白处放一块契合的 UI」：
+              左是声明，右是世界样本卡；窄屏回落单列，卡排在门后）。 */}
+          <div className="grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_392px] lg:gap-16">
+          <div className="min-w-0">
           <div className="nf-hero-rise inline-flex items-center gap-2 mb-7 px-4 py-1.5 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[13px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的世界构建引擎
           </div>
@@ -423,6 +523,10 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
               </span>
             </Link>
           )}
+          </div>
+
+          <WorldSampleCard pulse={sagaPulse} />
+          </div>
         </div>
       </section>
 

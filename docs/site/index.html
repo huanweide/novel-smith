@@ -274,6 +274,13 @@
   .stat b i{font-style:normal;font-size:.42em;color:#E86A4C;margin-left:2px}
   .stat span{display:block;margin-top:12px;font-size:12.5px;color:#B9C2B8;letter-spacing:.04em}
   .stat em{display:block;width:26px;height:2px;background:var(--cinnabar);margin-bottom:18px}
+  /* 数字带：进入视口后四项依次浮现，数字从 0 滚到目标（2026-12-05） */
+  .stat{opacity:0;transform:translateY(16px);transition:opacity .6s var(--ease),transform .6s var(--ease)}
+  .stats.in .stat{opacity:1;transform:none}
+  .stats.in .stat:nth-child(2){transition-delay:.08s}
+  .stats.in .stat:nth-child(3){transition-delay:.16s}
+  .stats.in .stat:nth-child(4){transition-delay:.24s}
+  @media (prefers-reduced-motion:reduce){.stat{opacity:1;transform:none;transition:none}}
 
   /* ── 桌面版专区 ── */
   .desktop-frame{

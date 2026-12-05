@@ -1518,6 +1518,107 @@
 }
 .light .nf-hero-sub { color: var(--nv-text-secondary) !important; }
 
+/* ── Hero 右侧：世界样本卡（2026-12-05 用户令）────────────────────
+   空白处不再空着：一张正在运行的世界卡，书名、在场人物、世界线数字
+   （数字渐进滚动）、一次检定结果。卡内元素逐条上浮，像翻开一页。 */
+.nf-hero-card {
+  position: relative;
+  padding: 22px 22px 18px;
+  border: 1px solid var(--nv-border-2);
+  border-radius: 16px;
+  background:
+    radial-gradient(320px 200px at 88% -12%, rgba(155, 58, 44, 0.10), transparent 70%),
+    var(--nv-surface-1);
+  box-shadow: 0 34px 70px -44px rgba(0, 0, 0, 0.55);
+  transform: rotate(0.7deg);
+}
+.nf-hero-card::before {
+  content: ""; position: absolute; top: -9px; left: 50%;
+  width: 76px; height: 18px; transform: translateX(-50%) rotate(-2deg);
+  background: rgba(199, 168, 112, 0.28);
+  border-left: 1px solid rgba(199, 168, 112, 0.35);
+  border-right: 1px solid rgba(199, 168, 112, 0.35);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.nf-hero-card > * { animation: nf-hero-rise 0.62s var(--ease-out-expo) both; }
+.nf-hero-card > :nth-child(1) { animation-delay: 0.34s; }
+.nf-hero-card > :nth-child(2) { animation-delay: 0.40s; }
+.nf-hero-card > :nth-child(3) { animation-delay: 0.46s; }
+.nf-hero-card > :nth-child(4) { animation-delay: 0.52s; }
+.nf-hero-card > :nth-child(5) { animation-delay: 0.58s; }
+.nf-hero-card > :nth-child(6) { animation-delay: 0.66s; }
+.nf-hero-card > :nth-child(7) { animation-delay: 0.74s; }
+@media (prefers-reduced-motion: reduce) {
+  .nf-hero-card { transform: none; }
+  .nf-hero-card > * { animation: none; }
+}
+.nf-hero-card-head { display: flex; align-items: center; justify-content: space-between; }
+.nf-hero-card-k {
+  font-family: var(--zm-kai, serif); font-size: 10.5px;
+  letter-spacing: 0.22em; color: var(--nv-text-muted);
+}
+.nf-hero-card-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #4E8A63;
+  box-shadow: 0 0 0 3px rgba(78, 138, 99, 0.16);
+}
+.nf-hero-card-title {
+  margin-top: 12px;
+  font-family: var(--zm-song, serif); font-size: 23px; font-weight: 700;
+  letter-spacing: 0.02em; color: var(--nv-text-primary); line-height: 1.3;
+}
+.nf-hero-card-sub { margin-top: 5px; font-size: 12px; color: var(--nv-text-tertiary); }
+.nf-hero-card-cast { display: flex; align-items: center; margin-top: 15px; }
+.nf-hero-card-ava {
+  width: 34px; height: 34px; margin-left: -7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 2px solid var(--nv-surface-1);
+  font-family: var(--zm-song, serif); font-size: 14px; color: #F6F1E7;
+}
+.nf-hero-card-ava:first-child { margin-left: 0; }
+.nf-hero-card-ava.c0 { background: #5B4B63; }
+.nf-hero-card-ava.c1 { background: #4A5A4E; }
+.nf-hero-card-ava.c2 { background: #6B4A3E; }
+.nf-hero-card-more { margin-left: 9px; font-size: 11px; color: var(--nv-text-muted); }
+.nf-hero-card-stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin-top: 16px; padding-top: 14px;
+  border-top: 1px dashed var(--nv-border-2);
+}
+.nf-hero-card-stats b {
+  display: block; font-family: var(--zm-mono, ui-monospace, monospace);
+  font-size: 22px; font-weight: 600; line-height: 1.1;
+  color: var(--nv-text-primary); font-variant-numeric: tabular-nums;
+}
+.nf-hero-card-stats span { display: block; margin-top: 3px; font-size: 10.5px; color: var(--nv-text-muted); }
+.nf-hero-card-dice {
+  display: flex; align-items: center; gap: 9px;
+  margin-top: 16px; padding: 9px 12px;
+  border: 1px solid var(--nv-border-2); border-radius: 10px;
+  background: rgba(155, 58, 44, 0.05);
+}
+.nf-hero-card-dice-n {
+  font-family: var(--zm-mono, ui-monospace, monospace);
+  font-size: 20px; color: var(--zm-zhu, #9B3A2C); font-variant-numeric: tabular-nums;
+}
+.nf-hero-card-dice-v {
+  font-family: var(--zm-song, serif); font-size: 13px; letter-spacing: 0.08em;
+  padding: 1px 8px 2px; border: 1.5px solid currentColor; border-radius: 3px;
+  color: #8FBFA6; transform: rotate(-4deg);
+}
+.light .nf-hero-card-dice-v { color: #2F5B4E; }
+.nf-hero-card-dice-t { margin-left: auto; font-size: 10px; color: var(--nv-text-muted); }
+.nf-hero-card-foot {
+  margin-top: 12px;
+  font-family: var(--zm-kai, serif); font-size: 11.5px; line-height: 1.75;
+  color: var(--nv-text-tertiary);
+}
+@media (hover: hover) {
+  .nf-hero-card { transition: transform 0.35s var(--ease-out-expo), box-shadow 0.35s var(--ease-out-expo); }
+  .nf-hero-card:hover { transform: rotate(0deg) translateY(-3px); box-shadow: 0 44px 80px -46px rgba(0, 0, 0, 0.62); }
+}
+
 /* Hero 轨道装饰：同心圆环 + 光点 */
 .nf-orb { position: absolute; pointer-events: none; border-radius: 9999px; }
 .nf-orb .r1 {
