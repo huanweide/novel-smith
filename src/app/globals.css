@@ -1248,6 +1248,263 @@
   color: #6B5E48;
 }
 
+/* ── 真 3D 骰子（three.js 画布）：容器只负责尺寸与居中 ── */
+.dice-cubes3d {
+  position: relative;
+  width: 252px;
+  height: 152px;
+  margin: 2px 0 6px;
+}
+.dice-cubes3d canvas { display: block; width: 100% !important; height: 100% !important; }
+
+/* ── 真3D前的平面骰样式（保留骰盘阴影给落定音效节奏参考；标签沿用） ── */
+.dice-toss {
+  position: relative;
+  width: 226px;
+  height: 136px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  perspective: 640px;
+  /* 容器不许压平子元素的 3D——否则立方体又变回平面卡片 */
+  transform-style: preserve-3d;
+  margin: 2px 0 8px;
+}
+.dice-tray {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 196px;
+  height: 34px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(126, 104, 72, 0.24), rgba(126, 104, 72, 0) 70%);
+  pointer-events: none;
+}
+.die {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50% 0;
+  filter: drop-shadow(0 12px 10px rgba(60, 45, 25, 0.2));
+  will-change: transform;
+}
+.die-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--zm-mono, ui-monospace, monospace);
+  font-size: 33px;
+  font-weight: 700;
+  line-height: 1;
+  color: #8E3528;
+  background: linear-gradient(145deg, #FDF7E9 0%, #EBDCC0 62%, #DFCBA9 100%);
+  border: 1px solid rgba(155, 58, 44, 0.6);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.38),
+    inset 0 -7px 12px rgba(126, 104, 72, 0.18),
+    0 2px 4px rgba(60, 45, 25, 0.12);
+  backface-visibility: hidden;
+}
+.die-face.front  { transform: translateZ(33px); }
+.die-face.back   { transform: rotateY(180deg) translateZ(33px); }
+.die-face.right  { transform: rotateY(90deg) translateZ(33px); }
+.die-face.left   { transform: rotateY(-90deg) translateZ(33px); }
+.die-face.top    { transform: rotateX(90deg) translateZ(33px); }
+.die-face.bottom { transform: rotateX(-90deg) translateZ(33px); }
+
+/* 投掷：先从上方抛进骰盘（带近大远小的 translateZ），再连续翻滚 */
+.die.is-rolling { animation: die-throw 1.16s cubic-bezier(0.22, 0.85, 0.3, 1) infinite; }
+.die.is-rolling.die-1 { animation-duration: 1.28s; animation-delay: 0.04s; }
+@keyframes die-throw {
+  0%   { transform: translateY(-96px) translateZ(150px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.18); opacity: 0; }
+  12%  { opacity: 1; }
+  32%  { transform: translateY(0) translateZ(20px) rotateX(200deg) rotateY(120deg) rotateZ(24deg) scale(1.04); }
+  46%  { transform: translateY(-30px) translateZ(46px) rotateX(330deg) rotateY(210deg) rotateZ(-16deg) scale(1.08); }
+  62%  { transform: translateY(0) translateZ(0) rotateX(470deg) rotateY(300deg) rotateZ(12deg) scale(1); }
+  78%  { transform: translateY(-14px) translateZ(16px) rotateX(580deg) rotateY(350deg) rotateZ(-8deg) scale(1.03); }
+  100% { transform: translateY(0) translateZ(0) rotateX(720deg) rotateY(420deg) rotateZ(0deg) scale(1); }
+}
+
+/* 落定：明显俯视倾角——顶面与侧面清晰可见，正面数字仍可读 */
+.die.is-settled { animation: die-land-a 0.52s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.die.is-settled.die-1 { animation-name: die-land-b; animation-delay: 0.08s; }
+@keyframes die-land-a {
+  0%   { transform: rotateX(-40deg) rotateY(58deg) translateY(-20px) scale(1.18); }
+  55%  { transform: rotateX(-10deg) rotateY(20deg) translateY(3px) scale(0.97); }
+  100% { transform: rotateX(-34deg) rotateY(38deg) translateY(0) scale(1); }
+}
+@keyframes die-land-b {
+  0%   { transform: rotateX(40deg) rotateY(-58deg) translateY(-20px) scale(1.18); }
+  55%  { transform: rotateX(-8deg) rotateY(-18deg) translateY(3px) scale(0.97); }
+  100% { transform: rotateX(-34deg) rotateY(-38deg) translateY(0) scale(1); }
+}
+
+/* 六面明暗：顶面最亮、左右渐暗、底面最暗——平面截图也能读出立体 */
+.die-face.front  { filter: brightness(1); }
+.die-face.top    { filter: brightness(1.12); }
+.die-face.right  { filter: brightness(0.86); }
+.die-face.left   { filter: brightness(0.8); }
+.die-face.bottom { filter: brightness(0.68); }
+.die-face.back   { filter: brightness(0.76); }
+.die.is-settled::after {
+  content: "";
+  position: absolute;
+  inset: -11px;
+  border-radius: 18px;
+  background: radial-gradient(circle, rgba(228, 184, 99, 0.38), transparent 68%);
+  animation: die-flash 0.62s ease-out both;
+  pointer-events: none;
+}
+@keyframes die-flash {
+  0% { opacity: 0; transform: scale(0.8); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.38); }
+}
+.dice-toss.is-settled .dice-tray { animation: tray-pulse 0.46s ease-out both; }
+@keyframes tray-pulse {
+  0% { transform: translateX(-50%) scale(0.86); opacity: 0.7; }
+  100% { transform: translateX(-50%) scale(1.06); opacity: 1; }
+}
+.dice-slot-labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  display: flex;
+  justify-content: space-around;
+  padding: 0 12px;
+  font-family: var(--zm-kai);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: #A4967D;
+  pointer-events: none;
+}
+
+/* 算式：17 ≤ 55% → 成功 —— 不让人猜 */
+.dice-equation {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--zm-mono, ui-monospace, monospace);
+  padding: 2px 14px 4px;
+}
+.dice-equation .roll {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  color: #9B3A2C;
+  text-shadow: 0 6px 18px rgba(155, 58, 44, 0.18);
+  font-variant-numeric: tabular-nums;
+}
+.dice-equation.good .roll { color: #223B34; text-shadow: 0 6px 18px rgba(34, 59, 51, 0.18); }
+.dice-equation.mid .roll { color: #8A6A22; text-shadow: 0 6px 18px rgba(138, 106, 34, 0.18); }
+.dice-equation .cmp { font-size: 22px; color: #7A6A50; }
+.dice-equation .target { font-size: 22px; color: #223B34; }
+.dice-equation .eq {
+  font-family: var(--zm-kai);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.dice-equation .eq.good { color: #223B34; background: rgba(34, 59, 51, 0.09); }
+.dice-equation .eq.bad { color: #9B3A2C; background: rgba(155, 58, 44, 0.09); }
+.dice-equation .eq.mid { color: #8A6A22; background: rgba(138, 106, 34, 0.1); }
+.dice-rule-sentence {
+  max-width: 94%;
+  margin: -4px 0 0;
+  font-family: var(--zm-kai);
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-align: center;
+  color: #6B5E48;
+}
+.dice-subhint {
+  margin: -2px 0 0;
+  font-family: var(--zm-kai);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: #9A8A70;
+}
+
+/* 判定尺：金区 1-10 / 成功区到目标 / 失败区，指针就是掷出的数 */
+.dice-gauge { width: 100%; padding: 0 4px; }
+.dice-gauge-track {
+  position: relative;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(126, 104, 72, 0.16);
+  margin-top: 8px;
+}
+.dice-gauge-lucky {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(90deg, rgba(228, 184, 99, 0.9), rgba(228, 184, 99, 0.5));
+}
+.dice-gauge-pass {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(34, 59, 51, 0.34);
+}
+.dice-gauge-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: #9B3A2C;
+  box-shadow: 0 0 0 2px rgba(239, 230, 211, 0.65);
+}
+.dice-gauge-mark em {
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-family: var(--zm-mono, monospace);
+  font-size: 9.5px;
+  color: #9B3A2C;
+  white-space: nowrap;
+}
+.dice-gauge-pin {
+  position: absolute;
+  top: -6px;
+  width: 8px;
+  height: 23px;
+  margin-left: -4px;
+  border-radius: 3px;
+  background: #223B34;
+  box-shadow: 0 0 0 2px rgba(239, 230, 211, 0.85), 0 4px 10px rgba(34, 59, 51, 0.25);
+  transition: left 0.55s cubic-bezier(0.2, 1, 0.2, 1);
+}
+.dice-gauge-pin b {
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--zm-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  color: #223B34;
+}
+.dice-gauge-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-family: var(--zm-kai);
+  font-size: 9px;
+  color: #8B7C64;
+}
+
 /* 滚动：呼吸光 + 数字轻颤 + 扩散脉冲——等待本身要有张力 */
 .dice-wheel.rolling { animation: dice-breathe 0.72s ease-in-out infinite; }
 @keyframes dice-breathe {

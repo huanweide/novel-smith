@@ -43,6 +43,9 @@ import { Modal } from "@/components/ui/Modal";
 import { confirmDialog, promptDialog, toastError, toastSuccess, toastInfo, toastSubtle } from "@/components/ui/toast";
 // 事件裁决交给检定官（/api/game/roll）：前端只排除「明显不是事件」的日常推进类型。
 import { gameAudio } from "@/components/game/saga/game-audio";
+import { DiceCubes3D } from "@/components/game/saga/DiceCubes3D";
+import { DiceGauge } from "@/components/game/saga/DiceToss";
+import { explainRoll } from "@/core/game/roll-explain";
 import { applyFrontendItemChanges } from "@/core/game/reconcile";
 import { shouldEnterCompare } from "@/lib/compare-mode";
 import { normalizeClock, type WorldClock } from "@/core/game/world-clock";
@@ -427,7 +430,8 @@ function SagaDetailInner() {
   const [showRollTrace, setShowRollTrace] = useState(false);
   // 两段式骰子浮层（悬浮动画 + 重骰 + 继续）
   const [dice, setDice] = useState<DiceState | null>(null);
-  const [diceTick, setDiceTick] = useState(0);
+  /** 声音关闭提示：一次会话只提一次 */
+  const mutedHintRef = useRef(false);
   // BGM / 音效总开关（持久化在 gameAudio 里，设置页用同一个键）。
   // 先 null、挂载后再读，避免 SSR 默认「开」把用户已关掉的设置覆盖回去。
   const [audioOn, setAudioOn] = useState<boolean | null>(null);
@@ -441,7 +445,11 @@ function SagaDetailInner() {
     try {
       const r = await fetch(`/api/game/battle?sagaId=${encodeURIComponent(sagaId)}`);
       const d = await r.json().catch(() => ({}));
-      if (Array.isArray(d.battles)) setBattles(d.battles as BattleRecord[]);
+      if (Array.isArray(d.battles)) {
+        // 最新在前：「战录」打开最近一场，正文末尾的卡片也是新战斗靠前
+        const rows = (d.battles as BattleRecord[]).slice().sort((a, b) => String(b.createdAt || "") .localeCompare(String(a.createdAt || "")));
+        setBattles(rows);
+      }
     } catch { /* 战斗记录读不到不影响正文 */ }
   }, [sagaId]);
   useEffect(() => { void loadBattles(); }, [loadBattles]);
@@ -498,14 +506,18 @@ function SagaDetailInner() {
     void startBattle(pair.right, { leftName: pair.left, openingNarrative: narrative });
   };
 
-  const chooseSpar = async () => {
-    const name = await promptDialog({
-      title: "和谁切磋？",
-      description: "输入一个角色卡里的名字；他会按自己的本事应战。",
-      placeholder: "角色名",
-      confirmText: "开打",
-    });
-    if (name?.trim()) void startBattle(name.trim());
+  /**
+   * 战录（2026-12-05 用户令）：不再从顶栏任意指定角色开打——
+   * 切磋入口在人物卡（有档案才打得起来），正文里打起来会自动接战，
+   * 顶栏只负责「回看已发生的战斗」。
+   */
+  const openLastBattle = () => {
+    if (activeBattle) { setActiveBattle(activeBattle); return; }
+    if (battles.length > 0) {
+      setActiveBattle(battles[0]);
+      return;
+    }
+    toastInfo("还没有战斗记录——正文里真打起来会自动接入战斗舞台");
   };
   const streamRef = useRef<AbortController | null>(null);
   /** 输入法组合态（2026-11-28）：compositionstart→end 之间的 Enter 不是发送键 */
@@ -807,13 +819,10 @@ function SagaDetailInner() {
     setActiveChapter(live[0]);
   }, [saga, activeChapter]);
 
-  // 骰子滚动期：数字快速跳动 + 木击声（不知道结果——等它判定的爽感）
+  // 骰子滚动期：木击声跟着翻滚节奏响（不知道结果——等它落定的爽感）
   useEffect(() => {
     if (!dice?.rolling) return;
-    const t = setInterval(() => {
-      setDiceTick(1 + Math.floor(Math.random() * 100));
-      gameAudio.rollTick();
-    }, 90);
+    const t = setInterval(() => gameAudio.rollTick(), 90);
     return () => clearInterval(t);
   }, [dice?.rolling]);
 
@@ -1243,6 +1252,11 @@ function SagaDetailInner() {
     if (!p) return;
     const startedAt = Date.now();
     gameAudio.rollStart();
+    // 没声音多半是总开关被关了（存本机）——掷骰时提醒一次，别让人对着哑巴界面猜
+    if (gameAudio.getMuted() && !mutedHintRef.current) {
+      mutedHintRef.current = true;
+      toastSubtle("没有声音：顶栏「乐 · 关」被关着，点一下就开");
+    }
     try {
       const res = await fetch("/api/game/roll", {
         method: "POST",
@@ -1266,7 +1280,8 @@ function SagaDetailInner() {
         return;
       }
       // 滚动动画至少走一小段再定格：请求本身已经耗时，不再死等 1.6 秒
-      const wait = Math.max(380, 1150 - (Date.now() - startedAt));
+      // 至少让抛入 + 翻滚走完一轮，落定才看得清（请求本身耗时也算进去）
+      const wait = Math.max(900, 1350 - (Date.now() - startedAt));
       setTimeout(() => {
         gameAudio.rollReveal(String(data.label || ""));
         setDice({
@@ -2583,13 +2598,13 @@ function SagaDetailInner() {
           >
             乐 · {audioOn === null ? "…" : audioOn ? "开" : "关"}
           </button>
-          {/* 战斗/切磋：把这一场单独拉出来推演，不打断正文 */}
+          {/* 战录：切磋入口在人物卡（⚔），正文打起来自动接战；这里只回看 */}
           <button
-            onClick={() => void chooseSpar()}
+            onClick={openLastBattle}
             className="zm-topctl"
-            title="战斗或切磋：把一场交锋单独拉出来，按角色本事一轮一轮推演，打完以卡片接在正文最后"
+            title="战斗记录：回看已经打过的战斗与切磋推演"
           >
-            <Icon name="zap" size={11} /> 切磋
+            <Icon name="swords" size={11} /> 战录{battles.length > 0 ? ` ${battles.length}` : ""}
           </button>
           {/* 重骰难度档：简单=无限重骰 / 困难=3 次 / 真实=不可重骰 */}
           {saga.rollMode === "tabletop" && (
@@ -3863,11 +3878,20 @@ function SagaDetailInner() {
             </ul>
           )}
 
-          {/* 底栏只留一个人物志入口：行装 / 互动 已在书口，重复入口会让右栏变乱 */}
+          {/* 底栏：人物志 + 结束本章（2026-12-05 用户令：收束入口放在人物志旁边） */}
           <div className="zm-side-ops">
             <button onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }} title="我的人物志：状态 / 背包 / 能力">
               人物志
             </button>
+            {status === "playing" && (
+              <button
+                onClick={() => void endChapter()}
+                disabled={endingChapter}
+                title="结束本章：AI 自动为这一章写 2-3 段收尾，然后归档。收尾看完本章就不能再写，直接进下一章"
+              >
+                {endingChapter ? "写收尾…" : "结束本章"}
+              </button>
+            )}
           </div>
         </aside>
 
@@ -4350,36 +4374,32 @@ function SagaDetailInner() {
             </p>
             {dice.rolling ? (
               <>
-                <div className="dice-wheel rolling">
-                  <span className="dice-ring" />
-                  <span className="dice-ring inner" />
-                  <span className="dice-num">{diceTick}</span>
-                  <span className="dice-wheel-sub">d100</span>
-                </div>
-                <p className="dice-hint">骰子还在滚……</p>
+                <DiceCubes3D rolling d100={0} />
+                <p className="dice-hint">两枚骰子正在骰盘里翻滚……</p>
+                <p className="dice-subhint">十位与个位落定，才揭晓这件事的走向</p>
               </>
             ) : dice.result ? (() => {
               const label = dice.result.label;
               const bad = label === "失败" || label === "大失败";
-              const great = label === "大成功";
               const mid = label === "勉强成功";
               const tone = bad ? "bad" : mid ? "mid" : "good";
-              const hp = label === "大失败" ? -14 : label === "失败" ? -8 : mid ? -3 : great ? 3 : 1;
-              const sp = label === "大失败" ? -9 : label === "失败" ? -5 : mid ? -2 : great ? 2 : 0;
+              const rate = dice.result.successRate ?? 55;
+              const lucky = label === "大成功";
+              const disaster = label === "大失败";
               return (
                 <>
-                  <div className={`dice-wheel result ${tone}`}>
-                    <span className="dice-ring" />
-                    <span className="dice-ring inner" />
-                    <span className="dice-num">{dice.result.d100}</span>
-                    <span className="dice-wheel-sub">目标 {dice.result.successRate ?? "?"}%</span>
+                  <DiceCubes3D rolling={false} d100={dice.result.d100} />
+                  <div className={`dice-equation ${tone}`}>
+                    <span className="roll">{dice.result.d100 === 100 ? "00" : dice.result.d100}</span>
+                    <span className="cmp">{lucky ? "≤" : disaster ? "≥" : dice.result.d100 <= rate ? "≤" : ">"}</span>
+                    <span className="target">{lucky ? "10" : disaster ? "96" : `${rate}%`}</span>
+                    <span className={`eq ${tone}`}>{lucky ? "金区" : disaster ? "大凶" : dice.result.d100 <= rate ? "成功" : "失败"}</span>
                   </div>
+                  <DiceGauge d100={dice.result.d100} successRate={rate} />
+                  <p className="dice-rule-sentence">{explainRoll(dice.result.d100, rate, label)}</p>
                   <p className={`dice-verdict ${tone}`}>{label}</p>
+                  {dice.result.d100 === 100 ? <p className="dice-subhint">两骰 00 记作 100</p> : null}
                   {dice.result.note ? <p className="dice-note">{dice.result.note}</p> : null}
-                  <div className="dice-impact">
-                    <span className="hp">体力 {hp > 0 ? `+${hp}` : hp}</span>
-                    <span className="sp">精神 {sp > 0 ? `+${sp}` : sp}</span>
-                  </div>
                   {dice.result.stages && dice.result.stages.length > 0 ? (
                     <div className="dice-stages">
                       <span className="dice-stages-label">此 事 要 走 的 几 步</span>

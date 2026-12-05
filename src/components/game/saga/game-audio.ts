@@ -74,6 +74,9 @@ const TRACK_KEY = "nf-bgm-track";
 /** 一首曲牌时长：到点自动换下一首 */
 const SONG_SECONDS = 48;
 
+/** 真实骰子音效（Kenney Casino Audio · CC0 1.0，无版权风险） */
+const DICE_SFX = ["/audio/sfx/dice-throw-1.wav", "/audio/sfx/dice-throw-2.wav"];
+
 class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -93,6 +96,8 @@ class GameAudio {
   private songIndex = 0;
   private songStartedAt = 0;
   private trackChoice = "cycle"; // cycle | 曲牌 id
+  /** 骰子采样预载池（真实音效，合成兜底） */
+  private sfxEls = new Map<string, HTMLAudioElement>();
 
   constructor() {
     if (typeof window === "undefined") return;
@@ -165,12 +170,18 @@ class GameAudio {
     this.armed = true;
     const unlock = () => {
       this.ensureCtx();
+      // 有真实骰子采样就预热（解锁手势内才能顺利出声）
+      this.warmSfx();
       if (this.mode && !this.muted) this.startScheduler();
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
+      window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("wheel", unlock);
     };
     window.addEventListener("pointerdown", unlock, { once: true });
     window.addEventListener("keydown", unlock, { once: true });
+    window.addEventListener("touchstart", unlock, { once: true, passive: true });
+    window.addEventListener("wheel", unlock, { once: true, passive: true });
   }
 
   start(mode: BgmMode = "game") {
@@ -212,11 +223,51 @@ class GameAudio {
     }, ms);
   }
 
-  // ── 骰子音效（sfx 总线，声音更大） ───────────────────────
+  // ── 骰子音效：真实采样优先，合成兜底 ─────────────────────
+
+  /** 解锁后预载骰子采样（首次播放不卡） */
+  private warmSfx() {
+    if (typeof window === "undefined") return;
+    for (const src of DICE_SFX) {
+      if (this.sfxEls.has(src)) continue;
+      try {
+        const el = new Audio(src);
+        el.preload = "auto";
+        el.volume = 0;
+        this.sfxEls.set(src, el);
+      } catch { /* 隐私模式等，合成兜底 */ }
+    }
+  }
+
+  private rollLoopEl: HTMLAudioElement | null = null;
+
+  private stopRollLoop() {
+    if (this.rollLoopEl) {
+      try {
+        this.rollLoopEl.pause();
+        this.rollLoopEl.currentTime = 0;
+      } catch { /* ignore */ }
+      this.rollLoopEl = null;
+    }
+  }
 
   rollStart() {
     this.duckBgm(2000);
     const ctx = this.ensureCtx();
+    this.warmSfx();
+    // 真实采样循环播放（文件缺失/播放失败 → 合成兜底）
+    if (!this.muted && DICE_SFX.length > 0) {
+      this.stopRollLoop();
+      const el = this.sfxEls.get(DICE_SFX[Math.floor(Math.random() * DICE_SFX.length)]);
+      if (el) {
+        try {
+          el.loop = true;
+          el.volume = Math.min(0.85, this.volume * 1.15);
+          el.currentTime = 0;
+          void el.play().then(() => { this.rollLoopEl = el; }).catch(() => { /* 合成兜底 */ });
+        } catch { /* 合成兜底 */ }
+      }
+    }
     if (!ctx || this.muted) return;
     const t = ctx.currentTime;
     this.wood(t, 190, 0.24, 0.34);
@@ -224,6 +275,7 @@ class GameAudio {
   }
 
   rollTick() {
+    if (this.rollLoopEl) return; // 真实采样在响，不再叠合成木击
     const ctx = this.ensureCtx();
     if (!ctx || this.muted) return;
     const now = ctx.currentTime;
@@ -233,9 +285,22 @@ class GameAudio {
   }
 
   rollReveal(label: string) {
+    this.stopRollLoop();
     const ctx = this.ensureCtx();
+    // 落定击声：真实采样一次性播放
+    if (!this.muted && DICE_SFX.length > 0) {
+      const el = this.sfxEls.get(DICE_SFX[Math.floor(Math.random() * DICE_SFX.length)]);
+      if (el) {
+        try {
+          el.loop = false;
+          el.volume = Math.min(0.9, this.volume * 1.25);
+          el.currentTime = 0;
+          void el.play().catch(() => { /* 合成兜底 */ });
+        } catch { /* 合成兜底 */ }
+      }
+    }
     if (!ctx || this.muted) return;
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + 0.06; // 稍让开采样击声的头部
     this.duckBgm(1300);
     if (label === "大成功") {
       this.gong(t, 2.1, 0.5);
