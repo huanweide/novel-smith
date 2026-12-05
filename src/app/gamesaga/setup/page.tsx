@@ -384,7 +384,7 @@ function WorldSetupInner() {
     // 换一批＝用户明确否掉了上一批。要求给新的、侧重不同，但不为凑数硬给三张。
     const text = `换一批「${WORLD_SETUP_LABELS[currentStep]}」。${hint ? `\n用户补充：${hint}\n` : ""}
 硬性要求：
-1. 给 1-3 张全新的卡，标题和思路都不要沿用上一批（上一批内容我在上一条消息里给你了）。
+1. 给 3 张全新的卡；用户点名几张就给几张（5 张就 5 张），标题和思路都不要沿用上一批（上一批内容我在上一条消息里给你了）。
 2. 每张侧重点真的不同：可以一张偏稳、一张偏狠/有反转、一张另辟蹊径；只有一个完整方向时就只给一张。
 3. 不要为了显得深刻就往黑、往长、往复杂里凑；用户要什么就给什么，别强迫你自己的逻辑。
 4. 正文最多两句，把具体设定写在卡上，不要正文一大段、卡里一句空话。`;
@@ -654,7 +654,7 @@ function WorldSetupInner() {
             没收下＝不采用，不重复硬推。写在最显眼处，不用去猜。 */}
         <div className="border-t border-[var(--nv-border-2)] px-4 py-1.5 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
           <span className="text-[var(--nv-creative)]">流程：</span>
-          聊清楚 → AI 出卡 → 点「收下这张」才算数。没收下的不记进来，也不会重复推给你。
+          聊清楚 → AI 每轮都给卡 → 点「收下这张」才算数。没收下的不记进来，也不会重复推给你。
         </div>
       </header>
 
@@ -717,7 +717,7 @@ function WorldSetupInner() {
             hideModeSwitch
             userBubbleColor="#F6EFE1"
             kicker="WORLD · 世界设定"
-            guide="先聊清楚世界怎么运转、有哪些人；聊到能用了，AI 会把规则、人物和已经发生过的事做成卡。"
+            guide="先聊清楚世界怎么运转、有哪些人；每轮都会给你卡，聊到能用了就收下。"
           />
         </section>
 

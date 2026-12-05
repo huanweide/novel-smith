@@ -61,7 +61,7 @@ export function ChatPanel({
   draftKey = DRAFT_KEY,
   userBubbleColor,
   kicker = "EXPLORE · 小说探讨",
-  guide = "不用先想好世界观。说一个画面、一句台词、一条规矩，AI 会接着往下问；聊到能用了，它给你几张能直接收下的卡。",
+  guide = "不用先想好世界观。说一个画面、一句台词、一条规矩，AI 每轮都会把能用的做成卡；收下才是你的。",
 }: Props) {
   const L = labels ?? STEP_LABELS;
   const P = prompts ?? STEP_PROMPTS;
@@ -266,7 +266,7 @@ export function ChatPanel({
               // 有卡的回复：正文只做注释，超过两行就收住，避免「正文一大段 + 一模一样的卡」
               const msgKey = msg.id || String(i);
               const hasCards = !isUser && (msg.cards?.length ?? 0) > 0;
-              const textLong = hasCards && msg.content.length > 88;
+              const textLong = hasCards && msg.content.length > 60;
               const textOpen = !!expandedText[msgKey];
               // 只有卡、没有解释时，不摆一个「……」的空正文——卡直接就是回答
               const hideText = hasCards && (!msg.content.trim() || /^[….。\s]+$/.test(msg.content));
@@ -677,7 +677,7 @@ function CardRow({
  * 有卡的回复只留一小段：优先在句末收住，别把半句话切断。
  * 卡才是主体，正文在这里只是「这批卡解决什么」的注释。
  */
-function clipText(text: string, limit = 88): string {
+function clipText(text: string, limit = 60): string {
   if (text.length <= limit) return text;
   const cut = text.slice(0, limit);
   const stop = Math.max(

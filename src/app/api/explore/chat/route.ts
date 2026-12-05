@@ -120,8 +120,8 @@ export async function POST(req: NextRequest) {
       model,
       messages: messages as any,
       temperature: 0.85,
-      // 探讨一轮 = 1-3 张卡 + 两句解释：给太多额度只会换来长篇废话和更久的等待
-      maxTokens: 2048,
+      // 默认 1-3 张卡、正文 ≤60 字；作者点名 5 张时也要放得下
+      maxTokens: 4096,
     });
 
     // 检查是否被内容过滤拦截
@@ -243,8 +243,8 @@ async function handleChatStream(input: StreamInput): Promise<Response> {
             model,
             messages: messages as any,
             temperature: 0.85,
-            // 卡片优先 + 正文 ≤60 字：额度收紧，既减少废话也缩短首字等待
-            maxTokens: 2048,
+            // 默认 1-3 张卡、正文 ≤60 字；作者点名 5 张时也要放得下
+            maxTokens: 4096,
             role: "explore",
             signal: input.signal,
           })) {
@@ -291,16 +291,17 @@ async function handleChatStream(input: StreamInput): Promise<Response> {
         let cards = collectCards(raw, currentStep);
         let reply = finalizeChatText(shown, cards.length > 0);
 
-        // 只有“明确写了 ADOPT 却一张都没解析出来”才补一次格式修复。
-        // 模型完全没给标记时，collectCards 的自然语言兜底仍可能救回方案；两者都没有就不额外烧调用。
-        if (needsCardFormatRepair(raw, cards.length, aborted)) {
+        // 用户令（2026-12-05「必定出卡」）：模型爱把整段设定写成正文、却不打 ADOPT 标记。
+        // 只检测「写了标记但没解析出来」救不回来；正文有足够内容时也必须再提取一次卡。
+        const missingCards = !aborted && cards.length === 0 && raw.trim().length > 60;
+        if (needsCardFormatRepair(raw, cards.length, aborted) || missingCards) {
           try {
-            send("warn", { message: "卡片格式不完整，正在自动整理…" });
+            send("warn", { message: missingCards ? "这段设定还没做成卡，正在整理…" : "卡片格式不完整，正在自动整理…" });
             const repaired = await client.chat({
               model,
               messages: buildCardRepairMessages(raw, currentStep) as any,
               temperature: 0.2,
-              maxTokens: 1600,
+              maxTokens: 2400,
               role: "explore",
               signal: input.signal,
             });

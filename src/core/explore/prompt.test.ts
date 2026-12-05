@@ -19,18 +19,26 @@ describe("探讨模式提示词：自由讨论 + 资产缺口 + 短格式契约"
     }
   });
 
-  it("先理解用户话语，不强制按步骤或立刻出卡", () => {
+  it("每轮必须出卡，但先理解用户话语、不强制按步骤", () => {
     const prompt = buildExploreSystemPrompt();
     expect(prompt).toContain("先理解作者这句话想解决什么");
-    expect(prompt).toContain("作者只是在聊、在问、在比较时不要硬出卡");
+    expect(prompt).toContain("每一轮回复都必须带 1 张以上标准卡");
+    expect(prompt).toContain("不要用提问代替出卡");
     expect(prompt).not.toContain("一开口就给 <ADOPT> 卡");
     expect(prompt).not.toContain("每轮必出卡");
   });
 
-  it("信息不足时允许只问一个问题，不允许伪造三张空卡", () => {
+  it("信息不足时给方向卡，不出空卡", () => {
     const prompt = buildExploreSystemPrompt();
-    expect(prompt).toContain("只问一个最关键的问题");
-    expect(prompt).toContain("不要宣称“三张新卡”");
+    expect(prompt).toContain("信息不足时给“方向卡/候选卡”");
+    expect(prompt).toContain("不要只问问题、不要输出空卡");
+  });
+
+  it("用户点名几张就给几张，5 张就 5 张", () => {
+    const prompt = buildExploreSystemPrompt();
+    expect(prompt).toContain("作者点名要几张就给几张");
+    expect(prompt).toContain("他说 5 张就给 5 张");
+    expect(prompt).toContain("不要说“最多三张”，也不要少给");
   });
 
   it("话题决定卡类型：说规则只出规则卡，说人物才出人物卡", () => {
@@ -43,10 +51,10 @@ describe("探讨模式提示词：自由讨论 + 资产缺口 + 短格式契约"
 
   it("卡是主体：正文最多两句，不复述卡，先卡后文", () => {
     const prompt = buildExploreSystemPrompt();
-    expect(prompt).toContain("卡是主体，正文只是注释");
+    expect(prompt).toContain("铁律：每一轮都必须出卡");
     expect(prompt).toContain("正文最多 2 句、合计不超过 60 字");
-    expect(prompt).toContain("顺序上先出卡");
-    expect(prompt).toContain("不复述卡的内容");
+    expect(prompt).toContain("顺序：先出卡");
+    expect(prompt).toContain("不要复述卡的内容");
   });
 
   it("没收下的卡视为不采用：不重复推、不换皮再推", () => {

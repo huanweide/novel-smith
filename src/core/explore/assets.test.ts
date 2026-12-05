@@ -68,9 +68,8 @@ describe("已选资产类型与缺口", () => {
     expect(prompt).toContain("可能还缺的故事资产");
     expect(prompt).toContain("作者可以跳过任何维度");
     expect(prompt).toContain("不质疑、不说教、不审判");
-    expect(prompt).toContain("建议阶段只说明");
-    expect(prompt).toContain("此时不要输出 ADOPT 卡");
-    expect(prompt).toContain("作者只是在聊、在问、在比较时不要硬出卡");
+    expect(prompt).toContain("把“怎么改”做成卡");
+    expect(prompt).toContain("每一轮回复都必须带 1 张以上标准卡");
   });
 });
 
