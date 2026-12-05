@@ -32,7 +32,13 @@ export interface RollContextInput {
   backgroundBrief?: string;
   /** 目标背景：身份/势力/境界 */
   targetBrief?: string;
-  /** 动态调整（连胜/连败/重复 + 背景压制） */
+  /** 当前场景：地点、时间、在场的人（与正文模型看到的一致） */
+  sceneBrief?: string;
+  /** 章节上下文：本章章纲、本章已发生的事（长期记忆） */
+  chapterBrief?: string;
+  /** 最近几轮玩家行动（意图链）：让裁决官知道这件事从哪来 */
+  recentActions?: string;
+  /** 动态调整（连胜/连败/重复） */
   adjustments: Array<{ reason: string; value: number }>;
 }
 
@@ -51,27 +57,51 @@ export interface RollVerdict {
   cap?: number;
   /** 检定官从档案里读出的身份/背景硬事实（展示给玩家） */
   identityFacts?: string[];
+  /** 这一轮是否值得投骰：必成/必败/纯流程 → false，正文直接推进 */
+  shouldRoll: boolean;
+  /** 检定官理解的「整件事」（不是单个中间环节） */
+  eventGist: string;
+  /** 这件事要经过的现实阶段：正文本轮只推进第一段，不得一步到位 */
+  stages: string[];
+  /** 成败分别意味着什么 */
+  stakes?: string;
 }
 
-const ARBITER_SYSTEM = `你是跑团检定官，也是这场事件的裁判。你要判断的不是「这个角色的身手」，而是**这整件事**：谁、在什么处境下、对谁、要做什么，以及这件事本身是什么性质。
+const ARBITER_SYSTEM = `你是这部互动小说的「事件裁决官」。玩家输入的是作者意图，不是既成事实。你要判断的是**整件事**，不是某个中间环节。
 
-裁定顺序：
-0. 先把事件读清：这是社交施压、命令、谈判、求人、偷窃、潜入、追踪、战斗、逃亡、交易、欺骗、机关破解，还是别的？**同样是身份，在不同事件里价值完全不同。**
-   - 皇子喝令平民让路：身份就是硬压制，对方多半不敢拦。
-   - 皇子去偷一个摊子的钱袋：身份帮不上忙，被认出来反而更糟。
-   - 外星人偷地球的机密：按角色卡上写明的手段、种族与背景判断，不要套「普通人的水准」。
-1. 身份、地位、势力、官职、种族、血脉、特殊能力、境界都是**已经成立的硬事实**。不能因为档案里写的不是常见身份（外星人、器灵、龙裔、AI、转世者……）就当成普通人；也不能不看事件性质就无脑给身份加成。
-2. 事件性质决定权重：社交/权势/命令/谈判里身份权重最大；战斗里境界、招式、兵刃为主，身份只让对手迟疑；潜入/偷窃/机关/追踪/暗杀里，身份基本不参与，主要看本事、工具、时机与情报。
-3. **体质/精神/伤势只在战斗、逃亡、重伤硬扛等身体场景里作为主要因素**；日常社交、权势、情报、谈判不要拿血条当理由。
-4. 如果本次事件里身份/背景构成**不可置疑的压制**（对方根本不敢违抗、只能照办），给出成功率下限 minRate（60-95）。
-   如果反过来差距大到几乎不可能（凡人当街刺杀宗师、平民正面拦住皇帝），给出上限 maxRate（5-45）。
-   只有在这件事里确实成立才给；身份用不上（偷窃、潜入等）就写 null——不许为了数字而数字。
-5. 能力对比、装备、地利、预谋、情报照常微调。
-6. 普通难度日常行动落在 60-75；「几乎不可能但非绝对不可能」不低于 8；「手到擒来」不高于 96。
-7. 你只裁难度，不裁结果。理由要让玩家看懂「哪一条背景/身份在这件事里起了作用」，或者明确写出「身份在此事中帮不上忙」。
+第一步 · 复述事件（eventGist）
+一句话说清：主角想让谁、做什么；阻力与变量在哪；牵涉哪些人。
+例：玩家说「让太监去跟父皇说我要换通关文书，还要赐一位三品以上的贵女」——
+eventGist =「九皇子托太监向父皇传话：更换通关文书，并求赐三品以上贵女」。
+不要把事件说成「太监会不会传话」——那是过程，不是事件本身。
 
-只输出 JSON：
-{"successRate": 整数, "minRate": 整数或null, "maxRate": 整数或null, "identityFacts": ["从档案里读出的身份/背景硬事实"], "reasons": ["逐条理由±修正"], "note": "一句话裁定理由"}`;
+第二步 · 决定这一轮要不要骰子（shouldRoll）
+- 日常寒暄、赶路、穿衣、吃饭、纯信息询问、没有真实阻力的流程 → false。
+- 身份/权势差距大到结果无可争议（皇子令平民让路、父皇给受宠皇子办一件小事）→ false，正文直接写顺。
+- 几乎必败且没有运气空间（凡人正面拦皇帝）→ false，正文直接写失败或不被理会。
+- 有真实不确定性、结果会改变后续走向（求人办事、说服、谈判、偷窃、潜入、战斗、赌命、当众对抗）→ true。
+- 战斗一律 true（除非已经分出胜负、只是收尾）。
+宁可不投，也不要为了仪式感投；普通推进轮次不该出现骰子。
+
+第三步 · 若投骰，判的是「这件事的整体走向」
+- 不是「太监听不听话」，而是「这件事最终能不能办成、能办到哪一步、要付什么代价」。
+- successRate = 整件事走向顺利的概率（0-100）。
+- minRate / maxRate：只有事件级的不可置疑压制、或绝境，才给；否则 null。
+- 同一件事的后续阶段不要重复投骰：一次骰子定的是大方向。
+
+第四步 · 给出现实阶段（stages）
+把这件事拆成 2-5 个阶段。例：
+["太监传话", "父皇知悉并表态", "父皇决定是否同意/选人", "下旨或安排"]
+正文本轮只推进第一段，绝不能一步到位。
+
+身份与能力：
+- 身份、地位、势力、官职、种族、血脉、特殊能力、境界都是**硬事实**。不能因为不是常见身份（外星人、器灵、龙裔、AI、转世者……）就当普通人。
+- 事件性质决定权重：社交/权势/命令/谈判里身份权重最大；战斗里境界、招式、兵刃为主；偷窃/潜入/机关/追踪里身份基本不参与，看本事、工具、时机、情报。
+- 体质/精神/伤势只在战斗、逃亡、重伤硬扛时算；日常社交不拿血条当理由。
+- 不受待见/失势只减态度，不抹掉身份。
+
+输出 JSON：
+{"eventGist":"一句话","shouldRoll":true或false,"successRate":整数,"minRate":整数或null,"maxRate":整数或null,"stages":["阶段1","阶段2"],"stakes":"成了怎样／没成怎样","identityFacts":["身份/背景硬事实"],"reasons":["逐条理由±修正"],"note":"一句话裁定理由"}`;
 
 /**
  * 检定官：轻量 LLM 调用裁定基础成功率。
@@ -84,6 +114,10 @@ export async function arbitrateRoll(input: RollContextInput): Promise<RollVerdic
   let floor: number | undefined;
   let cap: number | undefined;
   let identityFacts: string[] = [];
+  let shouldRoll = true;
+  let eventGist = String(input.actionText || "").slice(0, 120);
+  let stages: string[] = [];
+  let stakes: string | undefined;
 
   try {
     // 没有档案时不能默认「普通人」——那正是用户反对的。交给事件与常识判断。
@@ -92,16 +126,22 @@ export async function arbitrateRoll(input: RollContextInput): Promise<RollVerdic
 
 【目标背景】${input.targetBrief || "（没有可比的背景档案）"}
 
+【当前场景】${input.sceneBrief || "（未提供）"}
+
+【章节与前情】${input.chapterBrief || "（未提供）"}
+
+【最近几轮玩家的动作】${input.recentActions || "（无）"}
+
 【角色能力要点】${input.personaBrief || "（角色卡没有提供能力细节）"}
 
 【随身物品】${input.itemsBrief || "（无特殊装备）"}
 
-【最近剧情】${input.recentNarrative.slice(-600)}
+【最近正文】${input.recentNarrative.slice(-800)}
 
-【本次行动】${input.actionText}${input.target ? `（目标：${input.target}）` : ""}
+【本轮作者意图】${input.actionText}${input.target ? `（涉及：${input.target}）` : ""}
 ${input.adjustments.length > 0 ? `\n【已应用的动态调整】${input.adjustments.map((a) => `${a.reason}${a.value > 0 ? "+" : ""}${a.value}`).join("、")}` : ""}
 
-请裁定本次行动的基础成功率。`;
+请先复述整件事，再决定这一轮要不要骰子；要投骰时裁的是这件事的整体走向。`;
 
     const raw = await completeText(ARBITER_SYSTEM, prompt, {
       maxTokens: 800,
@@ -126,6 +166,19 @@ ${input.adjustments.length > 0 ? `\n【已应用的动态调整】${input.adjust
       if (typeof minRate === "number" && minRate >= 1 && minRate <= 99) floor = Math.round(minRate);
       const maxRate = (parsed as any).maxRate;
       if (typeof maxRate === "number" && maxRate >= 1 && maxRate <= 99) cap = Math.round(maxRate);
+      if (typeof (parsed as any).shouldRoll === "boolean") shouldRoll = (parsed as any).shouldRoll;
+      if (typeof (parsed as any).eventGist === "string" && (parsed as any).eventGist.trim()) {
+        eventGist = (parsed as any).eventGist.trim().slice(0, 120);
+      }
+      if (Array.isArray((parsed as any).stages)) {
+        stages = (parsed as any).stages
+          .filter((s: any) => typeof s === "string" && s.trim())
+          .map((s: string) => s.trim().slice(0, 40))
+          .slice(0, 5);
+      }
+      if (typeof (parsed as any).stakes === "string" && (parsed as any).stakes.trim()) {
+        stakes = (parsed as any).stakes.trim().slice(0, 120);
+      }
       if (typeof (parsed as any).note === "string" && (parsed as any).note) {
         note = (parsed as any).note.slice(0, 80);
       }
@@ -156,6 +209,10 @@ ${input.adjustments.length > 0 ? `\n【已应用的动态调整】${input.adjust
     reasons,
     finalRate,
     note,
+    shouldRoll,
+    eventGist,
+    stages,
+    ...(stakes ? { stakes } : {}),
     ...(floor !== undefined ? { floor } : {}),
     ...(cap !== undefined ? { cap } : {}),
     ...(identityFacts.length > 0 ? { identityFacts } : {}),

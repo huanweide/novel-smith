@@ -1401,7 +1401,13 @@ async function* runLockedTurn(
       if (c?.line) userPromptBase += `\n\n${c.line}`;
     }
 
-    if (narrativeMode !== "god" && sagaRoll?.rollMode === "tabletop" && isConfrontationalAction(input.actionType, input.actionText)) {
+    /**
+     * 事件裁决结果优先：前端已经投过骰（preRolled），就必须注入正文——
+     * 不能再拿关键词表拦一道。否则「让太监传话」这类投了骰的事件
+     * 到引擎这里会被当成普通行动，骰子白投、正文也不知道大方向。
+     */
+    const hasPreRoll = !!(input.preRolled && typeof input.preRolled.d100 === "number" && typeof input.preRolled.successRate === "number");
+    if (narrativeMode !== "god" && sagaRoll?.rollMode === "tabletop" && !input.skipRoll && (hasPreRoll || isConfrontationalAction(input.actionType, input.actionText))) {
       // 行动指纹（重复检测）
       const actionKey = `${input.actionType}|${(input.actionText || "").slice(0, 40)}|${input.target ?? ""}`;
       const prevStats: RollStats = (sagaRoll.rollStats as any) || { winStreak: 0, loseStreak: 0, lastKey: "", repeatCount: 0 };
@@ -1409,12 +1415,19 @@ async function* runLockedTurn(
       let d100: number;
       let finalRate: number;
       let reasons: string[];
+      // 事件级信息：这件事是什么、分几步、成败含义（正文本轮只推进第一段）
+      let eventGist = String(input.actionText || "").slice(0, 120);
+      let eventStages: string[] = [];
+      let eventStakes = "";
 
-      if (input.preRolled && typeof input.preRolled.d100 === "number" && typeof input.preRolled.successRate === "number") {
+      if (hasPreRoll) {
         // 两段式第二段：采用前端掷定的结果
-        d100 = input.preRolled.d100;
-        finalRate = Math.max(1, Math.min(99, Math.round(input.preRolled.successRate)));
-        reasons = input.preRolled.reasons || [];
+        d100 = input.preRolled!.d100;
+        finalRate = Math.max(1, Math.min(99, Math.round(input.preRolled!.successRate)));
+        reasons = input.preRolled!.reasons || [];
+        if (input.preRolled!.eventGist) eventGist = input.preRolled!.eventGist;
+        if (Array.isArray(input.preRolled!.stages)) eventStages = input.preRolled!.stages;
+        if (input.preRolled!.stakes) eventStakes = input.preRolled!.stakes;
       } else {
         // 旧路径（无预掷）：检定官在本请求内裁定+掷骰
         const adjustments = computeAdjustments(prevStats, actionKey);
@@ -1454,6 +1467,15 @@ async function* runLockedTurn(
           personaBrief,
           backgroundBrief: personaBrief,
           targetBrief: sheetBrief(targetSheet),
+          sceneBrief: [
+            ctx.entities?.length ? `上一刻在场：${ctx.entities.slice(0, 10).map((e: any) => e.name).filter(Boolean).join("、")}` : "",
+            ctx.sagaMeta?.worldTime ? `游戏内时间：${ctx.sagaMeta.worldTime}` : "",
+          ].filter(Boolean).join("；"),
+          chapterBrief: [
+            ctx.chapterTitle ? `本章：${ctx.chapterTitle}` : "",
+            ctx.outline ? `章纲：${String(ctx.outline).slice(0, 400)}` : "",
+          ].filter(Boolean).join("\n"),
+          recentActions: ctx.previousTurns.slice(-3).map((t) => `第${t.round}轮玩家意图：${String(t.playerAction || "").slice(0, 120)}`).join("\n"),
           recentNarrative,
           itemsBrief,
           adjustments,
@@ -1462,17 +1484,35 @@ async function* runLockedTurn(
         // 成功率与事件性上下限都在检定官内部完成（按整件事判断，不按身份分类表）
         finalRate = verdict.finalRate;
         reasons = verdict.reasons;
+        eventGist = verdict.eventGist || eventGist;
+        eventStages = verdict.stages || [];
+        eventStakes = verdict.stakes || "";
       }
 
       const judged = judgeRoll(d100, finalRate);
-      // 尝试律：骰子只裁「这一步顺不顺」，不裁「整件事成没成」。
-      // 旧文案写「既定结果，必须如实演绎，不得更改」= 把过程钉成结局，是黑箱的源头之一。
+      /**
+       * 事件走向检定（2026-12-05 用户令）：
+       * 骰子裁的是「这件事的大方向」，不是某一句台词、某一个环节。
+       * 但正文绝不能一步到位——上奏只写到父皇知悉，求人只写到对方表态。
+       */
+      const tierLine = judged.key === "critical_success"
+        ? "这件事意外地顺，还带出一点额外的助力"
+        : judged.key === "success"
+          ? "这件事整体走向顺利，阻力没有真正挡住"
+          : judged.key === "partial"
+            ? "这件事能往前推，但会露出代价、破绽或留下尾巴"
+            : judged.key === "fail"
+              ? "这件事被挡了回来：对方不接、不办，或者条件谈不拢"
+              : "这件事弄巧成拙，当场出现难堪或反噬";
       rollBlock = [
-        `\n\n【本步检定（只是这一步的处境，不是整件事的结局）】`,
-        `检定：d100=${d100}，成功率=${finalRate}%（${rateLabel(finalRate)}）→ ${judged.label}。`,
-        reasons.length > 0 ? `难度依据：${reasons.join("；")}。` : ``,
-        `要求：${judged.key === "critical_success" ? "这一步格外顺，还带出一点意外" : judged.key === "success" ? "这一步顺利" : judged.key === "partial" ? "勉强推进，但露出可见代价或破绽" : judged.key === "fail" ? "这一步受阻、被挡了回来" : "这一步弄巧成拙，当场露了形"}。把它写成尝试过程里的一个转折：先写手怎么动、对方怎么应，再让局势往这个方向偏；**照尝试律把后面的余地留出来，不许一句话宣布成败、不许写死任何人**。整件事是否落定，由你在正文里写不写 RESULT| 行决定。`,
-      ].join("");
+        `\n\n【事件走向检定——判的是这件事的大方向，不是某句台词】`,
+        eventGist ? `这件事是：${eventGist}` : ``,
+        eventStages.length > 0 ? `现实阶段：${eventStages.join(" → ")}。本轮只推进到第一段，不许一步到位。` : `现实阶段：本轮只推进到第一个真实反应，不许一步到位。`,
+        `检定：d100=${d100}，整体成功率=${finalRate}%（${rateLabel(finalRate)}）→ ${judged.label}。`,
+        eventStakes ? `成败含义：${eventStakes}` : ``,
+        reasons.length > 0 ? `判定依据：${reasons.join("；")}。` : ``,
+        `要求：${tierLine}。正文先写主角以什么身份、什么语气把意图说出来或做出来，再写对方按自己的立场、人设与利益如何回应（答应、犹豫、讨价还价、拒绝并给出理由），以及在场其他人的反应。**本轮不得宣布整件事办完**：上奏只写到父皇知悉并表态，求人只写到对方回应，提亲只写到对方家里接不接。后续阶段留给下一轮。`,
+      ].filter(Boolean).join("\n");
 
       yield {
         type: "roll",

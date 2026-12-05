@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/components/ui/icons";
 import { ThemeToggle, THEMES, applyTheme, type ThemeId } from "@/components/ui/ThemeToggle";
 import { Switch } from "@/components/ui/switch";
 import { loadCustomBannedWords, saveCustomBannedWords, DEFAULT_BANNED_WORDS } from "@/lib/banned-words";
+import { gameAudio, MUSIC_SONGS } from "@/components/game/saga/game-audio";
 import { useShortcutHelp } from "@/components/ShortcutProvider";
 
 interface ProviderDef {
@@ -88,6 +89,27 @@ export default function SettingsPage() {
       if (v === "auto" || v === "panel" || v === "silent") setPostGenMode(v);
     } catch { /* ignore */ }
   }, []);
+  // 声音（2026-12-05）：BGM 开关 / 音量 / 自动轮播或固定曲目，与游戏页共用同一份设置
+  const [bgmOn, setBgmOn] = useState(true);
+  const [bgmVolume, setBgmVolume] = useState(0.5);
+  const [bgmTrack, setBgmTrack] = useState("cycle");
+  useEffect(() => {
+    setBgmOn(!gameAudio.getMuted());
+    setBgmVolume(gameAudio.getVolume());
+    setBgmTrack(gameAudio.getTrackChoice());
+  }, []);
+  const changeBgmOn = (v: boolean) => {
+    setBgmOn(v);
+    gameAudio.setMuted(!v);
+  };
+  const changeBgmVolume = (v: number) => {
+    setBgmVolume(v);
+    gameAudio.setVolume(v);
+  };
+  const changeBgmTrack = (id: string) => {
+    setBgmTrack(id);
+    gameAudio.setTrackChoice(id);
+  };
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
   const [bannedSaved, setBannedSaved] = useState(false);
@@ -714,6 +736,68 @@ export default function SettingsPage() {
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 声音与氛围（2026-12-05）：BGM 开关 / 音量 / 轮播或固定曲目 */}
+        <section>
+          <SectionHeader icon="radio">声音与氛围</SectionHeader>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-[var(--nv-text-primary)]">背景音乐与音效</div>
+                <div className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                  写作与游戏时播放古风 BGM；投骰子会自动压低 BGM，让骰声更清楚；战斗切换剑声与战鼓，发现物品/线索只给很轻的一声，不会频繁响。
+                </div>
+              </div>
+              <Switch checked={bgmOn} onCheckedChange={changeBgmOn} size="md" className="shrink-0" />
+            </div>
+
+            <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium text-[var(--nv-text-primary)]">音量</span>
+                <span className="text-xs tabular-nums text-[var(--nv-text-tertiary)]">{Math.round(bgmVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(bgmVolume * 100)}
+                onChange={(e) => changeBgmVolume(Number(e.target.value) / 100)}
+                className="mt-3 w-full accent-[var(--nv-primary)]"
+                aria-label="背景音乐音量"
+              />
+            </div>
+
+            <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5">
+              <div className="text-sm font-medium text-[var(--nv-text-primary)]">曲目</div>
+              <div className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                默认一首约 48 秒，播完自动换下一首；也可以固定一首循环。战斗时会自动切到剑鸣与战鼓。
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {[{ id: "cycle", title: "自动轮播" }, ...MUSIC_SONGS].map((t) => {
+                  const active = bgmTrack === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => changeBgmTrack(t.id)}
+                      aria-pressed={active}
+                      className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                        active
+                          ? "border-[var(--nv-primary)] bg-[var(--nv-primary-soft)] text-[var(--nv-text-primary)]"
+                          : "border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)]"
+                      }`}
+                    >
+                      {active ? "✓ " : ""}{t.title}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                曲牌为内置合成（古筝拨弦 / 长笛 / 低音 / 战鼓）：无需联网、没有版权问题，Electron 离线也能播。
+              </p>
             </div>
           </div>
         </section>

@@ -1189,6 +1189,124 @@
 .dice-reroll:hover { border-color: var(--zm-zhu); color: var(--zm-zhu); }
 .dice-real { font-family: var(--zm-kai); font-size: 10px; color: #A4967D; }
 
+/* ── 事件裁决卡（2026-12-05）：先说明「这件事是什么」，再给骰子 ── */
+.dice-event {
+  max-width: 94%;
+  margin: -4px auto 0;
+  font-family: var(--zm-kai);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  color: #5E503B;
+}
+.dice-event.is-muted { color: #9A8A70; letter-spacing: 0.06em; }
+.dice-note {
+  margin: -6px 0 0;
+  font-family: var(--zm-kai);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: center;
+  color: #7A6A50;
+}
+.dice-stages {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(126, 104, 72, 0.32);
+}
+.dice-stages-label {
+  font-family: var(--zm-kai);
+  font-size: 9.5px;
+  letter-spacing: 0.32em;
+  color: #8B7C64;
+}
+.dice-stages-list { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+.dice-stages-list span {
+  padding: 2px 8px;
+  border: 1px solid rgba(126, 104, 72, 0.26);
+  border-radius: 999px;
+  font-family: var(--zm-kai);
+  font-size: 10.5px;
+  color: #8B7C64;
+}
+.dice-stages-list span.is-current {
+  color: #9B3A2C;
+  border-color: rgba(155, 58, 44, 0.5);
+  background: rgba(155, 58, 44, 0.07);
+}
+.dice-stages small { font-family: var(--zm-kai); font-size: 9.5px; color: #A4967D; }
+.dice-stakes {
+  max-width: 92%;
+  margin: 0;
+  font-family: var(--zm-kai);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  color: #6B5E48;
+}
+
+/* 滚动：呼吸光 + 数字轻颤 + 扩散脉冲——等待本身要有张力 */
+.dice-wheel.rolling { animation: dice-breathe 0.72s ease-in-out infinite; }
+@keyframes dice-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(34, 59, 51, 0); }
+  50% { box-shadow: 0 0 48px 7px rgba(34, 59, 51, 0.16); }
+}
+.dice-wheel.rolling .dice-num { filter: blur(0.9px); animation: dice-jitter 0.09s steps(2) infinite; }
+@keyframes dice-jitter {
+  0% { transform: translateY(-1.2px); }
+  100% { transform: translateY(1.2px); }
+}
+.dice-wheel.rolling::after {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  border: 1px solid rgba(34, 59, 51, 0.25);
+  animation: dice-pulse 0.85s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes dice-pulse {
+  0% { transform: scale(0.86); opacity: 0.75; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+
+/* 定格：冲击环 + 卡片按档位泛光 */
+.dice-wheel.result::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(155, 58, 44, 0.5);
+  animation: dice-shock 0.62s ease-out both;
+  pointer-events: none;
+}
+@keyframes dice-shock {
+  0% { transform: scale(0.9); opacity: 0.9; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+.dice-card[data-tone="good"] {
+  box-shadow: 0 50px 120px -36px rgba(0, 0, 0, 0.68), 0 0 0 6px rgba(34, 59, 51, 0.1), 0 0 92px -8px rgba(34, 59, 51, 0.32);
+}
+.dice-card[data-tone="good"] .dice-wheel.result::after { border-color: rgba(34, 59, 51, 0.5); }
+.dice-card[data-tone="mid"] {
+  box-shadow: 0 50px 120px -36px rgba(0, 0, 0, 0.68), 0 0 0 6px rgba(138, 106, 34, 0.1), 0 0 92px -8px rgba(138, 106, 34, 0.28);
+}
+.dice-card[data-tone="mid"] .dice-wheel.result::after { border-color: rgba(138, 106, 34, 0.5); }
+.dice-card[data-tone="bad"] {
+  box-shadow: 0 50px 120px -36px rgba(0, 0, 0, 0.68), 0 0 0 6px rgba(155, 58, 44, 0.12), 0 0 92px -8px rgba(155, 58, 44, 0.34);
+}
+.dice-card[data-tone="bad"] .dice-wheel.result { animation: dice-hit 0.34s ease-out both; }
+@keyframes dice-hit {
+  0% { transform: translateX(0); }
+  22% { transform: translateX(-6px); }
+  44% { transform: translateX(5px); }
+  66% { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+
 /* ── 背包网格（2026-11-26 参考鬼谷物品页）：一格一件，类别色边、数量角标、悬停出操作。
    不写数值、不编稀有度——只有物名、数量、状态。 ── */
 .bp-cats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }

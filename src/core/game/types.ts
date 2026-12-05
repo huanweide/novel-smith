@@ -126,11 +126,22 @@ export interface GameActionInput {
   light?: boolean;
   targetItem?: string;      // 如果用物品，目标物品名
   target?: string;          // 行动目标：本次交互针对的角色/生物/势力/物品名（目标指定，阿游 R-目标）
+  /**
+   * 事件裁决官已判定「此事无需投骰」（必成/必败/纯流程）。
+   * 引擎据此跳过旧的关键词检定路径，避免前端跳过之后引擎又偷偷掷一次。
+   */
+  skipRoll?: boolean;
   /** 两段式判定：前端已掷的骰（/api/game/roll），引擎直接采用不重掷（AI 只演不判） */
   preRolled?: {
     d100: number;
     successRate: number;
     reasons?: string[];
+    /** 事件裁决官理解的整件事（不是单个中间环节） */
+    eventGist?: string;
+    /** 这件事的现实阶段：正文本轮只推进第一段 */
+    stages?: string[];
+    /** 成败分别意味着什么 */
+    stakes?: string;
   };
   /** 探查通道（人物卡：打量/打听/感知/追底细）——引擎据此注入「这一眼能看见什么」的硬规则 */
   inspectChannel?: "observe" | "inquire" | "sense" | "background";

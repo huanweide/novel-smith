@@ -41,7 +41,8 @@ import { Button } from "@/components/ui/button";
 import { LoadingDots } from "@/components/ui/States";
 import { Modal } from "@/components/ui/Modal";
 import { confirmDialog, promptDialog, toastError, toastSuccess, toastInfo, toastSubtle } from "@/components/ui/toast";
-import { isConfrontationalAction } from "@/core/game/game-prompts";
+// 事件裁决交给检定官（/api/game/roll）：前端只排除「明显不是事件」的日常推进类型。
+import { gameAudio } from "@/components/game/saga/game-audio";
 import { applyFrontendItemChanges } from "@/core/game/reconcile";
 import { shouldEnterCompare } from "@/lib/compare-mode";
 import { normalizeClock, type WorldClock } from "@/core/game/world-clock";
@@ -169,7 +170,21 @@ interface TurnRec {
 /** 两段式骰子浮层状态 */
 interface DiceState {
   rolling: boolean;
-  result: { d100: number; label: string; successRate: number; reasons: string[]; rerollsLeft: number; rerollMax: number } | null;
+  result: {
+    d100: number;
+    label: string;
+    successRate: number;
+    reasons: string[];
+    rerollsLeft: number;
+    rerollMax: number;
+    /** 裁决官理解的整件事（不是某个中间环节） */
+    eventGist?: string;
+    /** 这件事的现实阶段：本轮只推进第一段 */
+    stages?: string[];
+    /** 成败分别意味着什么 */
+    stakes?: string;
+    note?: string;
+  } | null;
 }
 
 const LEFT_TABS = [
@@ -413,6 +428,9 @@ function SagaDetailInner() {
   // 两段式骰子浮层（悬浮动画 + 重骰 + 继续）
   const [dice, setDice] = useState<DiceState | null>(null);
   const [diceTick, setDiceTick] = useState(0);
+  // BGM / 音效总开关（持久化在 gameAudio 里，设置页用同一个键）。
+  // 先 null、挂载后再读，避免 SSR 默认「开」把用户已关掉的设置覆盖回去。
+  const [audioOn, setAudioOn] = useState<boolean | null>(null);
   // ── 战斗 / 切磋模块（2026-12-05）：独立于正文流，结束后以卡片接在正文最后 ──
   const [battles, setBattles] = useState<BattleRecord[]>([]);
   const [activeBattle, setActiveBattle] = useState<BattleRecord | null>(null);
@@ -690,7 +708,6 @@ function SagaDetailInner() {
   const [discoveries, setDiscoveries] = useState<Array<{ id: number; label: string; kind?: DiscoveryKind }>>([]);
   const [newItemKeys, setNewItemKeys] = useState<Set<string>>(new Set());
   const newItemKeysRef = useRef<Set<string>>(new Set());
-  const audioCtxRef = useRef<AudioContext | null>(null);
   // 及时演算扫描缓冲：token 流按行解析 NE|/CI| 标记（不完整行留在缓冲）
   const markBufRef = useRef("");
   const firedMarksRef = useRef<Set<string>>(new Set());
@@ -790,12 +807,32 @@ function SagaDetailInner() {
     setActiveChapter(live[0]);
   }, [saga, activeChapter]);
 
-  // 骰子滚动期：数字快速跳动（不知道结果——等它判定的爽感）
+  // 骰子滚动期：数字快速跳动 + 木击声（不知道结果——等它判定的爽感）
   useEffect(() => {
     if (!dice?.rolling) return;
-    const t = setInterval(() => setDiceTick(1 + Math.floor(Math.random() * 100)), 90);
+    const t = setInterval(() => {
+      setDiceTick(1 + Math.floor(Math.random() * 100));
+      gameAudio.rollTick();
+    }, 90);
     return () => clearInterval(t);
   }, [dice?.rolling]);
+
+  // 游戏页 BGM：进入时古风，战斗打开时切战鼓；离开页面停止
+  useEffect(() => {
+    gameAudio.arm();
+    gameAudio.start("game");
+    return () => gameAudio.stop();
+  }, []);
+  useEffect(() => {
+    setAudioOn(!gameAudio.getMuted());
+  }, []);
+  useEffect(() => {
+    if (audioOn === null) return;
+    gameAudio.setMuted(!audioOn);
+  }, [audioOn]);
+  useEffect(() => {
+    gameAudio.setMode(activeBattle ? "battle" : "game");
+  }, [activeBattle]);
 
   /**
    * 视觉验收用：?demo=dice 直接摆一张落定的检定卡。
@@ -818,30 +855,9 @@ function SagaDetailInner() {
     });
   }, []);
 
-  // 物品获得提示音（WebAudio，首次用户手势后可用）
+  // 物品获得提示音：走统一音频引擎（同样受限频保护，不吵）
   const playItemChime = useCallback(() => {
-    try {
-      if (!audioCtxRef.current) {
-        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        audioCtxRef.current = new AC();
-      }
-      const ac = audioCtxRef.current;
-      if (ac.state === "suspended") void ac.resume();
-      const o = ac.createOscillator();
-      const g = ac.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(740, ac.currentTime);
-      o.frequency.exponentialRampToValueAtTime(1180, ac.currentTime + 0.12);
-      g.gain.setValueAtTime(0.0001, ac.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.16, ac.currentTime + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.34);
-      o.connect(g);
-      g.connect(ac.destination);
-      o.start();
-      o.stop(ac.currentTime + 0.36);
-    } catch {
-      /* 静默：部分浏览器禁用音频时不影响游戏 */
-    }
+    gameAudio.discoverChime("item");
   }, []);
 
   /**
@@ -850,6 +866,8 @@ function SagaDetailInner() {
    * 限流 6 条——一次涌十来个会盖住正文；旧条先出，新条在后（不准挤掉正文焦点）。
    */
   const fireDiscovery = useCallback((label: string, kind?: DiscoveryKind) => {
+    // 发现类轻音效：限频在音频引擎里做（1.5 秒内只响一次），不吵
+    if (kind) gameAudio.discoverChime(kind === "item" ? "item" : kind === "relation" ? "person" : "insight");
     const id = ++discoveryIdRef.current;
     setDiscoveries((prev) => [...prev, { id, label, kind }].slice(-6));
     // 显示一会后可消失：4 秒（略长于旧 3.2s，够读完一行，又不留残影）
@@ -1186,7 +1204,11 @@ function SagaDetailInner() {
   ) => {
     if (!sessionId || status !== "playing") return;
     // 上帝/GM 视角不掷骰：没有"我在冒险"，编排里的成败由 AI 按戏剧性演（也避免上帝给自己作弊）
-    if (saga?.narrativeMode !== "god" && saga?.rollMode === "tabletop" && isConfrontationalAction(actionType, actionText)) {
+    // 日常推进（选项/观察/休息/空过）不送裁决；其余行动交给裁决官判断「这件事该不该有骰子」，
+    // 不再用关键词表决定——「让太监去传话」这种不含打斗词的事件同样可能值得投。
+    // declare=作者权声明事实，不可被骰子否定；其余日常推进也不送裁决
+    const routine = actionType === "option" || actionType === "observe" || actionType === "rest" || actionType === "pass" || actionType === "declare";
+    if (saga?.narrativeMode !== "god" && saga?.rollMode === "tabletop" && !routine) {
       pendingActionRef.current = { actionType, actionText, selectedOption, extra };
       setDice({ rolling: true, result: null });
       await doRoll(false);
@@ -1215,28 +1237,54 @@ function SagaDetailInner() {
     setCustomInput("");
   };
 
-  // ── 掷骰（第一段）：/api/game/roll，动画 1.6s 后揭晓；isReroll 消耗次数 ──
+  // ── 事件裁决（第一段）：/api/game/roll 先判「这件事值不值得投骰」，再给整体走向 ──
   const doRoll = async (isReroll: boolean) => {
     const p = pendingActionRef.current;
     if (!p) return;
+    const startedAt = Date.now();
+    gameAudio.rollStart();
     try {
       const res = await fetch("/api/game/roll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sagaId, actionType: p.actionType, actionText: p.actionText, isReroll }),
+        body: JSON.stringify({
+          sagaId,
+          sessionId,
+          actionType: p.actionType,
+          actionText: p.actionText,
+          target: p.extra?.target,
+          isReroll,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "掷骰失败");
       if (data.skipped) {
-        // 非对抗/自由模式兜底：直接叙事
+        // 必成/必败/纯流程：裁决官判定不需要骰子，正文直接推进
         setDice(null);
-        await runAction(p.actionType, p.actionText, p.selectedOption, undefined, p.extra);
+        if (data.eventGist) toastInfo(`此事无需检定：${data.eventGist}`);
+        await runAction(p.actionType, p.actionText, p.selectedOption, undefined, p.extra, true);
         return;
       }
-      // 悬浮动画 1.6 秒后揭晓（期间页面完全可操作）
+      // 滚动动画至少走一小段再定格：请求本身已经耗时，不再死等 1.6 秒
+      const wait = Math.max(380, 1150 - (Date.now() - startedAt));
       setTimeout(() => {
-        setDice({ rolling: false, result: { d100: data.d100, label: data.label, successRate: data.successRate, reasons: data.reasons || [], rerollsLeft: data.rerollsLeft, rerollMax: data.rerollMax } });
-      }, 1600);
+        gameAudio.rollReveal(String(data.label || ""));
+        setDice({
+          rolling: false,
+          result: {
+            d100: data.d100,
+            label: data.label,
+            successRate: data.successRate,
+            reasons: data.reasons || [],
+            rerollsLeft: data.rerollsLeft,
+            rerollMax: data.rerollMax,
+            eventGist: data.eventGist,
+            stages: Array.isArray(data.stages) ? data.stages : [],
+            stakes: data.stakes,
+            note: data.note,
+          },
+        });
+      }, wait);
     } catch (e: any) {
       if (isSessionEndedError(e?.message)) {
         void markSessionEnded();
@@ -1261,7 +1309,20 @@ function SagaDetailInner() {
     if (!p || !d) return;
     pendingActionRef.current = null;
     setDice(null);
-    await runAction(p.actionType, p.actionText, p.selectedOption, { d100: d.d100, successRate: d.successRate, reasons: d.reasons }, p.extra);
+    await runAction(
+      p.actionType,
+      p.actionText,
+      p.selectedOption,
+      {
+        d100: d.d100,
+        successRate: d.successRate,
+        reasons: d.reasons,
+        eventGist: d.eventGist,
+        stages: d.stages,
+        stakes: d.stakes,
+      },
+      p.extra,
+    );
   };
 
   // ── 执行行动（第二段本体）──
@@ -1269,7 +1330,7 @@ function SagaDetailInner() {
     actionType: string,
     actionText: string,
     selectedOption: number | undefined,
-    preRolled: { d100: number; successRate: number; reasons?: string[] } | undefined,
+    preRolled: { d100: number; successRate: number; reasons?: string[]; eventGist?: string; stages?: string[]; stakes?: string } | undefined,
     extra?: {
     target?: string;
     targetItem?: string;
@@ -1277,7 +1338,9 @@ function SagaDetailInner() {
     worldOp?: { kind: "use" | "discard"; item: string; owner?: string };
     travelTo?: string;
     costPeriods?: number;
-  }
+  },
+    /** 裁决官已判定无需投骰：告诉引擎不要再用关键词补掷一次 */
+    skipRoll?: boolean,
   ) => {
     if (!sessionId || status !== "playing") return;
     setBlocked(null);
@@ -1294,7 +1357,7 @@ function SagaDetailInner() {
       const res = await fetch("/api/game/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, actionType, actionText, selectedOption, preRolled, ...(extra || {}) }),
+        body: JSON.stringify({ sessionId, actionType, actionText, selectedOption, preRolled, ...(skipRoll ? { skipRoll: true } : {}), ...(extra || {}) }),
         signal: controller.signal,
       });
       if (!res.ok) {
@@ -2511,6 +2574,15 @@ function SagaDetailInner() {
             <option value="free">自由叙事（无骰子）</option>
             <option value="tabletop">跑团检定（对抗掷骰）</option>
           </select>
+          {/* 古风 BGM / 音效开关（设置页也可调音量） */}
+          <button
+            onClick={() => setAudioOn((v) => !v)}
+            className="zm-topctl"
+            aria-pressed={audioOn === true}
+            title="古风背景乐与骰子/战斗音效开关（设置页可调音量）"
+          >
+            乐 · {audioOn === null ? "…" : audioOn ? "开" : "关"}
+          </button>
           {/* 战斗/切磋：把这一场单独拉出来推演，不打断正文 */}
           <button
             onClick={() => void chooseSpar()}
@@ -4259,8 +4331,23 @@ function SagaDetailInner() {
           体力/精神是权重，也是结果的一部分：卡里直接给出这一掷的消耗。 ── */}
       {dice && (
         <div className="dice-stage" data-dice-state={dice.rolling ? "rolling" : "result"}>
-          <div className="dice-card" onClick={(e) => e.stopPropagation()}>
-            <p className="dice-eyebrow">检 定 · 命 运 投 掷</p>
+          <div
+            className="dice-card"
+            data-tone={
+              dice.result
+                ? dice.result.label === "失败" || dice.result.label === "大失败"
+                  ? "bad"
+                  : dice.result.label === "勉强成功"
+                    ? "mid"
+                    : "good"
+                : "rolling"
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="dice-eyebrow">事 件 裁 决 · 命 运 投 掷</p>
+            <p className={`dice-event${dice.result?.eventGist ? "" : " is-muted"}`}>
+              {dice.result?.eventGist || (dice.rolling ? "裁决官正在权衡此事的走向……" : "查看这一轮会怎么演")}
+            </p>
             {dice.rolling ? (
               <>
                 <div className="dice-wheel rolling">
@@ -4288,10 +4375,25 @@ function SagaDetailInner() {
                     <span className="dice-wheel-sub">目标 {dice.result.successRate ?? "?"}%</span>
                   </div>
                   <p className={`dice-verdict ${tone}`}>{label}</p>
+                  {dice.result.note ? <p className="dice-note">{dice.result.note}</p> : null}
                   <div className="dice-impact">
                     <span className="hp">体力 {hp > 0 ? `+${hp}` : hp}</span>
                     <span className="sp">精神 {sp > 0 ? `+${sp}` : sp}</span>
                   </div>
+                  {dice.result.stages && dice.result.stages.length > 0 ? (
+                    <div className="dice-stages">
+                      <span className="dice-stages-label">此 事 要 走 的 几 步</span>
+                      <div className="dice-stages-list">
+                        {dice.result.stages.map((s, i) => (
+                          <span key={i} className={i === 0 ? "is-current" : ""}>
+                            {i === 0 ? "本轮" : i + 1} · {s}
+                          </span>
+                        ))}
+                      </div>
+                      <small>本轮只推进第一步，不一步到位</small>
+                    </div>
+                  ) : null}
+                  {dice.result.stakes ? <p className="dice-stakes">{dice.result.stakes}</p> : null}
                   <div className="dice-detail">
                     <RollTracePanel
                       compact

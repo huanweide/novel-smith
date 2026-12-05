@@ -411,15 +411,17 @@ describe("isConfrontationalAction / rollTier —— 检定判定", () => {
     expect(rollTier(100).key).toBe("critical_success");
   });
 
-  it("检定约束块只裁本步、不把结果钉成结局（尝试律 2026-11-15）", () => {
+  it("检定约束块只裁事件大方向、不把结果钉成结局（尝试律 2026-11-15 / 事件级 2026-12-05）", () => {
     const d = buildRollDirective(87, rollTier(87));
     expect(d).toContain("d100 = 87");
     expect(d).toContain("成功");
     // 旧文案「既定结果，必须如实演绎」正是黑箱源头：骰子一掷，整件事结局钉死。
     expect(d).not.toContain("既定结果");
     expect(d).not.toContain("必须如实演绎");
-    expect(d).toContain("这一步");
-    expect(d).toContain("余地");
+    // 判的是整件事的大方向，不是某句台词；本轮只推进第一个真实反应
+    expect(d).toContain("大方向");
+    expect(d).toContain("第一个真实反应");
+    expect(d).toContain("不要一步办完");
   });
 });
 

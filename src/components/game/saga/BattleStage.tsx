@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
+import { gameAudio } from "@/components/game/saga/game-audio";
 import type { BattleMove, BattleRecord, BattleSide } from "@/core/game/battle-types";
 
 const SPARK_COLORS = ["#E4B863", "#D96C5F", "#6FB3D2", "#F1E2C2", "#9B7BD6"];
@@ -38,25 +39,8 @@ function avatarUrl(sagaId: string, name: string, v: number): string {
 }
 
 function playHitSound(intensity: number) {
-  try {
-    const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const power = Math.max(0.2, Math.min(1, intensity));
-    osc.type = power > 0.7 ? "sawtooth" : "triangle";
-    osc.frequency.setValueAtTime(150 + power * 60, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(48, ctx.currentTime + 0.1 + power * 0.12);
-    gain.gain.setValueAtTime(0.025 + power * 0.035, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16 + power * 0.12);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.2 + power * 0.15);
-    setTimeout(() => ctx.close().catch(() => null), 420);
-  } catch {
-    /* 浏览器不允许自动播放就算了 */
-  }
+  // 统一走游戏音频引擎：剑刃破空 + 金属相击 + 低频冲击，音量比 BGM 大
+  if (typeof window !== "undefined") gameAudio.clash(intensity);
 }
 
 function HpBar({ value, max, danger }: { value: number; max: number; danger?: boolean }) {

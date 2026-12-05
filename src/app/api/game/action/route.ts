@@ -19,7 +19,7 @@ import { sseError } from "@/lib/sse-error";
 
 export async function POST(req: Request) {
   const body = await req.json();
-  const { sessionId, actionType, actionText, selectedOption, targetItem, target, preRolled, declareText, scene, inspectChannel } = body;
+  const { sessionId, actionType, actionText, selectedOption, targetItem, target, preRolled, skipRoll, declareText, scene, inspectChannel } = body;
   // 世界层：玩家对自己背包 / 脚步的确定性操作。服务端只认白名单，别让前端塞任意 op 进来。
   const rawOp = body.worldOp;
   const worldOp = rawOp && (rawOp.kind === "use" || rawOp.kind === "discard") &&
@@ -135,6 +135,7 @@ export async function POST(req: Request) {
             targetItem,
             target,
             preRolled,
+            skipRoll,
             light,
             inspectChannel,
             worldOp,
