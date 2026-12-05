@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, useId } from "react";
 import Link from "next/link";
 import { BuildConfigPanel } from "@/components/explore/BuildConfigPanel";
 import { AdoptedContentPanel } from "@/components/explore/AdoptedContentPanel";
+import { itemsFromAnyBundle } from "@/core/transfer/world-setup-transfer";
 import { ChatPanel } from "@/components/explore/ChatPanel";
 import { StepProgress } from "@/components/explore/StepProgress";
 import { Icon } from "@/components/ui/icons";
@@ -560,6 +561,27 @@ export default function ExplorePage() {
     setImporting(true);
     try {
       const raw = JSON.parse(await file.text());
+      /**
+       * 跨模式 / 跨书导入（2026-12-05）：游戏本导出的 `novel-smith-world-setup`
+       * 也在这里吃。先转成已收设定卡，讨论模式里就能继续改、继续收卡、直接建书。
+       */
+      const bundle = itemsFromAnyBundle(raw);
+      if (bundle && raw?.kind !== EXPLORE_SNAPSHOT_KIND) {
+        if (!bundle.items.length) throw new Error("这个文件里没有可导入的设定");
+        setAdopted(bundle.items);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "agent" as const,
+            content: `已导入「${bundle.label}」的设定 ${bundle.items.length} 项（世界 / 角色 / 物品）。这些卡已经收下，可以直接在讨论里继续改；不满意就告诉我改哪张。`,
+          },
+        ]);
+        setCreatedProjectId(null);
+        setGeneratePreview([]);
+        lastSavedRef.current = "";
+        toastSubtle(`已导入「${bundle.label}」${bundle.items.length} 项设定`);
+        return;
+      }
       if (raw?.kind !== EXPLORE_SNAPSHOT_KIND) throw new Error("不是探讨结果文件（标识不匹配）");
       if (typeof raw.version !== "number" || raw.version > EXPLORE_SNAPSHOT_VERSION) {
         throw new Error("文件版本比当前应用新，请升级应用后再导入");

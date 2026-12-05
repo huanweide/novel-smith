@@ -30,6 +30,7 @@ import {
 } from "@/core/explore/types";
 import { stripAdoptBlocks } from "@/core/explore/adopt";
 import { adoptedFromCard, resolveAssetKind, ASSET_KIND_LABELS, findExistingAsset, mergeAssetRevision } from "@/core/explore/assets";
+import { itemsFromAnyBundle } from "@/core/transfer/world-setup-transfer";
 import {
   WORLD_SETUP_DIRECTION,
   WORLD_SETUP_LABELS,
@@ -503,6 +504,24 @@ function WorldSetupInner() {
     if (!file) return;
     try {
       const d = JSON.parse(await file.text());
+      /**
+       * 跨模式 / 跨书导入（2026-12-05）：小说探讨快照、游戏本导出的设定包
+       * 都能在这里吃——统一转成已收设定卡，不要求玩家先转格式。
+       */
+      const bundle = itemsFromAnyBundle(d);
+      if (bundle) {
+        if (!bundle.items.length) throw new Error("这个文件里没有可导入的设定");
+        setAdopted((prev) => {
+          const seen = new Set(prev.map((a) => `${a.title}::${a.content.slice(0, 120)}`));
+          return [
+            ...prev,
+            ...bundle.items.filter((i) => !seen.has(`${i.title}::${i.content.slice(0, 120)}`)),
+          ];
+        });
+        toastSuccess(`已导入「${bundle.label}」${bundle.items.length} 项设定`);
+        setOutlineOpen(false);
+        return;
+      }
       if (d?.kind !== EXPORT_KIND) throw new Error("不是世界设定导出文件");
       if (!Array.isArray(d.adopted)) throw new Error("文件里没有设定");
       setTitle(typeof d.title === "string" ? d.title : "");
