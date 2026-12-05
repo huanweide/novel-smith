@@ -358,6 +358,32 @@ class GameAudio {
     osc.stop(t + 0.3 + power * 0.15);
   }
 
+  /**
+   * 声音自检（2026-12-05 用户令）：
+   * 直接用媒体元素播放真实骰子采样——不走 Web Audio 合成，
+   * 这样能区分「合成没启动」和「浏览器/系统根本不出声」。
+   * 返回 ok=false 时带一句人能看懂的原因。
+   */
+  async testSound(): Promise<{ ok: boolean; reason?: string }> {
+    this.ensureCtx();
+    this.warmSfx();
+    const el = this.sfxEls.get(DICE_SFX[0]);
+    if (el) {
+      try {
+        el.loop = false;
+        el.volume = 0.95;
+        el.currentTime = 0;
+        await el.play();
+        return { ok: true };
+      } catch {
+        return { ok: false, reason: "浏览器拦截了播放：先点一下页面空白处再试" };
+      }
+    }
+    this.rollReveal("成功");
+    const running = this.ctx?.state === "running";
+    return running ? { ok: true } : { ok: false, reason: "音频上下文未解锁（需要一次点击/按键）" };
+  }
+
   /** 发现/获得经验：轻、短、限频（1.5 秒内只响一次） */
   discoverChime(kind: "item" | "person" | "insight" | "exp" = "insight") {
     const ctx = this.ensureCtx();

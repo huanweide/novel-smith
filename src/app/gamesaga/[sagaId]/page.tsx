@@ -432,6 +432,10 @@ function SagaDetailInner() {
   const [dice, setDice] = useState<DiceState | null>(null);
   /** 声音关闭提示：一次会话只提一次 */
   const mutedHintRef = useRef(false);
+  /** 3000 字自动收尾：记已收尾过的章节 id，同一章只触发一次 */
+  const autoEndRef = useRef<string | null>(null);
+  /** 超字数提示：同一章只提醒一次，给玩家「为什么马上要收尾」的迹象 */
+  const endHintRef = useRef<string | null>(null);
   // BGM / 音效总开关（持久化在 gameAudio 里，设置页用同一个键）。
   // 先 null、挂载后再读，避免 SSR 默认「开」把用户已关掉的设置覆盖回去。
   const [audioOn, setAudioOn] = useState<boolean | null>(null);
@@ -844,6 +848,15 @@ function SagaDetailInner() {
     const t = setInterval(() => gameAudio.rollTick(), 90);
     return () => clearInterval(t);
   }, [dice?.rolling]);
+
+  // 已超 3000 字：进入/刷新时给一次明确提示（下一轮行动会自动收尾）
+  useEffect(() => {
+    if (status !== "playing" || !activeChapter) return;
+    const key = activeChapter.id;
+    if (totalWords < 3000 || endHintRef.current === key) return;
+    endHintRef.current = key;
+    toastInfo("本章已超过 3000 字：再行动一轮会自动收尾归档，也可以点「结束本章」立即收尾");
+  }, [status, totalWords, activeChapter]);
 
   // 游戏页 BGM：进入时古风，战斗打开时切战鼓；离开页面停止
   useEffect(() => {
@@ -1429,7 +1442,19 @@ function SagaDetailInner() {
         // 后端权威状态：时钟与地点不靠前端推算，刷新/撤回都以后端为准
         if (done.clock) setClock(normalizeClock(done.clock));
         if (done.places) setPlaces(normalizePlaces(done.places));
+        const nextWords = totalWords + (done.wordCount || 0);
         setTotalWords((w) => w + (done.wordCount || 0));
+        /**
+         * 3000 字自动收尾（2026-12-05 用户令）：
+         * 「我都运行了 28 轮了，还是没有任何下一章或者停止的迹象」——
+         * 到线就不再多写：自动写收尾、归档、起章名，然后引导去下一章。
+         */
+        const chapterKey = activeChapter?.id || "session";
+        if (nextWords >= 3000 && autoEndRef.current !== chapterKey) {
+          autoEndRef.current = chapterKey;
+          toastInfo("本章已到 3000 字——自动收尾归档，起好章名后去下一章");
+          window.setTimeout(() => { void endChapter(true); }, 800);
+        }
         if (done.plotProgress) setPlotProgress(done.plotProgress);
         // 实体合并去重（与旧游戏模式同逻辑）
         setEntities((prev) => {
@@ -1785,11 +1810,13 @@ function SagaDetailInner() {
   };
 
   // ── 结束本章：AI 自动写收尾（2-3 段，按当前视角口径）→ 归档本章（想停下来时用）──
-  const endChapter = async () => {
+  const endChapter = async (auto = false) => {
     if (!sessionId) return;
     // 换掉原生 confirm（2026-11-27）：全站其余破坏性动作都走同一套纸本弹窗，
     // 这里弹系统框会突然变成操作系统语言，也挡不住误点「继续下一章」。
+    // auto=true：字数到线自动收尾，不再多问一次。
     if (
+      !auto &&
       !(await confirmDialog({
         title: "结束本章？",
         description:
@@ -2620,12 +2647,18 @@ function SagaDetailInner() {
           </select>
           {/* 古风 BGM / 音效开关（设置页也可调音量） */}
           <button
-            onClick={() => setAudioOn((v) => !v)}
+            onClick={async () => {
+              // 喇叭兼自检：点一下先开声音，再直接播一声；没声会说明原因
+              if (audioOn !== true) setAudioOn(true);
+              const r = await gameAudio.testSound();
+              if (r.ok) toastSuccess("已播放测试音——听到就说明声音正常");
+              else toastError(`没有声音：${r.reason || "音频未解锁"}`);
+            }}
             className="zm-topctl"
             aria-pressed={audioOn === true}
-            title="古风背景乐与骰子/战斗音效开关（设置页可调音量）"
+            title="喇叭：点一下开声音并播放测试音；没声会告诉你原因（设置页可调音量）"
           >
-            乐 · {audioOn === null ? "…" : audioOn ? "开" : "关"}
+            🔊 {audioOn === null ? "…" : audioOn ? "开" : "关"}
           </button>
           {/* 战录：切磋入口在人物卡（⚔），正文打起来自动接战；这里只回看 */}
           <button
@@ -3384,7 +3417,7 @@ function SagaDetailInner() {
                             重掷
                           </Button>
                           <Button
-                            onClick={endChapter}
+                            onClick={() => void endChapter()}
                             disabled={endingChapter}
                             className="btn-primary flex h-8 items-center gap-1 rounded-lg px-3.5 text-[13px] disabled:cursor-wait"
                             title="结束本章：AI 自动为这一章写 2-3 段收尾，然后归档（不丢正文）"
@@ -3445,7 +3478,7 @@ function SagaDetailInner() {
                     本章已到收束点（进度 100%）。点「结束本章」写收尾并归档，收尾能回看。
                   </span>
                   <button
-                    onClick={endChapter}
+                    onClick={() => void endChapter()}
                     disabled={endingChapter}
                     className="shrink-0 rounded-md bg-[var(--nv-creative)]/15 px-2 py-1 text-[10px] text-[var(--nv-creative)] transition-colors hover:bg-[var(--nv-creative)]/25 disabled:opacity-60"
                   >

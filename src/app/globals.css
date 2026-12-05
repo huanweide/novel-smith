@@ -3349,7 +3349,12 @@ html.theme-paper {
   .zm-side-tie-up { color: var(--zm-green, #223B34) !important; }
   .zm-side-tie-down { color: var(--zm-zhu, #9B3A2C) !important; opacity: 0.85; }
   .zm-side-broken { text-decoration: line-through; color: var(--zm-gray); }
-  .zm-side-ops { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: auto; padding-top: 16px; }
+  /* 底部入口钉住：近事列表再长也不能把「人物志 / 结束本章」推出视口或者盖住 */
+  .zm-side-ops {
+    position: sticky; bottom: -16px; z-index: 4;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: auto; padding: 12px 0 8px;
+    background: var(--zm-paper);
+  }
   .zm-side-ops button {
     padding: 8px 0; cursor: pointer;
     font-family: var(--zm-kai); font-size: 12px; color: var(--zm-gray);
