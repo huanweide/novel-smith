@@ -1550,11 +1550,18 @@
 .nf-hero-card > :nth-child(6) { animation-delay: 0.66s; }
 .nf-hero-card > :nth-child(7) { animation-delay: 0.74s; }
 .nf-hero-card > :nth-child(8) { animation-delay: 0.82s; }
-/* 逐字生成：每枚字符依次浮现（2026-12-05 用户令「渐进式文字生成」） */
-.nf-type-char { opacity: 0; animation: nf-char-in 0.2s linear forwards; }
-@keyframes nf-char-in { to { opacity: 1; } }
+/* 逐字生成：每个字从上方轻轻落下（2026-12-05 用户令「文字会一点点落下」） */
+.nf-type-char {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(-0.34em);
+  animation: nf-char-drop 0.34s cubic-bezier(0.22, 1.2, 0.36, 1) forwards;
+}
+@keyframes nf-char-drop {
+  to { opacity: 1; transform: translateY(0); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .nf-type-char { opacity: 1; animation: none; }
+  .nf-type-char { opacity: 1; transform: none; animation: none; }
 }
 .nf-hero-card-enter {
   display: block; margin-top: 12px;

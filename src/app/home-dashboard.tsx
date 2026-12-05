@@ -165,9 +165,9 @@ function WorldSampleCard({
         <span className="nf-hero-card-dice-t">d100 · 目标 65%</span>
       </div>
       <p className="nf-hero-card-foot">
-        <TypeIn text="「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来。」" delay={1350} step={26} />
+        <TypeIn text="「药铺的灯还亮着，掌柜把账本推过来。」" delay={1350} step={26} />
       </p>
-      <span className="nf-hero-card-enter">继续这条世界线 →</span>
+      <span className="nf-hero-card-enter">继续 →</span>
     </Link>
   );
 }
@@ -453,11 +453,20 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
             <span className="nf-ink-in inline-block" style={{ animationDelay: "600ms" }}>还是</span>
             <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "700ms" }}>走进去。</span>
           </h2>
-          <p className="nf-hero-rise nf-hero-sub mt-6 max-w-3xl text-lg leading-relaxed md:text-xl" style={{ animationDelay: "240ms" }}>
+          <p
+            className="nf-hero-rise nf-hero-sub mt-6 max-w-3xl text-[19px] leading-[1.95] md:text-[21px]"
+            style={{ animationDelay: "240ms", fontFamily: "var(--zm-song, serif)" }}
+          >
             <TypeIn
-              text="世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍。"
+              text="同一份人物、势力与力量体系。"
               delay={520}
-              step={16}
+              step={15}
+            />
+            <br className="hidden md:block" />
+            <TypeIn
+              text="写成书，是章纲与正文；走进去，是第一人称的后果。"
+              delay={760}
+              step={13}
             />
           </p>
 
@@ -475,13 +484,13 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 <span className="ml-auto font-mono text-[11px] tracking-[0.14em] text-[var(--nv-text-muted)]">01 · 小说模式</span>
               </span>
               <span className="mt-4 block text-[15px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                先和 AI 把世界聊透：世界观、主角、金手指、核心冲突、势力、力量体系、地图、情节脉络。
+                世界观、主角、冲突、势力、地图——先聊透，再动笔。
               </span>
               {/* 目录式清单：作者关心的是结构，所以这里摆的是流程，不是场景 */}
               <span className="mt-4 block flex-1 space-y-2 border-l border-[var(--nv-border-2)] pl-4 text-sm leading-relaxed text-[var(--nv-text-secondary)]">
-                <span className="block">章纲 —— 先定结构，再动笔</span>
-                <span className="block">正文 —— 逐章推进，续写与精修</span>
-                <span className="block">成稿 —— 一致性审查，导出 EPUB / DOCX</span>
+                <span className="block">章纲 · 先立结构</span>
+                <span className="block">正文 · 逐章推进</span>
+                <span className="block">成稿 · 审查后导出 EPUB / DOCX</span>
               </span>
               <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--nv-primary)]">
                 开始写 <Icon name="arrowRight" size={13} className="transition-[translate] group-hover:translate-x-0.5" />
@@ -511,8 +520,8 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 </span>
                 <span className="mt-4 block flex-1 text-[15px] leading-relaxed text-[var(--nv-text-tertiary)]">
                   {sagaPulse
-                    ? `${sagaPulse.count} 条世界线在等你继续；也可以重新设定一个新世界——规则、角色、事例故事都聊清楚再进去。`
-                    : "先把世界聊清楚——规则、势力、你扮演谁、已经发生过什么——再进去扮演一件事。开场照着这些写，不会把你扔进陌生地方。"}
+                    ? `${sagaPulse.count} 条世界线在等你；也可以新开一个世界。`
+                    : "先把规则、势力、你扮演谁聊清楚，再进去。"}
                 </span>
                 <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--nv-creative)]">
                   {sagaPulse ? "接着玩" : "现在就进去"}
@@ -524,16 +533,16 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
 
           {/* 次级入口：有稿子的人、想学结构的人——都归到小说这一边，不占门的位子 */}
           <div className="nf-hero-rise mt-5 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-sm text-[var(--nv-text-tertiary)]" style={{ animationDelay: "440ms" }}>
-            <span>手上有稿子？</span>
+            <span>有旧稿？</span>
             <button
               onClick={() => setNovelImportOpen(true)}
               className="inline-flex items-center gap-1 font-medium text-[var(--nv-accent)] hover:underline"
             >
-              <Icon name="upload" size={12} /> 导入小说继续写
+              <Icon name="upload" size={12} /> 导入续写
             </button>
             <span className="text-[var(--nv-text-muted)]" aria-hidden="true">·</span>
             <Link href="/dissect" className="inline-flex items-center gap-1 font-medium text-[var(--nv-text-secondary)] hover:text-[var(--nv-text-primary)]">
-              <Icon name="book" size={12} /> 拆一本书看结构
+              <Icon name="book" size={12} /> 拆书看结构
             </Link>
           </div>
 

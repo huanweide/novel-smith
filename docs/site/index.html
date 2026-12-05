@@ -149,13 +149,14 @@
     .hero-kicker,.hero h1,.hero-lead,.hero-sub,.pills,.hero-actions{animation:none}
   }
 
-  /* 截图破框 */
+  /* 截图破框：完整展示（2026-12-05 用户令「不要刻意只露一半文字」）。
+     原来固定 420px 高，把首页截图裁在副标题中间；现在按图片原比例铺满。 */
   .hero-shot{
     position:relative;margin:0 -18px;transform:translateY(30px);
-    height:clamp(240px,33vw,420px);overflow:hidden;border-radius:18px 18px 0 0;
+    overflow:hidden;border-radius:18px 18px 0 0;
   }
   .hero-shot img{
-    width:100%;height:auto;border-radius:18px 18px 0 0;
+    display:block;width:100%;height:auto;border-radius:18px 18px 0 0;
     border:1px solid rgba(255,255,255,.28);border-bottom:0;
     box-shadow:0 -20px 70px -30px rgba(0,0,0,.55);
   }
