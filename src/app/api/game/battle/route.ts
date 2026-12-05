@@ -179,6 +179,7 @@ ${sheetText}
 【推演规则】
 1. 一轮里双方各自出手一次（可以是一个招式、一件物品或一次连击），招式必须能对应角色卡的本事；档案没有的就写临场发挥/临时招式，不要凭空给绝世神功。
 2. 招式要有名字和来源感（功法/武器/物品/身法），写出动作过程与命中/格挡/闪避，再给体力变化。伤害 0-35；允许吸血、越战越勇、召唤领域、护体、毒、暗器等机制。
+   每一招必须给 tier：critical_success（大成功/暴击，20-35 伤害）、success（成功，8-19）、partial（勉强命中/被卸力，1-7）、fail（未命中/被挡，0）、critical_fail（弄巧成拙/露出破绽，0，且对方可能因此得势）。
 3. 体力变化要讲因果；没打中就是 0。受伤、消耗、被压制都要在正文里看得见。
 4. 允许意外：环境变化、旁观者惊呼/劝和/被误伤、第三方突袭。突袭的新人放进 newParticipants（必须是有名字的人），不要写进 moves。
 5. 不要写死结局：多数轮次停在未分胜负；只有一方全部体力归零、或明确收手，status 才是 finished，并在 result 里写一句结果。
@@ -188,7 +189,7 @@ ${sheetText}
 【只输出这个 JSON】
 {
   "moves": [
-    { "actor": "角色名", "side": "left", "move": "招式/物品名", "moveType": "skill|item|weapon|other", "text": "动作描写", "damage": 0, "effect": "可选：吸血/越战越勇/领域等" }
+    { "actor": "角色名", "side": "left", "move": "招式/物品名", "moveType": "skill|item|weapon|other", "text": "动作描写", "damage": 0, "tier": "critical_success|success|partial|fail|critical_fail", "effect": "可选：吸血/越战越勇/领域等" }
   ],
   "narration": "本轮交锋正文（2-5段）",
   "events": ["意外或旁观者反应，可空"],
@@ -211,13 +212,19 @@ ${sheetText}
         const actor = String(m?.actor || "").trim();
         const side: BattleSide = m?.side === "right" ? "right" : "left";
         if (!actor || ![...battle.left, ...battle.right].includes(actor)) return null;
+        const damage = Math.max(0, Math.min(35, Math.round(Number(m?.damage) || 0)));
+        const validTiers = ["critical_success", "success", "partial", "fail", "critical_fail"];
+        const tier = validTiers.includes(String(m?.tier))
+          ? (m.tier as BattleMove["tier"])
+          : damage >= 20 ? "critical_success" : damage >= 8 ? "success" : damage > 0 ? "partial" : "fail";
         return {
           actor,
           side,
           move: String(m?.move || "出手").slice(0, 40),
           moveType: ["skill", "item", "weapon", "other"].includes(m?.moveType) ? m.moveType : "other",
           text: String(m?.text || "").slice(0, 500),
-          damage: Math.max(0, Math.min(35, Math.round(Number(m?.damage) || 0))),
+          damage,
+          tier,
           effect: typeof m?.effect === "string" ? m.effect.slice(0, 80) : undefined,
         };
       })

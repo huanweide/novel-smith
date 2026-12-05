@@ -7,93 +7,141 @@
  * 左右两排参与者头像 + 体力条，中间一轮一轮的 LLM 推演正文，粒子与轻音效。
  * 它不改变战斗规则——招式、物品、意外、体力变化仍然是正文推演，
  * 只是把「这一场」从正文流里拿出来，让玩家看得爽、回看得见。
+ *
+ * 视觉触发判据（2026-12-05 优化）：
+ *   tier = critical_success → 金色暴击、重震、大量火花、伤害数字放大
+ *   tier = success          → 普通命中、一道刀光、少量火花
+ *   tier = partial          → 灰色"勉强"，轻震，火花很少
+ *   tier = fail             → 未命中，攻击方前冲落空、防御方侧闪
+ *   tier = critical_fail    → 红色破绽，攻击方踉跄、屏幕反向轻震
+ * 方向由 moves.side 决定：左方出手 → 左头像前冲、右侧受击、刀光向右。
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
-import type { BattleRecord } from "@/core/game/battle-types";
+import type { BattleMove, BattleRecord, BattleSide } from "@/core/game/battle-types";
 
 const SPARK_COLORS = ["#E4B863", "#D96C5F", "#6FB3D2", "#F1E2C2", "#9B7BD6"];
+
+type Tier = NonNullable<BattleMove["tier"]>;
+
+const TIER_META: Record<Tier, { label: string; color: string; rank: number; heavy: boolean }> = {
+  critical_success: { label: "大成功", color: "#E4B863", rank: 6, heavy: true },
+  success: { label: "命中", color: "#6FB3D2", rank: 5, heavy: false },
+  partial: { label: "勉强", color: "#A9A18F", rank: 4, heavy: false },
+  fail: { label: "未命中", color: "#8A8478", rank: 3, heavy: false },
+  critical_fail: { label: "破绽", color: "#D96C5F", rank: 2, heavy: true },
+};
 
 function avatarUrl(sagaId: string, name: string, v: number): string {
   return `/api/game/saga/${sagaId}/characters/avatar?name=${encodeURIComponent(name)}&v=${v}`;
 }
 
-function playHitSound() {
+function playHitSound(intensity: number) {
   try {
     const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
     if (!AC) return;
     const ctx = new AC();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(150, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(55, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.045, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+    const power = Math.max(0.2, Math.min(1, intensity));
+    osc.type = power > 0.7 ? "sawtooth" : "triangle";
+    osc.frequency.setValueAtTime(150 + power * 60, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(48, ctx.currentTime + 0.1 + power * 0.12);
+    gain.gain.setValueAtTime(0.025 + power * 0.035, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16 + power * 0.12);
     osc.connect(gain).connect(ctx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + 0.18);
-    setTimeout(() => ctx.close().catch(() => null), 350);
+    osc.stop(ctx.currentTime + 0.2 + power * 0.15);
+    setTimeout(() => ctx.close().catch(() => null), 420);
   } catch {
     /* 浏览器不允许自动播放就算了 */
   }
 }
 
-function HpBar({ value, max }: { value: number; max: number }) {
+function HpBar({ value, max, danger }: { value: number; max: number; danger?: boolean }) {
   const pct = Math.max(0, Math.min(100, max > 0 ? (value / max) * 100 : 0));
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--nv-surface-2)]">
+    <div className="battle-hp-track">
       <div
-        className="h-full rounded-full transition-[width] duration-500"
-        style={{
-          width: `${pct}%`,
-          background: pct <= 25 ? "var(--nv-danger)" : pct <= 50 ? "var(--nv-warning, #d9a441)" : "var(--nv-primary)",
-        }}
+        className={`battle-hp-fill ${danger ? "danger" : ""}`}
+        style={{ width: `${pct}%` }}
       />
     </div>
   );
 }
 
-function SideColumn({
-  sagaId, battle, side, version,
-}: {
-  sagaId: string;
-  battle: BattleRecord;
-  side: "left" | "right";
-  version: number;
-}) {
-  const names = side === "left" ? battle.left : battle.right;
-  const alive = names.filter((n) => (battle.hp[n] ?? 0) > 0);
-  const fallen = names.length - alive.length;
+function ParticleBurst({ heavy, tier }: { heavy: boolean; tier: Tier }) {
+  const count = heavy ? 40 : 22;
+  const colors = tier === "critical_fail"
+    ? ["#D96C5F", "#8A2E28", "#E4B863"]
+    : tier === "critical_success"
+      ? ["#E4B863", "#F1E2C2", "#D96C5F", "#FFE9A8"]
+      : SPARK_COLORS;
   return (
-    <div className={`flex w-36 shrink-0 flex-col gap-3 ${side === "right" ? "items-end" : "items-start"}`}>
-      <div className="text-[10px] tracking-[0.2em] text-[var(--nv-text-tertiary)]">
-        {side === "left" ? "此 方" : "对 方"}
-      </div>
-      {alive.map((name) => {
-        const hp = battle.hp[name] ?? 0;
-        const max = battle.maxHp[name] ?? 100;
+    <div className="battle-particles" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => {
+        const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.12;
+        const dist = (heavy ? 90 : 52) + ((i * 37) % (heavy ? 120 : 70));
         return (
-          <div key={name} className="w-full rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-abyss)] p-2">
-            <div className="mx-auto mb-1.5 h-14 w-14 overflow-hidden rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={avatarUrl(sagaId, name, version)}
-                alt={name}
-                className="h-full w-full object-cover"
-                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-              />
-            </div>
-            <div className="truncate text-center text-[11px] font-medium text-[var(--nv-text-primary)]">{name}</div>
-            <div className="mt-1 flex items-center justify-between text-[9px] text-[var(--nv-text-tertiary)]">
-              <span>体力</span><span>{hp}/{max}</span>
-            </div>
-            <div className="mt-1"><HpBar value={hp} max={max} /></div>
-          </div>
+          <span
+            key={i}
+            className="battle-spark-dot"
+            style={{
+              width: 3 + (i % 4),
+              height: 3 + (i % 4),
+              backgroundColor: colors[i % colors.length],
+              ["--dx" as any]: `${Math.cos(angle) * dist}px`,
+              ["--dy" as any]: `${Math.sin(angle) * dist - 20}px`,
+              animationDelay: `${(i % 7) * 14}ms`,
+            }}
+          />
         );
       })}
-      {fallen > 0 && <div className="text-[9px] text-[var(--nv-text-tertiary)]">已退场 {fallen} 人</div>}
+    </div>
+  );
+}
+
+function FighterCard({
+  sagaId, name, hp, max, side, version, fxKey, attacking, hit, stumble, lowMove,
+}: {
+  sagaId: string;
+  name: string;
+  hp: number;
+  max: number;
+  side: BattleSide;
+  version: number;
+  fxKey: number;
+  attacking: boolean;
+  hit: boolean;
+  stumble: boolean;
+  lowMove?: string;
+}) {
+  const pct = max > 0 ? hp / max : 0;
+  return (
+    <div className={`battle-fighter ${side}`}>
+      <div
+        key={`${fxKey}-${attacking}-${hit}-${stumble}`}
+        className={`battle-motion ${attacking ? "attacking" : ""} ${hit ? "is-hit" : ""} ${stumble ? "is-stumble" : ""}`}
+      >
+        <div className={`battle-portrait ${pct <= 0.25 ? "is-low" : ""}`}>
+          <span className="battle-portrait-initial">{name.slice(0, 1)}</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={avatarUrl(sagaId, name, version)}
+            alt={name}
+            className="battle-portrait-img"
+            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+          />
+          <span className="battle-side-aura" aria-hidden="true" />
+        </div>
+      </div>
+      <div className="battle-name">{name}</div>
+      {lowMove && <div className="battle-move-pill">{lowMove}</div>}
+      <div className="battle-hp-row">
+        <HpBar value={hp} max={max} danger={pct <= 0.25} />
+        <span className="battle-hp-num">{hp}<i>/{max}</i></span>
+      </div>
     </div>
   );
 }
@@ -112,7 +160,6 @@ export function BattleStage({
   const [busy, setBusy] = useState(false);
   const [auto, setAuto] = useState(false);
   const [sound, setSound] = useState(true);
-  const [burst, setBurst] = useState(0);
   const [error, setError] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -135,12 +182,14 @@ export function BattleStage({
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.battle) throw new Error(d.error || "推演失败");
-      apply(d.battle as BattleRecord);
-      setBurst((n) => n + 1);
-      if (sound) playHitSound();
-      if ((d.battle as BattleRecord).status !== "active") {
+      const next = d.battle as BattleRecord;
+      apply(next);
+      const latest = next.rounds[next.rounds.length - 1];
+      const maxDmg = Math.max(0, ...(latest?.moves || []).map((m) => m.damage || 0));
+      if (sound) playHitSound(maxDmg / 30);
+      if (next.status !== "active") {
         setAuto(false);
-        onFinished?.(d.battle as BattleRecord);
+        onFinished?.(next);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "推演失败");
@@ -162,16 +211,7 @@ export function BattleStage({
     if (el) el.scrollTop = el.scrollHeight;
   }, [battle.rounds.length]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { if (battleRef.current.status === "active") void stopAndClose(); else onClose(); }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onClose]);
-
-  const stopAndClose = async () => {
+  const stopAndClose = useCallback(async () => {
     const current = battleRef.current;
     if (current.status !== "active") { onClose(); return; }
     try {
@@ -184,153 +224,331 @@ export function BattleStage({
       if (d.battle) { apply(d.battle as BattleRecord); onFinished?.(d.battle as BattleRecord); }
     } catch { /* 退出不阻塞 */ }
     onClose();
+  }, [sagaId, apply, onFinished, onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { if (battleRef.current.status === "active") void stopAndClose(); else onClose(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose, stopAndClose]);
+
+  const latest = battle.rounds[battle.rounds.length - 1];
+  const fx = useMemo(() => {
+    const moves = latest?.moves || [];
+    const leftDmg = moves.filter((m) => m.side === "left").reduce((s, m) => s + (m.damage || 0), 0);
+    const rightDmg = moves.filter((m) => m.side === "right").reduce((s, m) => s + (m.damage || 0), 0);
+    const maxDmg = Math.max(leftDmg, rightDmg);
+    const tiers = moves.map((m) => m.tier).filter(Boolean) as Tier[];
+    const maxTier: Tier = tiers.length
+      ? tiers.slice().sort((a, b) => TIER_META[b].rank - TIER_META[a].rank)[0]
+      : maxDmg >= 20 ? "critical_success" : maxDmg >= 8 ? "success" : maxDmg > 0 ? "partial" : "fail";
+    const attackLeft = moves.some((m) => m.side === "left");
+    const attackRight = moves.some((m) => m.side === "right");
+    const hitLeft = rightDmg > 0;
+    const hitRight = leftDmg > 0;
+    const stumbleLeft = moves.some((m) => m.side === "left" && m.tier === "critical_fail");
+    const stumbleRight = moves.some((m) => m.side === "right" && m.tier === "critical_fail");
+    return {
+      leftDmg, rightDmg, maxDmg, maxTier, attackLeft, attackRight, hitLeft, hitRight, stumbleLeft, stumbleRight,
+      heavy: TIER_META[maxTier].heavy || maxDmg >= 20,
+    };
+  }, [latest]);
+
+  const teamPct = (side: BattleSide) => {
+    const names = side === "left" ? battle.left : battle.right;
+    const hp = names.reduce((s, n) => s + (battle.hp[n] || 0), 0);
+    const max = names.reduce((s, n) => s + (battle.maxHp[n] || 100), 0);
+    return max > 0 ? Math.round((hp / max) * 100) : 0;
   };
 
-  const particles = Array.from({ length: 26 }, (_, i) => {
-    const angle = (i / 26) * Math.PI * 2;
-    const dist = 60 + ((i * 37) % 90);
-    return {
-      dx: Math.cos(angle) * dist,
-      dy: Math.sin(angle) * dist - 30,
-      color: SPARK_COLORS[i % SPARK_COLORS.length],
-      delay: (i % 6) * 18,
-      size: 3 + (i % 4),
-    };
-  });
+  const alive = (side: BattleSide) => (side === "left" ? battle.left : battle.right).filter((n) => (battle.hp[n] || 0) > 0);
+  const fallen = (side: BattleSide) => (side === "left" ? battle.left : battle.right).length - alive(side).length;
+  const latestMoveOf = (name: string) => latest?.moves.find((m) => m.actor === name)?.move;
 
   return (
-    <div className="fixed inset-0 z-[130] flex flex-col bg-[var(--nv-void)]/96 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="战斗或切磋">
+    <div className="battle-stage" role="dialog" aria-modal="true" aria-label="战斗或切磋">
       <style>{`
-        @keyframes battle-spark {
-          0% { transform: translate(0,0) scale(1); opacity: 1; }
-          100% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0; }
-        }
-        .battle-spark { animation: battle-spark .7s ease-out forwards; }
+        .battle-stage { position: fixed; inset: 0; z-index: 130; display: flex; flex-direction: column;
+          background:
+            radial-gradient(ellipse at 20% 20%, color-mix(in oklch, #D96C5F 14%, transparent), transparent 55%),
+            radial-gradient(ellipse at 80% 20%, color-mix(in oklch, #6FB3D2 14%, transparent), transparent 55%),
+            linear-gradient(180deg, #12151c 0%, #0b0e14 70%, #07090d 100%);
+          color: #efe7d6; overflow: hidden; }
+        .battle-stage::before { content:""; position:absolute; inset:0; pointer-events:none; opacity:.16;
+          background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.05) 3px 4px); }
+        .battle-head { position:relative; z-index:2; display:flex; align-items:center; justify-content:space-between;
+          padding: 12px 20px; border-bottom: 1px solid rgba(228,184,99,.18); }
+        .battle-title { display:flex; align-items:center; gap:8px; font-family: var(--zm-kai, serif); font-size:15px; letter-spacing:.06em; }
+        .battle-badge { border:1px solid rgba(239,231,214,.22); border-radius:999px; padding:2px 8px; font-size:10px; color:#b8ad97; }
+        .battle-head-actions { display:flex; align-items:center; gap:8px; }
+        .battle-ghost-btn { border:0; background:transparent; color:#a99f8c; font-size:10px; cursor:pointer; padding:4px 6px; }
+        .battle-ghost-btn:hover { color:#efe7d6; }
+        .battle-arena { position:relative; z-index:2; display:grid; grid-template-columns: minmax(110px,1fr) minmax(120px,1.1fr) minmax(110px,1fr);
+          align-items:center; gap:8px; padding: 10px 22px 4px; min-height: 0; }
+        .battle-side { display:flex; flex-direction:column; align-items:center; gap:8px; min-width:0; max-height:180px; overflow-y:auto; scrollbar-width:none; }
+        .battle-side::-webkit-scrollbar { display:none; }
+        .battle-side-label { font-size:9px; letter-spacing:.24em; color:#8b8270; }
+        .battle-side.right { align-items:center; }
+        .battle-fighter { display:flex; flex-direction:column; align-items:center; gap:5px; width:100%; max-width:150px; }
+        .battle-motion { position:relative; }
+        .battle-motion.attacking.left { animation: b-lunge-r .55s cubic-bezier(.2,.7,.3,1); }
+        .battle-motion.attacking.right { animation: b-lunge-l .55s cubic-bezier(.2,.7,.3,1); }
+        .battle-motion.is-hit { animation: b-hit .5s ease-out; }
+        .battle-motion.is-stumble { animation: b-stumble .55s ease-out; }
+        .battle-portrait { position:relative; width:74px; height:74px; border-radius:50%; overflow:hidden;
+          border:1px solid rgba(239,231,214,.24); background:#1b2029;
+          box-shadow: 0 0 0 3px rgba(0,0,0,.28), 0 10px 30px rgba(0,0,0,.45); }
+        .battle-fighter.left .battle-portrait { box-shadow: 0 0 0 3px rgba(217,108,95,.15), 0 0 26px rgba(217,108,95,.35), 0 10px 30px rgba(0,0,0,.45); }
+        .battle-fighter.right .battle-portrait { box-shadow: 0 0 0 3px rgba(111,179,210,.15), 0 0 26px rgba(111,179,210,.35), 0 10px 30px rgba(0,0,0,.45); }
+        .battle-portrait.is-low { border-color: rgba(217,108,95,.75); animation: b-low 1.1s ease-in-out infinite; }
+        .battle-portrait-initial { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+          font-family: var(--zm-kai, serif); font-size:28px; color:#8e8574; }
+        .battle-portrait-img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+        .battle-side-aura { position:absolute; inset:-6px; border-radius:50%; pointer-events:none;
+          background: radial-gradient(circle, color-mix(in oklch, #E4B863 30%, transparent), transparent 68%);
+          opacity:.0; transition: opacity .2s; }
+        .battle-motion.attacking .battle-side-aura { opacity:.9; }
+        .battle-name { max-width:138px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+          font-family: var(--zm-kai, serif); font-size:12.5px; letter-spacing:.04em; }
+        .battle-move-pill { max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+          border:1px solid rgba(228,184,99,.35); background:rgba(228,184,99,.08); color:#e4b863;
+          border-radius:6px; padding:1px 7px; font-size:9.5px; }
+        .battle-hp-row { display:flex; align-items:center; gap:5px; width:100%; max-width:138px; }
+        .battle-hp-track { flex:1; height:5px; border-radius:999px; background:rgba(255,255,255,.09); overflow:hidden; }
+        .battle-hp-fill { height:100%; border-radius:999px; background: linear-gradient(90deg,#C9A45B,#E4B863); transition: width .5s ease; }
+        .battle-hp-fill.danger { background: linear-gradient(90deg,#9E3B32,#D96C5F); }
+        .battle-hp-num { font-size:9px; color:#a99f8c; font-variant-numeric: tabular-nums; }
+        .battle-hp-num i { font-style:normal; opacity:.55; }
+        .battle-center { position:relative; height:190px; display:flex; align-items:center; justify-content:center; }
+        .battle-clash-core { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
+        .battle-clash-core::before { content:""; position:absolute; width:1px; height:74%;
+          background: linear-gradient(180deg, transparent, rgba(228,184,99,.4), transparent); }
+        .battle-clash-core::after { content:""; position:absolute; width:68%; height:1px;
+          background: linear-gradient(90deg, transparent, rgba(239,231,214,.16), transparent); }
+        .battle-clash-vs { position:relative; z-index:1; font-family: var(--zm-kai, serif); font-size:28px; letter-spacing:.18em;
+          color:rgba(239,231,214,.28); text-shadow: 0 0 22px rgba(228,184,99,.2); }
+        .battle-clash-meta { position:relative; z-index:1; font-size:11px; letter-spacing:.1em; opacity:.95;
+          border:1px solid; border-radius:999px; padding:2px 10px; background:rgba(0,0,0,.22); }
+        .battle-impact { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+        .battle-ring { position:absolute; width:120px; height:120px; border-radius:50%;
+          border:2px solid rgba(228,184,99,.6); animation: b-ring .95s ease-out forwards; }
+        .battle-impact.heavy .battle-ring { border-color:rgba(228,184,99,.9); box-shadow:0 0 40px rgba(228,184,99,.55); }
+        .battle-slash { position:absolute; height:2px; width:170px; border-radius:2px; filter: blur(.2px);
+          background: linear-gradient(90deg, transparent, #F1E2C2, transparent); animation: b-slash .7s ease-out forwards; }
+        .battle-slash.from-left { transform: rotate(-18deg); }
+        .battle-slash.from-right { transform: rotate(18deg); }
+        .battle-tier { position:absolute; top:-2px; font-family: var(--zm-kai, serif); font-size:22px; letter-spacing:.2em;
+          animation: b-tier 1.6s ease-out forwards; text-shadow: 0 0 18px currentColor; }
+        .battle-dmg { position:absolute; top:48%; font-size:26px; font-weight:700; font-variant-numeric: tabular-nums;
+          animation: b-dmg 1.45s ease-out forwards; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+        .battle-dmg.left { left:8%; color:#E4B863; }
+        .battle-dmg.right { right:8%; color:#D96C5F; }
+        .battle-particles { position:absolute; inset:0; pointer-events:none; display:flex; align-items:center; justify-content:center; }
+        .battle-spark-dot { position:absolute; border-radius:50%; animation: b-spark .98s ease-out forwards; }
+        .battle-log { position:relative; z-index:2; flex:1; min-height:0; overflow-y:auto; margin: 2px 22px 0;
+          padding: 12px 18px 16px; border:1px solid rgba(239,231,214,.12); border-radius:14px;
+          background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.015)); }
+        .battle-log::-webkit-scrollbar { width:5px; }
+        .battle-log::-webkit-scrollbar-thumb { background:rgba(239,231,214,.16); border-radius:999px; }
+        .battle-round { padding: 8px 0 12px; border-bottom:1px dashed rgba(239,231,214,.10); }
+        .battle-round:last-child { border-bottom:0; }
+        .battle-round-label { font-size:9px; letter-spacing:.22em; color:#8b8270; margin-bottom:5px; }
+        .battle-prose { font-family: var(--zm-kai, serif); font-size:13.5px; line-height:1.95; color:#ddd3bf; }
+        .battle-prose p { margin:0 0 6px; text-indent:2em; }
+        .battle-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+        .battle-chip { border:1px solid; border-radius:7px; padding:1px 7px; font-size:9.5px; background:rgba(0,0,0,.18); }
+        .battle-events { margin-top:6px; padding-left:9px; border-left:1px solid rgba(239,231,214,.2);
+          font-size:10.5px; line-height:1.8; color:#9e9583; }
+        .battle-empty { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#8b8270; }
+        .battle-result { position:relative; z-index:2; display:flex; align-items:center; justify-content:center; gap:10px;
+          margin: 6px 22px 0; padding: 6px 12px; border:1px solid rgba(228,184,99,.3); background:rgba(228,184,99,.07); border-radius:10px; }
+        .battle-result-stamp { font-family: var(--zm-kai, serif); letter-spacing:.18em; color:#E4B863; font-size:13px; }
+        .battle-result-text { font-size:11px; color:#c9bfa9; }
+        .battle-foot { position:relative; z-index:2; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px;
+          padding: 10px 20px 14px; }
+        .battle-team { display:flex; align-items:center; gap:7px; min-width:0; }
+        .battle-team.right { justify-content:flex-end; }
+        .battle-team-label { font-size:9px; letter-spacing:.14em; color:#8b8270; white-space:nowrap; }
+        .battle-team-bar { width:90px; height:4px; border-radius:999px; background:rgba(255,255,255,.09); overflow:hidden; }
+        .battle-team-bar div { height:100%; border-radius:999px; background:#C9A45B; transition:width .5s; }
+        .battle-team.right .battle-team-bar div { background:#6FB3D2; }
+        .battle-controls { display:flex; align-items:center; gap:8px; }
+        .battle-btn-primary { border:1px solid rgba(228,184,99,.6); background: linear-gradient(180deg,#E4B863,#B98F45);
+          color:#1a1710; border-radius:10px; padding: 8px 20px; font-size:12px; font-weight:700; cursor:pointer; }
+        .battle-btn-primary:disabled { opacity:.45; cursor:default; }
+        .battle-btn { border:1px solid rgba(239,231,214,.2); background:transparent; color:#c9bfa9;
+          border-radius:10px; padding: 8px 14px; font-size:11px; cursor:pointer; }
+        .battle-btn.on { border-color:rgba(228,184,99,.55); color:#E4B863; }
+        .battle-error { margin: 4px 22px 0; border:1px solid rgba(217,108,95,.4); background:rgba(217,108,95,.1);
+          color:#e08a80; border-radius:8px; padding: 5px 10px; font-size:11px; }
+        @keyframes b-lunge-r { 0%,100%{transform:translateX(0)} 38%{transform:translateX(30px) scale(1.04)} }
+        @keyframes b-lunge-l { 0%,100%{transform:translateX(0)} 38%{transform:translateX(-30px) scale(1.04)} }
+        @keyframes b-hit { 0%{transform:translateX(0);filter:brightness(1)} 22%{transform:translateX(-6px);filter:brightness(1.9) saturate(1.5)} 45%{transform:translateX(4px)} 100%{transform:translateX(0);filter:brightness(1)} }
+        @keyframes b-stumble { 0%{transform:rotate(0)} 25%{transform:rotate(-9deg) translateX(-5px)} 55%{transform:rotate(7deg)} 100%{transform:rotate(0)} }
+        @keyframes b-low { 0%,100%{opacity:1} 50%{opacity:.55} }
+        @keyframes b-ring { 0%{transform:scale(.25);opacity:.95} 100%{transform:scale(1.55);opacity:0} }
+        @keyframes b-slash { 0%{opacity:0;width:0} 25%{opacity:1;width:180px} 100%{opacity:0;width:220px} }
+        @keyframes b-tier { 0%{opacity:0;transform:translateY(12px) scale(.85)} 25%{opacity:1;transform:translateY(0) scale(1)} 75%{opacity:1} 100%{opacity:0;transform:translateY(-16px) scale(1.08)} }
+        @keyframes b-dmg { 0%{opacity:0;transform:translateY(8px) scale(.7)} 20%{opacity:1;transform:translateY(0) scale(1.15)} 100%{opacity:0;transform:translateY(-44px) scale(1)} }
+        @keyframes b-spark { 0%{transform:translate(0,0) scale(1);opacity:1} 100%{transform:translate(var(--dx),var(--dy)) scale(.1);opacity:0} }
       `}</style>
 
-      {/* 顶部 */}
-      <div className="flex shrink-0 items-center justify-between border-b border-[var(--nv-border-2)] px-5 py-3">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--nv-text-primary)]">
-            <Icon name="zap" size={15} className="text-[var(--nv-gold)]" />
-            {battle.title}
-            <span className="rounded-full border border-[var(--nv-border-2)] px-2 py-0.5 text-[10px] font-normal text-[var(--nv-text-tertiary)]">
-              {battle.mode === "spar" ? "切磋" : "战斗"} · 第 {battle.rounds.length} 轮
-            </span>
-          </h2>
+      <div className="battle-head">
+        <div className="battle-title">
+          <Icon name="zap" size={15} className="text-[var(--nv-gold)]" />
+          {battle.title}
+          <span className="battle-badge">{battle.mode === "spar" ? "切磋" : "战斗"} · 第 {battle.rounds.length} 轮</span>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setSound((s) => !s)}
-            className="rounded-lg px-2 py-1 text-[10px] text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-primary)]"
-            title={sound ? "关闭战斗音效" : "开启战斗音效"}
-          >
+        <div className="battle-head-actions">
+          <button className="battle-ghost-btn" onClick={() => setSound((s) => !s)} title={sound ? "关闭战斗音效" : "开启战斗音效"}>
             {sound ? "音效 · 开" : "音效 · 关"}
           </button>
-          <button onClick={() => void stopAndClose()} aria-label="退出战斗" className="rounded-lg p-1.5 text-[var(--nv-text-tertiary)] hover:text-[var(--nv-text-primary)]">
-            <Icon name="x" size={18} />
+          <button className="battle-ghost-btn" onClick={() => void stopAndClose()} aria-label="退出战斗">
+            <Icon name="x" size={17} />
           </button>
         </div>
       </div>
 
-      {/* 舞台 */}
-      <div className="relative flex min-h-0 flex-1 items-stretch gap-3 overflow-hidden px-3 py-3">
-        <SideColumn sagaId={sagaId} battle={battle} side="left" version={battle.updatedAt} />
+      <div className={`battle-arena ${fx.heavy ? "is-heavy" : ""}`}>
+        <div className="battle-side">
+          <div className="battle-side-label">此 方</div>
+          {alive("left").map((name) => (
+            <FighterCard
+              key={name}
+              sagaId={sagaId}
+              name={name}
+              hp={battle.hp[name] || 0}
+              max={battle.maxHp[name] || 100}
+              side="left"
+              version={battle.createdAt}
+              fxKey={battle.rounds.length}
+              attacking={fx.attackLeft}
+              hit={fx.hitLeft}
+              stumble={fx.stumbleLeft}
+              lowMove={latestMoveOf(name)}
+            />
+          ))}
+          {fallen("left") > 0 && <div className="battle-team-label">已退场 {fallen("left")} 人</div>}
+        </div>
 
-        {/* 中栏：本轮交锋正文 */}
-        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-abyss)]">
-          <div ref={logRef} className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            {battle.rounds.length === 0 && (
-              <div className="flex h-full flex-col items-center justify-center text-center">
-                <div className="mb-2 text-2xl">⚔️</div>
-                <p className="text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-                  双方已经站定。点「交锋一轮」，让这一场按小说的方式打起来。
-                </p>
+        <div className="battle-center">
+          {/* 常驻交锋核：动画结束后仍留一个「这一轮打到什么程度」 */}
+          <div className="battle-clash-core">
+            <div className="battle-clash-vs">VS</div>
+            {latest && (
+              <div
+                className="battle-clash-meta"
+                style={{ color: TIER_META[fx.maxTier].color, borderColor: `${TIER_META[fx.maxTier].color}44` }}
+              >
+                第 {latest.index} 轮 · {TIER_META[fx.maxTier].label} · {fx.leftDmg + fx.rightDmg > 0 ? `${fx.leftDmg + fx.rightDmg} 伤害` : "未分胜负"}
               </div>
             )}
-            {battle.rounds.map((r) => (
-              <div key={r.index} className="space-y-2">
-                <div className="text-[10px] tracking-[0.2em] text-[var(--nv-text-tertiary)]">第 {r.index} 轮</div>
-                <div className="space-y-2 text-[13px] leading-[1.9] text-[var(--nv-text-secondary)]">
-                  {r.narration.split(/\n+/).filter(Boolean).map((p, i) => (
-                    <p key={i} className="indent-6">{p}</p>
-                  ))}
-                </div>
-                {r.moves.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {r.moves.map((m, i) => (
-                      <span key={i} className={`rounded-md border px-2 py-0.5 text-[10px] ${m.side === "left" ? "border-[var(--nv-primary)]/30 text-[var(--nv-primary)]" : "border-danger/30 text-danger"}`}>
-                        {m.actor} · {m.move}{typeof m.damage === "number" && m.damage > 0 ? ` -${m.damage}` : ""}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {!!r.events?.length && (
-                  <div className="rounded-lg border-l-2 border-[var(--nv-border-3)] pl-2 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                    {r.events.map((e, i) => <div key={i}>· {e}</div>)}
-                  </div>
-                )}
-              </div>
-            ))}
           </div>
-
-          {/* 粒子爆发 */}
-          {burst > 0 && (
-            <div key={burst} className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-              {particles.map((p, i) => (
-                <span
-                  key={i}
-                  className="battle-spark absolute rounded-full"
-                  style={{
-                    width: p.size, height: p.size, backgroundColor: p.color,
-                    ["--dx" as any]: `${p.dx}px`, ["--dy" as any]: `${p.dy}px`,
-                    animationDelay: `${p.delay}ms`,
-                  }}
-                />
-              ))}
-            </div>
-          )}
-
-          {error && <div className="border-t border-danger/30 bg-danger/10 px-4 py-2 text-[11px] text-danger">{error}</div>}
-
-          {/* 结果 */}
-          {battle.status !== "active" && (
-            <div className="border-t border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-2 text-center text-xs text-[var(--nv-text-secondary)]">
-              {battle.status === "exited" ? "已停手" : "战斗结束"}：{battle.result || "未分胜负"}
+          {latest && (
+            <div key={battle.rounds.length} className={`battle-impact ${fx.heavy ? "heavy" : ""}`}>
+              <div className="battle-ring" />
+              {fx.leftDmg > 0 && <div className="battle-slash from-left" />}
+              {fx.rightDmg > 0 && <div className="battle-slash from-right" />}
+              <ParticleBurst heavy={fx.heavy} tier={fx.maxTier} />
+              <div className="battle-tier" style={{ color: TIER_META[fx.maxTier].color }}>{TIER_META[fx.maxTier].label}</div>
+              {fx.leftDmg > 0 && <div className="battle-dmg right">-{fx.leftDmg}</div>}
+              {fx.rightDmg > 0 && <div className="battle-dmg left">-{fx.rightDmg}</div>}
             </div>
           )}
         </div>
 
-        <SideColumn sagaId={sagaId} battle={battle} side="right" version={battle.updatedAt} />
+        <div className="battle-side right">
+          <div className="battle-side-label">对 方</div>
+          {alive("right").map((name) => (
+            <FighterCard
+              key={name}
+              sagaId={sagaId}
+              name={name}
+              hp={battle.hp[name] || 0}
+              max={battle.maxHp[name] || 100}
+              side="right"
+              version={battle.createdAt}
+              fxKey={battle.rounds.length}
+              attacking={fx.attackRight}
+              hit={fx.hitRight}
+              stumble={fx.stumbleRight}
+              lowMove={latestMoveOf(name)}
+            />
+          ))}
+          {fallen("right") > 0 && <div className="battle-team-label">已退场 {fallen("right")} 人</div>}
+        </div>
       </div>
 
-      {/* 底部控制 */}
-      <div className="flex shrink-0 items-center justify-center gap-2 border-t border-[var(--nv-border-2)] px-5 py-3">
-        {battle.status === "active" ? (
-          <>
-            <button
-              onClick={() => void doTurn()}
-              disabled={busy || auto}
-              className="btn-primary rounded-xl px-5 py-2 text-xs font-medium disabled:opacity-40"
-            >
-              {busy ? "推演中…" : "交锋一轮"}
-            </button>
-            <button
-              onClick={() => setAuto((a) => !a)}
-              className={`rounded-xl border px-4 py-2 text-xs ${auto ? "border-[var(--nv-primary)] text-[var(--nv-primary)]" : "border-[var(--nv-border-2)] text-[var(--nv-text-secondary)]"}`}
-            >
-              {auto ? "自动交锋 · 开" : "自动交锋"}
-            </button>
-            <button
-              onClick={() => void stopAndClose()}
-              className="rounded-xl border border-[var(--nv-border-2)] px-4 py-2 text-xs text-[var(--nv-text-tertiary)]"
-            >
-              停手退出
-            </button>
-          </>
+      {battle.status !== "active" && (
+        <div className="battle-result">
+          <span className="battle-result-stamp">{battle.status === "exited" ? "停手" : "胜负已分"}</span>
+          <span className="battle-result-text">{battle.result || "未分胜负"}</span>
+        </div>
+      )}
+
+      <div className="battle-log" ref={logRef}>
+        {battle.rounds.length === 0 ? (
+          <div className="battle-empty">
+            <div className="text-2xl">⚔️</div>
+            <p className="text-xs">双方已经站定。点「交锋一轮」，让这一场按小说的方式打起来。</p>
+          </div>
         ) : (
-          <button onClick={onClose} className="btn-primary rounded-xl px-5 py-2 text-xs font-medium">收起，回到正文</button>
+          battle.rounds.map((r, idx) => (
+            <div key={r.index} className="battle-round">
+              <div className="battle-round-label">第 {r.index} 轮{idx === battle.rounds.length - 1 ? " · 最新" : ""}</div>
+              <div className="battle-prose">
+                {r.narration.split(/\n+/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>)}
+              </div>
+              {r.moves.length > 0 && (
+                <div className="battle-chips">
+                  {r.moves.map((m, i) => {
+                    const meta = TIER_META[m.tier || "fail"];
+                    return (
+                      <span key={i} className="battle-chip" style={{ color: meta.color, borderColor: `${meta.color}55` }}>
+                        {m.actor} · {m.move}{m.damage ? ` -${m.damage}` : ""}{m.effect ? ` · ${m.effect}` : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {!!r.events?.length && (
+                <div className="battle-events">
+                  {r.events.map((e, i) => <div key={i}>· {e}</div>)}
+                </div>
+              )}
+            </div>
+          ))
         )}
+      </div>
+
+      {error && <div className="battle-error">{error}</div>}
+
+      <div className="battle-foot">
+        <div className="battle-team left">
+          <span className="battle-team-label">左方 {teamPct("left")}%</span>
+          <div className="battle-team-bar"><div style={{ width: `${teamPct("left")}%` }} /></div>
+        </div>
+        <div className="battle-controls">
+          {battle.status === "active" ? (
+            <>
+              <button className="battle-btn-primary" onClick={() => void doTurn()} disabled={busy || auto}>
+                {busy ? "推演中…" : "交锋一轮"}
+              </button>
+              <button className={`battle-btn ${auto ? "on" : ""}`} onClick={() => setAuto((a) => !a)}>
+                {auto ? "自动交锋 · 开" : "自动交锋"}
+              </button>
+              <button className="battle-btn" onClick={() => void stopAndClose()}>停手退出</button>
+            </>
+          ) : (
+            <button className="battle-btn-primary" onClick={onClose}>收起，回到正文</button>
+          )}
+        </div>
+        <div className="battle-team right">
+          <div className="battle-team-bar"><div style={{ width: `${teamPct("right")}%` }} /></div>
+          <span className="battle-team-label">右方 {teamPct("right")}%</span>
+        </div>
       </div>
     </div>
   );

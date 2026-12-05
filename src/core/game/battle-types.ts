@@ -18,6 +18,8 @@ export interface BattleMove {
   text: string;
   /** 对对方造成的体力伤害（0 = 没打中/非伤害） */
   damage?: number;
+  /** 这一招的档位：驱动舞台特效的强度与方向（2026-12-05） */
+  tier?: "critical_success" | "success" | "partial" | "fail" | "critical_fail";
   /** 自身状态变化：吸血 / 越战越勇 / 领域等 */
   effect?: string;
 }
