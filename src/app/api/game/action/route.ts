@@ -53,7 +53,8 @@ export async function POST(req: Request) {
         items: Array.isArray(scene?.items) ? scene.items : undefined,
         reachable: Array.isArray(scene?.reachable) ? scene.reachable : undefined,
       };
-  const intentText = declareText || actionText || "";
+  const isPass = actionType === "pass";
+  const intentText = isPass ? "" : (declareText || actionText || "");
   /**
    * 诊断一行（2026-11-28）。
    *
@@ -67,7 +68,8 @@ export async function POST(req: Request) {
     len: String(intentText).length,
     paren: /[（(]/.test(String(intentText)),
   }));
-  if (actionType !== "declare") {
+  // 空过：玩家没有输入任何行动，不需要走可行性校验/轻判定
+  if (actionType !== "declare" && !isPass) {
     const verdict = verifyIntent(
       { actionType: (actionType || "custom") as string, actionText: intentText, target, targetItem },
       sceneSnap,
@@ -107,7 +109,7 @@ export async function POST(req: Request) {
 
   // ── JEV · 分流：轻回合（看一眼/挪一步）只写一两句，别把节奏拖成写小说 ──
   const light =
-    actionType === "declare"
+    actionType === "declare" || isPass
       ? false
       : weighIntent({ actionType: (actionType || "custom") as string, actionText: actionText || "" }) === "light";
 
@@ -126,8 +128,8 @@ export async function POST(req: Request) {
           {
             sessionId,
             actionType: (actionType || "custom") as GameActionType,
-            // 声明事实时正文以 declareText 为准，actionText 只作兜底（保持老前端兼容）
-            actionText: declareText || actionText || "自定义行动",
+            // 声明事实时正文以 declareText 为准；空过给一个明确标记，正文交给 AI 自行推进
+            actionText: isPass ? "（空过）" : (declareText || actionText || "自定义行动"),
             declareText,
             selectedOption,
             targetItem,

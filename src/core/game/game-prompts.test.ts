@@ -303,12 +303,12 @@ describe("buildMemorySummary —— 跨轮次记忆摘要（IMP-022）", () => {
     expect(summary).not.toContain("玄铁剑");
   });
 
-  it("回填掉出最近 6 轮的早期作者指令（第1、2轮）", () => {
-    expect(summary).toContain("早期作者指令（仅用于理解玩家意图，不要复述）：");
-    expect(summary).toContain("第1轮：玩家在第1轮的决定");
-    expect(summary).toContain("第2轮：玩家在第2轮的决定");
+  it("回填掉出最近 6 轮的早期正文走向（第1、2轮）", () => {
+    expect(summary).toContain("早期正文走向（只读正文，不从作者指令复述）：");
+    expect(summary).toContain("第1轮：第1轮叙事内容");
+    expect(summary).toContain("第2轮：第2轮叙事内容");
     // 最近 6 轮（第3~8轮）不应出现在摘要里（已在 historySection 呈现）
-    expect(summary).not.toContain("第8轮：玩家在第8轮的决定");
+    expect(summary).not.toContain("第8轮：第8轮叙事内容");
   });
 
   it("无实体/无物品/无早期决策时返回空串（不污染短局 prompt）", () => {
@@ -364,7 +364,7 @@ describe("buildPersonaContract —— 扮演视角契约", () => {
     expect(c).toContain("【视角契约");
     expect(c).toContain("玩家扮演：**林振山**");
     expect(c).toContain("除 林振山 外的一切角色");
-    expect(c).toContain("玩家的每一次输入都是 **林振山 的言行与意图**");
+    expect(c).toContain("玩家的每一次输入都是给 林振山 的 **作者指令**");
     expect(c).toContain("不得替 林振山 自由行动");
   });
 
@@ -378,7 +378,7 @@ describe("buildPersonaContract —— 扮演视角契约", () => {
     const a = buildPersonaRoundAnchor("林振山");
     expect(a).toContain("玩家继续扮演 林振山");
     expect(a).toContain("本轮作者指令");
-    expect(a).toContain("不要复述或重演");
+    expect(a).toContain("在本轮正文里兑现一次");
   });
 });
 

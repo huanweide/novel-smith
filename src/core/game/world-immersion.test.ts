@@ -72,9 +72,9 @@ describe("正文不再被塞进世界与时间", () => {
     expect(page).toContain("可看可不看，不打扰扮演");
   });
 
-  it("玩家不指定动作也能让这一段继续：复用已有观察通道，不新增调用", () => {
-    expect(page).toContain("不指定，让这一段自己往下走");
-    expect(page).toContain('act("observe", "只是看着眼前，不做别的")');
+  it("玩家可以直接空过：不指定行动，让 AI 按当前局势自行合理推进", () => {
+    expect(page).toContain("空过，让剧情自己往下走");
+    expect(page).toContain('act("pass", "（空过）")');
   });
 });
 

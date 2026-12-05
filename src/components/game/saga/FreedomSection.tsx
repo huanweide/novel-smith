@@ -218,6 +218,14 @@ export function FreedomSection({
 
       {/* ── 自己写：最自由的一条路，但不必填 ── */}
       <div className="flex gap-1">
+        <button
+          onClick={() => onAct({ actionType: "pass", actionText: "" })}
+          disabled={disabled}
+          className="btn-ghost shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] disabled:opacity-40"
+          title="空过：这一轮不指定行动，让 AI 按当前局势自己合理推进"
+        >
+          空过
+        </button>
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}

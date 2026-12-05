@@ -3421,15 +3421,15 @@ function SagaDetailInner() {
                       ))}
                     </div>
                   )}
-                  {/* 不必每轮都从选项里挑一个：不指定动作，眼前这一段也能自己往前走。
-                      复用已有的「观察」通道，不新增调用、不新增判定分支。 */}
+                  {/* 空过（2026-12-05）：不指定行动，也不假装「观察」——
+                      直接交给 AI 按当前局势自行合理推进，只让角色做不改变走向的最小反应。 */}
                   <button
-                    onClick={() => act("observe", "只是看着眼前，不做别的")}
+                    onClick={() => act("pass", "（空过）")}
                     disabled={status !== "playing"}
                     className="flex w-full items-baseline gap-2 border-l border-[var(--nv-creative)]/40 py-1 pl-2.5 text-left font-serif text-[11px] italic text-[var(--nv-text-tertiary)] transition-colors hover:text-[var(--nv-creative)] disabled:opacity-40"
                   >
-                    <span>不指定，让这一段自己往下走</span>
-                    <span className="ml-auto font-sans text-[9px] not-italic opacity-60">眼前的事会继续</span>
+                    <span>空过，让剧情自己往下走</span>
+                    <span className="ml-auto font-sans text-[9px] not-italic opacity-60">AI 按局势自行推进</span>
                   </button>
                   {/* 快捷条：上帝视角=导演编排（点击填入半成品，补完再发），其余=角色行动（点了即发） */}
                   <div className="flex items-end gap-2">

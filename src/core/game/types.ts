@@ -20,7 +20,8 @@ export type GameActionType =
   | "rest"      // 休息/恢复
   | "option"    // 选择了编号选项
   | "custom"    // 自定义文本输入
-  | "declare";  // 玩家声明一个世界事实（R9：共享叙事权威）
+  | "declare"   // 玩家声明一个世界事实（R9：共享叙事权威）
+  | "pass";     // 空过：不指定行动，让 AI 按局势自行合理推进
 
 export const ACTION_LABELS: Record<GameActionType, string> = {
   observe: "观察",
@@ -32,6 +33,7 @@ export const ACTION_LABELS: Record<GameActionType, string> = {
   option: "选项",
   custom: "自定义",
   declare: "声明事实",
+  pass: "空过",
 };
 
 export const ACTION_ICONS: Record<GameActionType, string> = {
@@ -44,6 +46,7 @@ export const ACTION_ICONS: Record<GameActionType, string> = {
   option: "🔢",
   custom: "✏️",
   declare: "🖋️",
+  pass: "⏭️",
 };
 
 // ─── 游戏实体 ─────────────────────────────────────────────────
