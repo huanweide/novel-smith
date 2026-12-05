@@ -2528,6 +2528,30 @@ function SagaDetailInner() {
               />
             ))}
           </div>
+          <div className="zm-spine-tools" role="navigation" aria-label="游戏本工具">
+            <button
+              type="button"
+              className={assistantOpen ? "on" : ""}
+              onClick={() => setAssistantOpen(true)}
+              title="墨灵 · 游戏本管家"
+            >
+              灵
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
+              title="角色卡 · 人物志"
+            >
+              人
+            </button>
+            <button
+              type="button"
+              onClick={() => { setWorldFocus(null); setWorldFocusName(null); setWorldOpen(true); }}
+              title="世界卡 · 15 类设定"
+            >
+              世
+            </button>
+          </div>
           <button className="zm-spine-btn" onClick={() => setShowLeftDrawer(true)} title="章目 · 情节 · 人物 · 自由行动">目</button>
           <div className="zm-seal">{saga.narrativeMode === "god" ? "目送" : saga.narrativeMode === "third" ? "旁观" : "在此"}</div>
         </aside>
@@ -4157,34 +4181,13 @@ function SagaDetailInner() {
         onUseItem={(itemName) => { setSheetOpen(false); void runAction("custom", `使用「${itemName}」`, undefined, undefined); }}
       />
 
-      {/* 墨灵 · 游戏本管家（2026-12-05）：左下角工具坞统一入口，提案逐条采纳后才落库 */}
+      {/* 墨灵 · 游戏本管家（2026-12-05）：入口在左侧书脊，提案逐条采纳后才落库 */}
       <GameAssistantPanel
         sagaId={sagaId}
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}
         onChanged={() => { void load(); }}
       />
-
-      {/* 左下角工具坞：墨灵 / 人物卡 / 世界卡各一处入口，不再混进目录抽屉 */}
-      <div className="zm-dock" role="navigation" aria-label="游戏本工具">
-        <button type="button" onClick={() => setAssistantOpen(true)} title="墨灵 · 游戏本管家" className={assistantOpen ? "on" : ""}>
-          <Icon name="sparkles" size={12} /> 墨灵
-        </button>
-        <button
-          type="button"
-          onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
-          title="角色卡 · 人物志"
-        >
-          <Icon name="user" size={12} /> 人物
-        </button>
-        <button
-          type="button"
-          onClick={() => { setWorldFocus(null); setWorldFocusName(null); setWorldOpen(true); }}
-          title="世界卡 · 15 类设定"
-        >
-          <Icon name="grid" size={12} /> 世界
-        </button>
-      </div>
 
       {/* ── 章末回顾（第 19 项）：这一程留下了什么。一项都没有就不渲染那一行。 ── */}
       <StoryWorkbench
