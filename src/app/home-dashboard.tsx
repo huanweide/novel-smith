@@ -81,14 +81,37 @@ function CountUp({
 }
 
 /**
+ * 逐字生成（2026-12-05 用户令「渐进式文字生成效果」）。
+ * 每个字符一枚 span，按 22ms 间隔依次浮现——像被写出来，而不是整段砸出来。
+ * SSR 输出完整文本，不依赖 JS；reduced-motion 下直接全部显示。
+ */
+function TypeIn({ text, delay = 600, step = 22 }: { text: string; delay?: number; step?: number }) {
+  return (
+    <>
+      {Array.from(text).map((ch, i) => (
+        <span
+          key={`${ch}-${i}`}
+          className="nf-type-char"
+          style={{ animationDelay: `${delay + i * step}ms` }}
+        >
+          {ch}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/**
  * Hero 右侧的「世界样本卡」（2026-12-05 用户令：
- * 空白处放一块契合的 UI，文字与图案渐进出现）。
+ * 空白处放一块契合的 UI，文字与图案渐进出现；整卡是最近世界的快捷入口）。
  * 有存档就用真实书名 / 章节 / 世界线数；没有就摆一份示例，不显示空状态。
  */
 function WorldSampleCard({
   pulse,
+  href,
 }: {
   pulse: { count: number; title: string; chapter: number; playAs: string | null } | null;
+  href: string;
 }) {
   const title = (pulse?.title || "诡秘之主 · 同人").replace(/[《》]/g, "");
   const chapter = pulse?.chapter || 1;
@@ -99,7 +122,13 @@ function WorldSampleCard({
     ch: n.replace(/[·.].*$/, "").slice(0, 1) || "？",
   }));
   return (
-    <div className="nf-hero-card nf-hero-rise" style={{ animationDelay: "300ms" }} aria-label="世界样本">
+    <Link
+      href={href}
+      className="nf-hero-card nf-hero-rise block no-underline"
+      style={{ animationDelay: "300ms" }}
+      aria-label="继续最近的世界"
+      title={`继续《${title}》`}
+    >
       <div className="nf-hero-card-head">
         <span className="nf-hero-card-k">世 界 线 · 已 就 绪</span>
         <span className="nf-hero-card-dot" title="正在运行" />
@@ -135,8 +164,11 @@ function WorldSampleCard({
         <span className="nf-hero-card-dice-v">成功</span>
         <span className="nf-hero-card-dice-t">d100 · 目标 65%</span>
       </div>
-      <p className="nf-hero-card-foot">「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来。」</p>
-    </div>
+      <p className="nf-hero-card-foot">
+        <TypeIn text="「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来。」" delay={1350} step={26} />
+      </p>
+      <span className="nf-hero-card-enter">继续这条世界线 →</span>
+    </Link>
   );
 }
 
@@ -416,12 +448,17 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
             <br className="hidden md:block" />
             <span className="nf-ink-in inline-block" style={{ animationDelay: "260ms" }}>再决定</span>
             <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "420ms" }}>写成书</span>
-            <span className="nf-ink-in inline-block" style={{ animationDelay: "540ms" }}>，还是</span>
-            <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "660ms" }}>走进去</span>
-            <span className="nf-ink-in inline-block" style={{ animationDelay: "760ms" }}>。</span>
+            <span className="nf-ink-in inline-block" style={{ animationDelay: "540ms" }}>，</span>
+            <br className="hidden md:block" />
+            <span className="nf-ink-in inline-block" style={{ animationDelay: "600ms" }}>还是</span>
+            <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "700ms" }}>走进去。</span>
           </h2>
           <p className="nf-hero-rise nf-hero-sub mt-6 max-w-3xl text-lg leading-relaxed md:text-xl" style={{ animationDelay: "240ms" }}>
-            世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍。
+            <TypeIn
+              text="世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍。"
+              delay={520}
+              step={16}
+            />
           </p>
 
           <div className="nf-hero-rise mt-7 grid gap-4 md:grid-cols-2" style={{ animationDelay: "360ms" }}>
@@ -525,7 +562,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           )}
           </div>
 
-          <WorldSampleCard pulse={sagaPulse} />
+          <WorldSampleCard pulse={sagaPulse} href={sagaShelf[0] ? `/gamesaga/${sagaShelf[0].id}` : "/gamesaga"} />
           </div>
         </div>
       </section>

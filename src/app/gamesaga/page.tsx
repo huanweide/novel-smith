@@ -222,6 +222,11 @@ function SagaGateInner() {
     }
   };
 
+  /** 最近一条世界线：首屏「接着上次」用它，不必往下翻列表 */
+  const recentSaga = sagas && sagas.length
+    ? sagas.slice().sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())[0]
+    : null;
+
   return (
     <div
       data-game-theme="paper"
@@ -241,46 +246,79 @@ function SagaGateInner() {
           </Link>
         </div>
 
-        {/* 门头：一句定性。不解释机制，说清「在这儿的规矩是没规矩」 */}
+        {/* 门头：一句话说清规矩（2026-12-05 用户令「太繁琐，一进去找不到重点」：
+            原来三块说明 + 示例 + 宗旨 + 九项清单全堆在首屏，主行动被挤到第二屏）。
+            现在首屏只有：一句定性 + 三个入口 + 你的世界线。解释与示例都折起。 */}
         <header className="mb-5">
           <div className="flex items-center gap-2.5">
             <Icon name="gamepad" size={20} className="text-[var(--nv-creative)]" />
             <h1 className="text-2xl font-bold tracking-wide">游戏模式</h1>
           </div>
           <p
-            className="mt-2.5 text-[17px] leading-relaxed"
+            className="mt-2 text-[16px] leading-relaxed text-[var(--nv-text-secondary)]"
             style={{ fontFamily: "var(--zm-kai)" }}
           >
-            这里没有剧本，也没有「该做的事」。
+            没有剧本，也没有「该做的事」。你说一句，世界往下走一步；你不说，它自己在动。
           </p>
-          <p className="mt-1.5 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-            写小说是你在外面安排别人；这里你在里面。你说一句，世界往下走一步——你不说，它自己也在动。
-            不过进去之前，得先把这个世界立起来：你站在哪、身上有什么、谁在逼你。
-            <Link
-              href="/gamesaga/setup"
-              className="ml-1 whitespace-nowrap text-[var(--nv-creative)] underline decoration-dotted underline-offset-2 hover:opacity-80"
-            >
-              去立世界 →
-            </Link>
-          </p>
-          {/* 同人捷径：不想从零立世界，就从一个已经立好的原作世界开始（诡秘之主只是示例预设） */}
-          <Link
-            href="/fanfic"
-            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[var(--nv-accent)]/40 bg-[var(--nv-accent-soft)] px-3 py-1.5 text-xs text-[var(--nv-accent)] transition-colors hover:bg-[var(--nv-accent)]/20"
-          >
-            <Icon name="sparkles" size={13} /> 同人小说 · 从原作世界开演
-          </Link>
         </header>
 
-        {/* 一、进去之后是这样：先给体验，再给入口（上一版把表单摆这儿，没人知道好玩在哪） */}
-        {/* 背景跟主题（2026-12-02 用户截图实锤：写死米白底，深色主题下浅字几乎看不见） */}
-        <section className="nf-hover-lift rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-5">
-          <div className="mb-3 flex items-baseline justify-between gap-2">
+        {/* 主行动：继续最近 / 新开一个 / 同人开局——三个入口，一眼看完 */}
+        <section className="mb-6 grid gap-2 sm:grid-cols-3" aria-label="开始游戏">
+          {recentSaga && (
+            <button
+              onClick={() => router.push(`/gamesaga/${recentSaga.id}`)}
+              className="group flex flex-col items-start rounded-xl border border-[var(--nv-creative)] bg-[var(--nv-creative)] px-4 py-3 text-left text-[#F6EFE1] transition-opacity hover:opacity-92"
+            >
+              <span className="text-[10px] tracking-[0.14em] opacity-75">接着上次</span>
+              <span className="mt-1 block w-full truncate text-[15px] font-semibold">{recentSaga.title}</span>
+              <span className="mt-1 block text-[11px] opacity-80">
+                {recentSaga.playedChapterIndex
+                  ? `第 ${recentSaga.playedChapterIndex} 章 · ${recentSaga.playedRound || 0} 轮 · 继续`
+                  : "还没开场 · 进去"}
+              </span>
+            </button>
+          )}
+          <Link
+            href="/gamesaga/setup"
+            className="flex flex-col items-start rounded-xl border border-[var(--nv-creative)]/40 bg-[var(--nv-surface-1)] px-4 py-3 no-underline transition-colors hover:border-[var(--nv-creative)]"
+          >
+            <span className="text-[10px] tracking-[0.14em] text-[var(--nv-text-muted)]">从头开始</span>
+            <span className="mt-1 block text-[15px] font-semibold text-[var(--nv-text-primary)]">新开一个世界</span>
+            <span className="mt-1 block text-[11px] text-[var(--nv-text-tertiary)]">开始设定世界 · 九项聊出来，不用写</span>
+          </Link>
+          <Link
+            href="/fanfic"
+            className="flex flex-col items-start rounded-xl border border-[var(--nv-accent)]/40 bg-[var(--nv-accent-soft)] px-4 py-3 no-underline transition-colors hover:border-[var(--nv-accent)]"
+          >
+            <span className="text-[10px] tracking-[0.14em] text-[var(--nv-accent)]/80">不想从零立</span>
+            <span className="mt-1 block text-[15px] font-semibold text-[var(--nv-text-primary)]">同人 · 从原作开局</span>
+            <span className="mt-1 block text-[11px] text-[var(--nv-text-tertiary)]">诡秘之主等预设，直接进去</span>
+          </Link>
+        </section>
+
+        {/* 三条宗旨：折成一行，不再占一整块（自由 / 变化 / 随意） */}
+        <p className="mb-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11.5px] text-[var(--nv-text-tertiary)]">
+          {CREED.map((c, i) => (
+            <span key={c.k}>
+              <b className="font-semibold text-[var(--nv-text-secondary)]">
+                <span className="mr-1 text-[var(--nv-creative)]">{"一二三"[i]}</span>
+                {c.k}
+              </b>
+              <span className="ml-1.5">{c.line}</span>
+            </span>
+          ))}
+        </p>
+
+        {/* 一、进去之后是这样：默认折起（2026-12-05 用户令「一进去找不到重点」）。
+            第一次来的人点开看三十秒；回头客不用路过这整块示例。 */}
+        <details className="mt-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)]">
+          <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
             <span className="text-[10px] tracking-[0.24em] text-[var(--nv-creative)]">
               进去之后是这样
             </span>
-            <span className="text-[10px] text-[var(--nv-text-muted)]">示意 · 不是存档</span>
-          </div>
+            <span className="text-[10px] text-[var(--nv-text-muted)]">第一次来？点开看三十秒 · 示意不是存档</span>
+          </summary>
+          <div className="px-5 pb-5">
 
           <SampleProse />
 
@@ -324,45 +362,25 @@ function SagaGateInner() {
               照这样进去 <Icon name="arrowRight" size={10} />
             </a>
           </div>
-        </section>
+          </div>
+        </details>
 
-        {/* 二、三条宗旨：自由 / 变化 / 随意。这是这一页的正题，不是脚注 ——
-            做成一条横带（不是三张卡）：省下 60px 高，正好让「先立世界」在首屏露头 */}
-        <section className="mt-4 flex flex-col border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] sm:flex-row">
-          {CREED.map((c, i) => (
-            <div
-              key={c.k}
-              className={`flex-1 px-3.5 py-2.5 ${
-                i > 0 ? "border-t border-[var(--nv-border-2)] sm:border-l sm:border-t-0" : ""
-              }`}
-            >
-              <p className="text-[11.5px] font-semibold tracking-wide">
-                <span className="mr-1 text-[var(--nv-creative)]">{"一二三"[i]}</span>
-                {c.k}
-              </p>
-              <p className="mt-1 text-[10px] leading-relaxed text-[var(--nv-text-muted)]">
-                <span className="text-[10.5px] text-[var(--nv-text-primary)]">{c.line}</span>
-                {c.body}
-              </p>
-            </div>
-          ))}
-        </section>
-
-        {/* 三、先立世界（唯一的开局入口）。
+        {/* 三、先立世界（唯一的开局入口，折起：按钮已经在首屏）。
             用户原话：「开场也要设定，不能随意进去，之前的讨论模式」——
             不给人一句话直开的路：那样开场没有地基，世界是模型当场编的，两轮就散。
             但设定不是写设定集：一步步聊，AI 给卡，点「收下」就算数。 */}
-        <section
+        <details
           id="setup"
-          className="mt-4 scroll-mt-4 rounded-xl border border-[var(--nv-creative)]/40 bg-[var(--nv-surface-1)] p-5"
+          className="mt-4 scroll-mt-4 rounded-xl border border-[var(--nv-creative)]/40 bg-[var(--nv-surface-1)]"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center gap-2 text-sm font-semibold">
               <span aria-hidden className="h-3.5 w-[2px] bg-[var(--nv-creative)]" />
               先立世界，再进去
-            </h2>
+            </span>
             <span className="text-[10px] text-[var(--nv-text-muted)]">九项 · 聊出来，不用写</span>
-          </div>
+          </summary>
+          <div className="px-5 pb-5">
           <p className="mt-1 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
             这一程不是凭空开的：你站在什么地方、身上带着什么、谁在逼你，都得先有。
             不是写设定集——你说一句，AI 给一张卡，点「收下」就落进世界。
@@ -393,10 +411,11 @@ function SagaGateInner() {
               这一页只是入口：进去先聊，聊出 3 条（其中一条是这个世界、一条是已经发生过的事），设定页才放你进去。
             </span>
           </div>
-        </section>
+          </div>
+        </details>
 
         {/* 四、你的世界线：回来的人要的是「接着上次」，不是「再创一次」 */}
-        <section className="mt-8">
+        <section className="mt-6">
           <div className="mb-2.5 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold">你的世界线</h2>
             {sagas && sagas.length > 0 && (
@@ -407,7 +426,7 @@ function SagaGateInner() {
             <div className="py-6"><LoadingDots label="读取世界线" /></div>
           ) : sagas.length === 0 ? (
             <p className="rounded-lg border border-dashed border-[var(--nv-border-2)] px-4 py-6 text-center text-xs text-[var(--nv-text-muted)]">
-              还没有世界线——上面写一句话就开一个。
+              还没有世界线——上面选「新开一个世界」或「同人」，聊几句就开一条。
             </p>
           ) : (
             <>

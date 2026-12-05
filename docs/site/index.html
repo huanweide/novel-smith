@@ -137,6 +137,17 @@
   .btn-line{border:1.5px solid rgba(255,247,236,.66);color:#FFF7EC;background:transparent}
   .btn-line:hover{background:rgba(255,247,236,.12)}
   .hero-note{font-size:12px;opacity:.72}
+  /* Hero 文字渐进出现（2026-12-05）：一行接一行，像说书人开场 */
+  @keyframes site-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .hero-kicker{animation:site-rise .7s var(--ease) .05s both}
+  .hero h1{animation:site-rise .8s var(--ease) .12s both}
+  .hero-lead{animation:site-rise .8s var(--ease) .24s both}
+  .hero-sub{animation:site-rise .8s var(--ease) .32s both}
+  .pills{animation:site-rise .8s var(--ease) .4s both}
+  .hero-actions{animation:site-rise .8s var(--ease) .48s both}
+  @media (prefers-reduced-motion:reduce){
+    .hero-kicker,.hero h1,.hero-lead,.hero-sub,.pills,.hero-actions{animation:none}
+  }
 
   /* 截图破框 */
   .hero-shot{
@@ -417,7 +428,7 @@
     <div class="stats-inner">
       <div class="stat"><em></em><b data-count="100">100</b><span>章之后，仍记得第 3 章埋的线</span></div>
       <div class="stat"><em></em><b data-count="15">15</b><span>类世界书，写完自动归档，不用手建</span></div>
-      <div class="stat"><em></em><b data-count="5">5</b><span>档主题，一处切换全站换肤</span></div>
+      <div class="stat"><em></em><b data-count="4826">4826</b><span>项自动化测试，每次发版全量跑</span></div>
       <div class="stat"><em></em><b data-count="0">0</b><span>字节稿件离开本机</span></div>
     </div>
   </div>
