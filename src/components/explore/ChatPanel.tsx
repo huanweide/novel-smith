@@ -637,7 +637,7 @@ function CardRow({
           </span>
         )}
         {!adopted && (
-          <span className="ml-auto shrink-0 text-[9px] text-[var(--nv-creative)] opacity-0 transition-opacity group-hover:opacity-100">
+          <span className="ml-auto shrink-0 rounded-full border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/8 px-1.5 py-0.5 text-[9px] text-[var(--nv-creative)]">
             收下这张 →
           </span>
         )}

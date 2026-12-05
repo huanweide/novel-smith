@@ -26,11 +26,11 @@ describe("世界卡工作台（平移 WorldPanel）", () => {
   const css = read("src/app/globals.css");
   const api = read("src/app/api/game/saga/[sagaId]/narrative/route.ts");
 
-  it("开在整页模态里，左下工具坞直接给入口", () => {
+  it("开在整页模态里，目录顶部导航给入口", () => {
     expect(wb).toContain('panelClassName="nv-wb nv-wbw w-full max-w-[min(1760px,96vw)] h-[92vh] flex flex-col overflow-hidden"');
     expect(page).toContain("<WorldWorkbench");
     expect(page).toContain("setWorldOpen(true)");
-    expect(page).toContain("世界卡 · 15 类设定");
+    expect(page).toContain('label: "世界"');
     // 抽屉里不许再内嵌整块世界面板（392px 塞不下三栏）
     expect(page).not.toContain("<NarrativeLorePanel");
   });
@@ -119,7 +119,7 @@ describe("世界卡工作台（平移 WorldPanel）", () => {
     // 带板块进去要真的落在那栏，不是每次从地理开始
     expect(wb).toContain("if (open && initialModule) setModule(initialModule);");
     expect(page).toContain("initialModule={worldFocus}");
-    expect(page).toContain("setWorldFocus(null)");
+    expect(page).toContain("setWorldFocus(cat ?? null)");
   });
 });
 

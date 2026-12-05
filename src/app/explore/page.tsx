@@ -502,6 +502,10 @@ export default function ExplorePage() {
           });
         });
         setGeneratePreview(preview);
+        // 一键构筑的结果只在右侧确认台里；不自动展开的话，玩家只看到一句
+        // 「在右侧核对」，却找不到「确认写入项目」——2026-12-05 真机踩到。
+        setShowAdopted(true);
+        setRightDrawerOpen(true);
         // ② 右侧「AI 构筑结果 · 待确认」区就是确认台：核对 → 点「确认写入项目」
         setMessages((prev) => [
           ...prev,
@@ -726,15 +730,15 @@ export default function ExplorePage() {
             </button>
             <button
               onClick={() => setShowAdopted(!showAdopted)}
-              title="查看这次探讨已经收下的角色、物品与世界规则"
+              title={generatePreview.length > 0 ? "一键构筑的结果在这里，核对后点「确认写入项目」" : "查看这次探讨已经收下的角色、物品与世界规则"}
               className={`hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95 ${
-                showAdopted
+                showAdopted || generatePreview.length > 0
                   ? "border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/10 text-[var(--nv-creative)]"
                   : "border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
               }`}
             >
               <Icon name="check" size={12} />
-              已选 {adopted.length}
+              {generatePreview.length > 0 ? `待确认 ${generatePreview.length}` : `已选 ${adopted.length}`}
             </button>
             <button
               onClick={handleExportSnapshot}

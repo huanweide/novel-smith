@@ -3943,6 +3943,33 @@ function SagaDetailInner() {
 
             {rightTab === "world" && (
               <div>
+                {/* 导出设定（2026-12-05 用户令）：放在「本局」最上面，两种范围都支持 */}
+                <div className="mb-3 border border-[var(--nv-creative)]/35 bg-[var(--nv-creative)]/[0.06] p-3">
+                  <p className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--nv-text-primary)]">
+                    <Icon name="upload" size={12} className="text-[var(--nv-creative)]" /> 导出设定
+                  </p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                    世界卡、角色卡、人物卡一并带走；也可以只带走最初探讨出来的那一份。
+                  </p>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <a
+                      href={`/api/game/saga/${sagaId}/export?scope=initial`}
+                      download
+                      title="只导出建本时冻结的探讨设定（世界/角色/世界书）"
+                      className="border border-[var(--nv-border-2)] px-2 py-1.5 text-center text-[10.5px] text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-creative)]/50 hover:text-[var(--nv-creative)]"
+                    >
+                      只导出探讨设定
+                    </a>
+                    <a
+                      href={`/api/game/saga/${sagaId}/export?scope=current`}
+                      download
+                      title="导出当前全部：世界卡、角色卡、故事线、因果"
+                      className="border border-[var(--nv-creative)]/45 bg-[var(--nv-creative)]/12 px-2 py-1.5 text-center text-[10.5px] font-medium text-[var(--nv-creative)] transition-colors hover:bg-[var(--nv-creative)]/20"
+                    >
+                      导出当前全部
+                    </a>
+                  </div>
+                </div>
                 {/* 城里的动静：只在你脚下这块地方才出现，且第一眼只给环境异常 */}
                 {marksHere.length > 0 && (
                   <div className="mb-3 space-y-2">
