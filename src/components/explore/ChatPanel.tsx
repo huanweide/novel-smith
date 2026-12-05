@@ -35,6 +35,10 @@ interface Props {
   hideModeSwitch?: boolean;
   /** 用户气泡文字色：paper 皮肤主色是墨绿，必须显式反白（CSS 变量会被构建优化掉） */
   userBubbleColor?: string;
+  /** 起点墙小标题（小说/游戏用各自口径，默认「EXPLORE · 小说探讨」） */
+  kicker?: string;
+  /** 起点墙说明（默认是小说口径；游戏设定页传世界口径） */
+  guide?: string;
 }
 
 /** 草稿键：换步骤、切模式都不该把写了一半的话弄丢 */
@@ -56,6 +60,8 @@ export function ChatPanel({
   prompts,
   draftKey = DRAFT_KEY,
   userBubbleColor,
+  kicker = "EXPLORE · 小说探讨",
+  guide = "不用先想好世界观。说一个画面、一句台词、一条规矩，AI 会接着往下问；聊到能用了，它给你几张能直接收下的卡。",
 }: Props) {
   const L = labels ?? STEP_LABELS;
   const P = prompts ?? STEP_PROMPTS;
@@ -66,6 +72,8 @@ export function ChatPanel({
   // 换一批（重 roll）：展开式提示词输入
   const [rerollOpen, setRerollOpen] = useState(false);
   const rerollInputRef = useRef<HTMLInputElement>(null);
+  // 有卡的回复：正文默认收住，只留「这批卡解决什么」的一小段，卡是主体
+  const [expandedText, setExpandedText] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (rerollOpen) rerollInputRef.current?.focus();
   }, [rerollOpen]);
@@ -231,7 +239,10 @@ export function ChatPanel({
             {messages.map((msg, i) => {
               const isUser = msg.role === "user";
               // 空状态已经有自己的大标题和起点卡，只隐藏首条脚本问候，避免重复占一屏
-              if (i === 0 && !isUser && messages.length <= 1 && msg.content.startsWith("嗨，我是你的 AI 创作搭子")) {
+              if (
+                i === 0 && !isUser && messages.length <= 1 && !msg.cards?.length
+                && (msg.content.startsWith("嗨，我是你的 AI 创作搭子") || msg.content.startsWith("先把世界立住"))
+              ) {
                 return null;
               }
 
@@ -252,6 +263,13 @@ export function ChatPanel({
 
               const isStreamingHere = !!msg.streaming;
               const showMeta = !isUser && (isStreamingHere || typeof msg.ms === "number" || !!msg.note);
+              // 有卡的回复：正文只做注释，超过两行就收住，避免「正文一大段 + 一模一样的卡」
+              const msgKey = msg.id || String(i);
+              const hasCards = !isUser && (msg.cards?.length ?? 0) > 0;
+              const textLong = hasCards && msg.content.length > 88;
+              const textOpen = !!expandedText[msgKey];
+              // 只有卡、没有解释时，不摆一个「……」的空正文——卡直接就是回答
+              const hideText = hasCards && (!msg.content.trim() || /^[….。\s]+$/.test(msg.content));
 
               return (
                 <div
@@ -276,7 +294,7 @@ export function ChatPanel({
                           : "bg-[var(--nv-surface-2)] backdrop-blur-sm border border-[var(--nv-border-2)] border-l-2 border-l-[var(--nv-creative)]/50 text-[var(--nv-text-secondary)] rounded-bl-md hover:border-[var(--nv-creative)]/30"
                       }`}
                     >
-                      {isStreamingHere && !msg.content ? (
+                      {hideText ? null : isStreamingHere && !msg.content ? (
                         <span className="flex items-center gap-2 text-[var(--nv-text-muted)]">
                           <span className="inline-flex items-center gap-1.5">
                             <span className="w-1.5 h-1.5 bg-[var(--nv-creative)] rounded-full animate-pulse" />
@@ -286,18 +304,28 @@ export function ChatPanel({
                           <span className="text-[11px]">落笔中…</span>
                         </span>
                       ) : (
-                        <div className="whitespace-pre-wrap">
-                          <RichText text={msg.content} />
-                          {isStreamingHere && <span className="cx-caret" aria-hidden="true" />}
-                        </div>
+                        <>
+                          <div className="whitespace-pre-wrap">
+                            <RichText text={textLong && !textOpen ? clipText(msg.content) : msg.content} />
+                            {isStreamingHere && <span className="cx-caret" aria-hidden="true" />}
+                          </div>
+                          {textLong && (
+                            <button
+                              onClick={() => setExpandedText((prev) => ({ ...prev, [msgKey]: !prev[msgKey] }))}
+                              className="mt-1 text-[10px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)]"
+                            >
+                              {textOpen ? "收起说明" : "展开说明"}
+                            </button>
+                          )}
+                        </>
                       )}
 
                       {/* 候选卡片 */}
                       {msg.cards && msg.cards.length > 0 && (
-                        <div className="mt-3 space-y-2">
+                        <div className={`${hideText ? "mt-0" : "mt-3"} space-y-2`}>
                           <div className="text-[10px] text-[var(--nv-text-muted)] mb-1 flex items-center gap-1.5">
                             <span className="w-1 h-1 rounded-full bg-[var(--nv-creative)]/60" />
-                            收下一张，后面的设定就会围着它长
+                            收下才进世界
                           </div>
                           {msg.cards.map((card, ci) => (
                             <CardRow
@@ -362,11 +390,14 @@ export function ChatPanel({
                     {showMeta && (
                       <div className={`mt-1 flex items-center gap-2 text-[9px] px-1 ${isUser ? "justify-end" : ""} text-[var(--nv-text-muted)]`}>
                         {isStreamingHere ? (
-                          <span>正在写 · {msg.content.length} 字</span>
+                          <span className="whitespace-nowrap">
+                            {msg.content.length
+                              ? `正在写 · ${msg.content.length} 字`
+                              : msg.cards?.length ? `正在写卡 · ${msg.cards.length} 张已到` : "正在写"}
+                          </span>
                         ) : typeof msg.ms === "number" ? (
-                          <span>
-                            {(msg.ms / 1000).toFixed(1)}s
-                            {msg.chars ? ` · ${msg.chars} 字` : ""}
+                          <span className="whitespace-nowrap">
+                            {`${(msg.ms / 1000).toFixed(1)}s${msg.chars ? ` · ${msg.chars} 字` : msg.cards?.length ? ` · ${msg.cards.length} 张卡` : ""}`}
                           </span>
                         ) : null}
                         {msg.note && <span className="text-[var(--nv-warning)]/80">{msg.note}</span>}
@@ -384,9 +415,9 @@ export function ChatPanel({
 
             {/* 开场引导：把「第一句话说什么」做成一块能一眼看懂的起点墙 */}
             {messages.length <= 1 && !loading && aiConfigured !== false && (
-              <div className="flex min-h-[58vh] animate-[nf-card-in_0.5s_ease-out_both] flex-col items-center justify-center px-2 py-8 text-center">
+              <div className="flex min-h-[52vh] animate-[nf-card-in_0.5s_ease-out_both] flex-col items-center justify-center px-2 py-4 text-center">
                 <div className="text-[10px] font-bold tracking-[0.3em] text-[var(--nv-creative)]">
-                  EXPLORE · 小说探讨
+                  {kicker}
                 </div>
                 <h2
                   className="mt-4 text-[32px] font-black leading-[1.22] text-[var(--nv-text-primary)] sm:text-[44px]"
@@ -397,16 +428,24 @@ export function ChatPanel({
                   再收成卡。
                 </h2>
                 <p className="mx-auto mt-4 max-w-[30em] text-[14px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                  不用先想好世界观。说一个画面、一句台词、一条规矩，
-                  AI 会接着往下问；聊到能用了，它给你几张能直接收下的卡。
+                  {guide}
                 </p>
-                <div className="mx-auto mt-8 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
+                {/* 三步流程：先聊清楚 → AI 出卡 → 点收下才生效。
+                    用户不需要猜「什么时候给卡、没拿会怎样」。 */}
+                <div className="mx-auto mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[11px] text-[var(--nv-text-muted)]">
+                  <span className="rounded-full border border-[var(--nv-border-2)] px-2.5 py-1">① 先说想法 · 聊清楚</span>
+                  <span aria-hidden="true">→</span>
+                  <span className="rounded-full border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/5 px-2.5 py-1 text-[var(--nv-creative)]">② AI 把设定做成卡</span>
+                  <span aria-hidden="true">→</span>
+                  <span className="rounded-full border border-[var(--nv-border-2)] px-2.5 py-1">③ 点「收下这张」才生效</span>
+                </div>
+                <div className="mx-auto mt-6 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
                   {P[currentStep].slice(0, 3).map((p, i) => (
                     <button
                       key={p}
                       onClick={() => onSend(p)}
                       disabled={loading}
-                      className="group relative min-h-[190px] overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/75 p-5 pb-11 transition-all duration-300 hover:-translate-y-1 hover:border-[var(--nv-creative)]/40 hover:shadow-[0_20px_44px_-26px_var(--nv-creative-soft)] active:scale-[0.98] disabled:opacity-50"
+                      className="group relative min-h-[168px] overflow-hidden rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/75 p-5 pb-11 transition-all duration-300 hover:-translate-y-1 hover:border-[var(--nv-creative)]/40 hover:shadow-[0_20px_44px_-26px_var(--nv-creative-soft)] active:scale-[0.98] disabled:opacity-50"
                     >
                       <span className="font-mono text-[10px] tracking-[0.2em] text-[var(--nv-creative)]">
                         0{i + 1}
@@ -424,18 +463,8 @@ export function ChatPanel({
                     </button>
                   ))}
                 </div>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                  {P[currentStep].slice(1, 3).map((p) => (
-                    <button
-                      key={p}
-                      onClick={() => onSend(p)}
-                      disabled={loading}
-                      className="max-w-[22em] truncate rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/70 px-3 py-1.5 text-[11px] text-[var(--nv-text-tertiary)] transition-all duration-200 hover:border-[var(--nv-creative)]/40 hover:text-[var(--nv-creative)] active:scale-95 disabled:opacity-50"
-                    >
-                      试试：{p}
-                    </button>
-                  ))}
-                  <span className="text-[11px] text-[var(--nv-text-muted)]">也可以粘贴整段设定或大纲</span>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-[11px] text-[var(--nv-text-muted)]">也可以直接粘贴整段设定或大纲</span>
                 </div>
               </div>
             )}
@@ -644,6 +673,22 @@ function CardRow({
  * 这里只认四种最常用的：加粗、行内代码、无序列表、分隔线。
  * 不引第三方 markdown 库：聊天气泡不需要表格和链接，少一层依赖少一个坑。
  */
+/**
+ * 有卡的回复只留一小段：优先在句末收住，别把半句话切断。
+ * 卡才是主体，正文在这里只是「这批卡解决什么」的注释。
+ */
+function clipText(text: string, limit = 88): string {
+  if (text.length <= limit) return text;
+  const cut = text.slice(0, limit);
+  const stop = Math.max(
+    cut.lastIndexOf("。"),
+    cut.lastIndexOf("！"),
+    cut.lastIndexOf("？"),
+    cut.lastIndexOf("\n"),
+  );
+  return `${(stop >= 36 ? cut.slice(0, stop + 1) : cut).trimEnd()}…`;
+}
+
 function inlineNodes(text: string, keyPrefix: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   const re = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g;
@@ -673,8 +718,7 @@ function inlineNodes(text: string, keyPrefix: string): React.ReactNode[] {
   return out;
 }
 
-function RichText({ text }: { text: string }) {
-  const lines = text.split("\n");
+function RichText({ text }: { text: string }) {  const lines = text.split("\n");
   return (
     <>
       {lines.map((line, i) => {

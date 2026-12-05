@@ -33,6 +33,29 @@ describe("探讨模式提示词：自由讨论 + 资产缺口 + 短格式契约"
     expect(prompt).toContain("不要宣称“三张新卡”");
   });
 
+  it("话题决定卡类型：说规则只出规则卡，说人物才出人物卡", () => {
+    const prompt = buildExploreSystemPrompt();
+    expect(prompt).toContain("【话题 → 卡类型：作者聊什么，就出什么卡】");
+    expect(prompt).toContain("聊世界规则、铁律、运转法则、禁忌、因果、灵气、资源规则 → 只出 kind=\"world\" 的规则卡");
+    expect(prompt).toContain("聊某个人物、出身、性格、关系 → 只出 kind=\"character\"");
+    expect(prompt).toContain("卡的类型错了，比不出卡更糟");
+  });
+
+  it("卡是主体：正文最多两句，不复述卡，先卡后文", () => {
+    const prompt = buildExploreSystemPrompt();
+    expect(prompt).toContain("卡是主体，正文只是注释");
+    expect(prompt).toContain("正文最多 2 句、合计不超过 60 字");
+    expect(prompt).toContain("顺序上先出卡");
+    expect(prompt).toContain("不复述卡的内容");
+  });
+
+  it("没收下的卡视为不采用：不重复推、不换皮再推", () => {
+    const prompt = buildExploreSystemPrompt();
+    expect(prompt).toContain("上一批卡没被收下＝不采用");
+    expect(prompt).toContain("不要重复相同标题、相同思路，也不要换个说法再推一遍");
+    expect(prompt).toContain("只有他明确说“改 / 换 / 重做 / 再来几张”时");
+  });
+
   it("已采纳设定进入提示词，步骤标签不会丢", () => {
     const prompt = buildExploreSystemPrompt(undefined, [
       { id: "a1", step: "power_system", title: "借寿", content: "每次借力消耗一年寿命。", timestamp: 1 },

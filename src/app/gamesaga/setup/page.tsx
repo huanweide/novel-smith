@@ -95,11 +95,13 @@ function WorldSetupInner() {
 
   const messagesRef = useRef(messages);
   const adoptedRef = useRef(adopted);
+  const adoptStatusRef = useRef(adoptStatus);
   const loadingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const restoredRef = useRef(false);
   messagesRef.current = messages;
   adoptedRef.current = adopted;
+  adoptStatusRef.current = adoptStatus;
 
   // 刷新不丢设定：这是"认真做世界"和"随便玩一把"的分界线
   useEffect(() => {
@@ -174,10 +176,16 @@ function WorldSetupInner() {
       : "";
     // 上一批卡回传：模型看不到「自己刚给了什么」（history 里卡被剥离了），
     // 于是用户说「这几张不满意」时它要么重复给、要么以为没得给就不给卡。
-    // 这里把上一批连标题带内容塞进上下文，它才有东西可改、可换。
-    const prevCards = [...messagesRef.current].reverse().find((m) => m.role === "agent" && m.cards?.length)?.cards || [];
+    // 这里把上一批连标题带内容塞进上下文，并明确标出收没收——没收＝不采用，
+    // 用户没让改就不再推同类卡（2026-12-05 用户令「驴头不对马嘴、别硬推」）。
+    const lastCardMsg = [...messagesRef.current].reverse().find((m) => m.role === "agent" && m.cards?.length);
+    const prevCards = lastCardMsg?.cards || [];
+    const wasAdopted = (c: AdoptCard) =>
+      !!c.adopted
+      || adoptStatusRef.current[c.id] === "adopted"
+      || adoptedRef.current.some((a) => a.title === c.title && a.content === c.content);
     const cardsContext = prevCards.length
-      ? `\n\n【你上一轮给的卡——用户正在看，可能不满意】\n${prevCards.map((c) => `- ${c.title}：${c.content.slice(0, 90)}`).join("\n")}\n用户这一轮若是要换/不满意，就给全新的 1-3 张，不要重复上面的标题与思路；若只是补充，就照他的话把上面的卡修正成新的。别把设定写进正文却让卡空着。`
+      ? `\n\n【你上一轮给的卡——按「收下/没接」分开看】\n${prevCards.map((c) => `- ${wasAdopted(c) ? "已收下" : "没接"} · ${c.title}：${c.content.slice(0, 80)}`).join("\n")}\n规则：标「已收下」的当事实记住，没让改就别重写。标「没接」的视为不采用——不要重复标题、思路或换皮再推；用户没明确说「改/换/再来几张」，就顺着他现在这句话聊，不要硬塞卡。只有他明确要求时，才基于这些卡改或换方向。`
       : "";
     // 已选资产由共享提示词按“角色/物品/世界规则 + 来源”统一注入，
     // 这里不再按步骤重复拼一份，避免同一批卡在上下文里出现两次、类型口径打架。
@@ -379,7 +387,7 @@ function WorldSetupInner() {
 1. 给 1-3 张全新的卡，标题和思路都不要沿用上一批（上一批内容我在上一条消息里给你了）。
 2. 每张侧重点真的不同：可以一张偏稳、一张偏狠/有反转、一张另辟蹊径；只有一个完整方向时就只给一张。
 3. 不要为了显得深刻就往黑、往长、往复杂里凑；用户要什么就给什么，别强迫你自己的逻辑。
-4. 正文三五句，把具体设定写在卡上，不要正文一大段、卡里一句空话。`;
+4. 正文最多两句，把具体设定写在卡上，不要正文一大段、卡里一句空话。`;
     void runChat(text, "换一批");
   }, [currentStep, runChat]);
 
@@ -642,6 +650,12 @@ function WorldSetupInner() {
             steps={WORLD_SETUP_STEPS}
           />
         </div>
+        {/* 流程说明（2026-12-05 用户令）：先探讨清楚，再让 AI 给卡做选择；
+            没收下＝不采用，不重复硬推。写在最显眼处，不用去猜。 */}
+        <div className="border-t border-[var(--nv-border-2)] px-4 py-1.5 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
+          <span className="text-[var(--nv-creative)]">流程：</span>
+          聊清楚 → AI 出卡 → 点「收下这张」才算数。没收下的不记进来，也不会重复推给你。
+        </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
@@ -702,6 +716,8 @@ function WorldSetupInner() {
             draftKey="game_world_draft"
             hideModeSwitch
             userBubbleColor="#F6EFE1"
+            kicker="WORLD · 世界设定"
+            guide="先聊清楚世界怎么运转、有哪些人；聊到能用了，AI 会把规则、人物和已经发生过的事做成卡。"
           />
         </section>
 

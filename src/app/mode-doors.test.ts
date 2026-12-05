@@ -188,31 +188,32 @@ describe("⑧ 否掉上一批要有新卡、张数少而准、听用户", () => 
 
   it("否掉上一批仍要求新卡，但允许信息不足时先问一个关键问题", () => {
     expect(route).not.toContain("他否掉了你的方案");
-    expect(prompt).toContain("需要新卡时给 1-3 张真正不同的方案");
+    expect(prompt).toContain("1-3 张真正不同的卡");
     expect(prompt).toContain("只问一个最关键的问题");
   });
 
   it("卡仍在正文判断前，闭卡实时推送保留", () => {
-    expect(prompt).toContain("卡全部结束后，再写 2-4 句简短判断");
+    expect(prompt).toContain("顺序上先出卡");
     expect(route).toContain('send("card"');
   });
 
   it("侧重不同、听用户、正文短仍在提示词中", () => {
-    expect(prompt).toContain("需要新卡时给 1-3 张真正不同的方案");
+    expect(prompt).toContain("出 1-3 张真正不同的卡");
     expect(prompt).toContain("不否定他的创作方向");
-    expect(prompt).toContain("再写 2-4 句简短判断");
+    expect(prompt).toContain("正文最多 2 句、合计不超过 60 字");
   });
 
-  it("上一批卡回传模型，它才有东西可改可换（不靠它记住 history 里被剥离的卡）", () => {
-    expect(setup).toContain("你上一轮给的卡——用户正在看，可能不满意");
+  it("上一批卡回传模型，并标明收下/没接（没收下就不硬推）", () => {
+    expect(setup).toContain("你上一轮给的卡——按「收下/没接」分开看");
     expect(setup).toContain("prevCards");
+    expect(setup).toContain("不要重复标题、思路或换皮再推");
   });
 
   it("换一批指令保留全新、不同侧重、别黑深长、正文短，但不强制三张", () => {
     expect(setup).toContain("1-3 张全新的卡");
     expect(setup).toContain("每张侧重点真的不同");
     expect(setup).toContain("不要为了显得深刻");
-    expect(setup).toContain("正文三五句");
+    expect(setup).toContain("正文最多两句");
   });
 
   it("路由不再强行跳步骤条——用户聊别的就拐一拐", () => {

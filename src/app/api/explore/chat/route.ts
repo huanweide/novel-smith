@@ -120,7 +120,8 @@ export async function POST(req: NextRequest) {
       model,
       messages: messages as any,
       temperature: 0.85,
-      maxTokens: 4096,
+      // 探讨一轮 = 1-3 张卡 + 两句解释：给太多额度只会换来长篇废话和更久的等待
+      maxTokens: 2048,
     });
 
     // 检查是否被内容过滤拦截
@@ -242,7 +243,8 @@ async function handleChatStream(input: StreamInput): Promise<Response> {
             model,
             messages: messages as any,
             temperature: 0.85,
-            maxTokens: 4096,
+            // 卡片优先 + 正文 ≤60 字：额度收紧，既减少废话也缩短首字等待
+            maxTokens: 2048,
             role: "explore",
             signal: input.signal,
           })) {
@@ -379,7 +381,7 @@ async function retryWithoutFilter(
         { role: "user", content: `继续我们刚才的创作讨论。用户之前说的是关于：${message.slice(0, 200)}` },
       ] as any,
       temperature: 0.7,
-      maxTokens: 2048,
+      maxTokens: 1024,
       role: "explore",
     });
     return r.content || "这个方向没问题，我们继续——你说到哪一步，我就接着往下铺。";
