@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   admissionReason,
   deadSeal,
+  looksLikePersonName,
   markDead,
   shouldAdmitCard,
   sortRoster,
@@ -20,6 +21,16 @@ describe("角色卡准入：谁配有一张卡", () => {
     expect(shouldAdmitCard("门外的小子")).toBe(false);
     expect(shouldAdmitCard("这姑娘")).toBe(false);
     expect(shouldAdmitCard("一个挑担的")).toBe(false);
+  });
+
+  it("纯称号/职位不是名字：将军/小丁不进卡，也不自动画头像", () => {
+    expect(shouldAdmitCard("将军", { hasBrief: true })).toBe(false);
+    expect(shouldAdmitCard("小丁", { hasBrief: true })).toBe(false);
+    expect(looksLikePersonName("将军")).toBe(false);
+    expect(looksLikePersonName("小丁")).toBe(false);
+    // 带姓的真名照旧放行（柳将军不是「将军」这个头衔）
+    expect(shouldAdmitCard("柳将军")).toBe(true);
+    expect(looksLikePersonName("柳将军")).toBe(true);
   });
 
   it("但真名字照旧放行（不能因为挡描述把人都挡了）", () => {

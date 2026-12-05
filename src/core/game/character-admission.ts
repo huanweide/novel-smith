@@ -54,6 +54,26 @@ const GENERIC_NAMES = new Set([
 import { isPersonLike } from "./semantic-names";
 
 /**
+ * 纯称号 / 职位 —— 不是名字，不进角色卡、不自动画头像（2026-12-05 用户令）。
+ *
+ * 用户原话：「一个什么将军，只是一个称号，那也是不能进去的，也谈不上绘制」。
+ * 与职业泛称（店小二）分开：泛称在有作者简介时仍可放行，
+ * 但「将军 / 公子 / 掌门」这种只是别人对他的称呼，写再多简介也还是同一个头衔。
+ * 精确匹配，不挡「柳将军」「沈公子」这类带姓的真名。
+ */
+const TITLE_NAMES = new Set([
+  "将军", "元帅", "丞相", "宰相", "皇帝", "太子", "王爷", "侯爷", "公主", "公子", "小姐",
+  "夫人", "老爷", "大人", "长老", "掌门", "宗主", "教主", "帮主", "城主", "国主", "首领",
+  "头目", "管事", "执事", "护法", "堂主", "坛主", "舵主", "寨主", "谷主", "岛主", "庄主",
+  "家主", "族长", "师兄", "师姐", "师弟", "师妹", "师父", "师尊", "前辈", "道友", "施主",
+  "陛下", "殿下", "阁下", "足下", "小丁",
+]);
+
+export function isTitleName(name: string): boolean {
+  return TITLE_NAMES.has((name || "").trim());
+}
+
+/**
  * 概念词 / 应答词 —— 它们不是人，哪怕模型给它们写了「简介」。
  *
  * 2026-12-05 真机：人物名录里躺着「规矩（天道有常，但天道也管不住人心）」
@@ -104,6 +124,7 @@ export function isConceptName(name: string): boolean {
 export function looksLikePersonName(name: string): boolean {
   const n = (name || "").trim();
   if (!n || n.length > 12) return false;
+  if (isTitleName(n)) return false;
   if (isConceptName(n)) return false;
   if (isGenericName(n)) return false;
   return true;
@@ -114,6 +135,7 @@ function hasValidName(name: string): boolean {
   const n = (name || "").trim();
   if (!n) return false;
   if (n.length > 20) return false;
+  if (isTitleName(n)) return false; // 纯称号/职位不是名字（将军/公子/掌门）
   if (/^[^\p{Script=Han}\p{L}\p{N}]+$/u.test(n)) return false; // 纯标点/符号
   if (looksLikeDescription(n)) return false;
   // 概念词不放行；泛称（店小二）留给 shouldAdmitCard 按 hasBrief 决定

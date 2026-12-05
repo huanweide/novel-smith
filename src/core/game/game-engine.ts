@@ -54,7 +54,7 @@ import { buildNarrationVoiceBlock } from "./role-voice";
 import { extractDestination } from "./jev";
 import { applyRelations, describeChange, type RelationChange, type RelationMap } from "./relation-ledger";
 import { gateLoot, lootNotice, classifyItemCategory, dropDisposalDuplicates } from "./item-gate";
-import { markDead, shouldAdmitCard } from "./character-admission";
+import { markDead, shouldAdmitCard, looksLikePersonName } from "./character-admission";
 import { advancePursuit, normalizePursuit, normalizeWorldSettings, pursuitItem, seedPursuit, shouldLive } from "./npc-line";
 // 只取截断函数：它是纯函数，主流程每轮都要用（不能走动态 import 那条路）
 import { squeezeForNpc } from "./npc-turn";
@@ -2564,6 +2564,13 @@ async function* runLockedTurn(
         console.warn("[game] 游戏本建卡失败（不影响本轮）", e instanceof Error ? e.message : e);
       });
   }
+  // 已有角色卡的头像补齐（2026-12-05 用户令）：不靠「新建角色」才画，
+  // 每轮后台最多补 3 张；纯称号/无名者由准入过滤掉。
+  if (session.sagaId) {
+    void ensureMissingAvatars(session.sagaId, 3).catch((e: unknown) => {
+      console.warn("[game] 补齐角色头像失败（不影响本轮）", e instanceof Error ? e.message : e);
+    });
+  }
 
   // 7. 持久化本轮状态
   const newTotalWords = session.totalWords + wordCount;
@@ -4752,6 +4759,46 @@ export async function writeChapterExperiences(
 // 判据分两层：
 //   ① **谁值得建卡**：有名有姓、且正文给了他一句描述（`worthACard`）；
 //   ② **建成什么样**：一次 LLM 调用补一批，字段只补空白。
+
+/**
+ * 补齐已有角色卡的头像（2026-12-05 用户令）。
+ *
+ * 原来自动头像只挂在「本轮新建角色」上，建本时就有的卡永远轮不到；
+ * 用户开着 autoAvatar 却看不到图。这里每轮后台扫一遍，最多补 3 张；
+ * 纯称号/泛称（将军、小丁、店小二）不画——他们本来就不该有卡。
+ */
+export async function ensureMissingAvatars(sagaId: string, max = 3): Promise<string[]> {
+  try {
+    if (!(await autoAvatarEnabled())) return [];
+    const saga = await prisma.gameSaga.findUnique({
+      where: { id: sagaId },
+      select: { characterSheets: true },
+    });
+    const sheets =
+      saga?.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets)
+        ? (saga.characterSheets as Record<string, any>)
+        : {};
+    const missing = Object.entries(sheets)
+      .filter(([name, s]) =>
+        !!s && typeof s === "object" && !(s as any).dead && !(s as any).avatarVersion && looksLikePersonName(name)
+      )
+      .map(([name]) => name)
+      .slice(0, max);
+    const done: string[] = [];
+    for (const name of missing) {
+      const r = await generateAvatarFor({ sagaId, name, skipRefine: true }).catch((e) => ({
+        ok: false as const,
+        error: e instanceof Error ? e.message : "生成失败",
+      }));
+      if (r.ok) done.push(name);
+      else console.warn("[auto-avatar] 补画失败", name, (r as any).error);
+    }
+    return done;
+  } catch (e) {
+    console.warn("[auto-avatar] 补齐头像失败（不影响正文）", e instanceof Error ? e.message : e);
+    return [];
+  }
+}
 
 export async function ensureSagaCards(
   sagaId: string,
