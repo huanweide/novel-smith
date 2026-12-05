@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getApprovedCharacters } from "@/lib/approved-cards";
+import { looksLikePersonName } from "@/core/game/character-admission";
 import { causalityOnly } from "@/core/game/session-extensions";
 import { normalizeWorldSettings } from "@/core/game/npc-line";
 import { readNarrative } from "@/core/game/narrative/ledger";
@@ -118,12 +119,27 @@ export async function GET(_req: Request, { params }: Params) {
     });
     hotspotNames = allChars.map((c: any) => c.name).filter(Boolean);
   } else if (Array.isArray(snapshot.characters)) {
-    playAsCandidates = snapshot.characters.map((c: any) => ({
-      id: null,
-      name: c.name,
-      role: c.role || "",
-      brief: (c.background || "").slice(0, 80),
-    }));
+    /**
+     * 改名残留清理（2026-12-05 真机：改完出现两个同名同人）：
+     * 旧版本只改 characterSheets，没改快照；于是旧名从 snapshot 又长回来。
+     * 现在改名会同步快照，这里再做一道显示层兜底——与当前扮演者背景相同、
+     * 名字不同、且同样是「玩家扮演」的旧快照，不再作为候选出现。
+     */
+    const savedSheets = (saga.characterSheets || {}) as Record<string, any>;
+    const playerBg = String(savedSheets[saga.playAsName || ""]?.background || "").slice(0, 80);
+    playAsCandidates = snapshot.characters
+      .filter((c: any) => looksLikePersonName(String(c?.name || "")))
+      .filter((c: any) => !(
+        playerBg
+        && c.name !== saga.playAsName
+        && String(c.background || "").slice(0, 80) === playerBg
+      ))
+      .map((c: any) => ({
+        id: null,
+        name: c.name,
+        role: c.role || "",
+        brief: (c.background || "").slice(0, 80),
+      }));
     hotspotNames = snapshot.characters.map((c: any) => c.name).filter(Boolean);
   }
 

@@ -138,8 +138,11 @@ export async function GET(_req: Request, { params }: Params) {
     } catch { /* ignore */ }
   }
   if (Array.isArray(snapshot.characters)) {
+    // 改名残留：与当前扮演者背景相同、名字不同的旧快照不再回补（2026-12-05 真机）
+    const playerBg = String(saved[saga.playAsName || ""]?.background || "").slice(0, 80);
     for (const c of snapshot.characters) {
-      if (!c?.name) continue;
+      if (!c?.name || !looksLikePersonName(String(c.name))) continue;
+      if (playerBg && c.name !== saga.playAsName && String(c.background || "").slice(0, 80) === playerBg) continue;
       if (!candidates.some((x) => x.name === c.name)) {
         candidates.push({ name: c.name, role: c.role || "", brief: (c.background || "").slice(0, 120) });
       }
@@ -185,6 +188,36 @@ export async function GET(_req: Request, { params }: Params) {
   });
 }
 
+export async function DELETE(req: Request, { params }: Params) {
+  const { sagaId } = await params;
+  try {
+    const name = new URL(req.url).searchParams.get("name")?.trim() || "";
+    if (!name) return NextResponse.json({ error: "缺少角色名" }, { status: 400 });
+    const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId } });
+    if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
+    if (saga.playAsName === name) {
+      return NextResponse.json({ error: "这是当前扮演的角色，先换人再移出" }, { status: 400 });
+    }
+    const all: Record<string, any> =
+      saga.characterSheets && typeof saga.characterSheets === "object"
+        ? { ...(saga.characterSheets as Record<string, any>) }
+        : {};
+    delete all[name];
+    let snapshot: any = {};
+    try { snapshot = JSON.parse(saga.sourceSnapshot || "{}"); } catch { /* ignore */ }
+    if (Array.isArray(snapshot.characters)) {
+      snapshot.characters = snapshot.characters.filter((c: any) => c?.name !== name);
+    }
+    await prisma.gameSaga.update({
+      where: { id: sagaId },
+      data: { characterSheets: all, sourceSnapshot: JSON.stringify(snapshot) },
+    });
+    return NextResponse.json({ ok: true, name });
+  } catch (e: any) {
+    return NextResponse.json({ error: e?.message || "移出人物失败" }, { status: 500 });
+  }
+}
+
 export async function PATCH(req: Request, { params }: Params) {
   const { sagaId } = await params;
   try {
@@ -218,13 +251,22 @@ export async function PATCH(req: Request, { params }: Params) {
     const renameTo = typeof body.renameTo === "string" ? body.renameTo.trim() : "";
     const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
 
-    const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { characterSheets: true, playAsName: true } });
+    const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { characterSheets: true, playAsName: true, sourceSnapshot: true } });
     if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
 
     const all: Record<string, any> =
       saga.characterSheets && typeof saga.characterSheets === "object"
         ? { ...(saga.characterSheets as Record<string, any>) }
         : {};
+
+    /**
+     * 改名必须三处一起搬（2026-12-05 真机：改完名录出现两个同名同人）：
+     *   ① characterSheets 的 key；
+     *   ② sourceSnapshot.characters（GET 的 playAsCandidates 从这来——只改 ① 会多出一个旧名壳）；
+     *   ③ 其他卡里的关系引用与 playAsName。
+     */
+    let snapshot: any = {};
+    try { snapshot = JSON.parse(saga.sourceSnapshot || "{}"); } catch { /* 坏数据按空处理 */ }
 
     const nextName = renameTo && renameTo !== name ? renameTo : name;
     if (nextName !== name) {
@@ -240,6 +282,11 @@ export async function PATCH(req: Request, { params }: Params) {
             r?.name === name ? { ...r, name: nextName } : r,
           );
         }
+      }
+      if (Array.isArray(snapshot.characters)) {
+        snapshot.characters = snapshot.characters.map((c: any) =>
+          c?.name === name ? { ...c, name: nextName } : c,
+        );
       }
     }
 
@@ -276,6 +323,8 @@ export async function PATCH(req: Request, { params }: Params) {
       where: { id: sagaId },
       data: {
         characterSheets: all,
+        // 改名时同步快照里的旧名，否则 GET 会从 snapshot 再补一个旧名回来
+        ...(nextName !== name ? { sourceSnapshot: JSON.stringify(snapshot) } : {}),
         // 改名时若改的正是当前扮演者，扮演视角跟着搬——否则下一轮还在找旧名字
         ...(nextName !== name && saga.playAsName === name ? { playAsName: nextName } : {}),
       },

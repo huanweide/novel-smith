@@ -33,7 +33,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icons";
-import { toastError, toastSubtle } from "@/components/ui/toast";
+import { toastError, toastSubtle, confirmDialog } from "@/components/ui/toast";
 import { CharacterSheetView } from "./CharacterSheetView";
 import { Figure, NameGlyph } from "@/components/game/NameGlyph";
 import { looksLikePersonName } from "@/core/game/character-admission";
@@ -132,11 +132,13 @@ interface Props {
   onDeathChoice?: (mode: "accept-death" | "take-over", target?: string) => void;
   /** 把「使用某物品」作为一次行动发出 */
   onUseItem?: (itemName: string) => void;
+  /** 移出人物后通知父级重拉（名录/此身人物一起刷新） */
+  onRosterChanged?: () => void;
 }
 
 export function CharacterSheetPanel({
   sagaId, open, initialName, isPlayerView, items, onClose, onUseItem,
-  protagonistDead, onDeathChoice,
+  protagonistDead, onDeathChoice, onRosterChanged,
 }: Props) {
   const [sheets, setSheets] = useState<Record<string, CharacterSheet>>({});
   const [playAsName, setPlayAsName] = useState<string | null>(null);
@@ -272,6 +274,41 @@ export function CharacterSheetPanel({
       toastError(e.message || "保存失败");
     } finally {
       setSaving(false);
+    }
+  };
+
+  /**
+   * 移出人物（2026-12-05 用户令）：「人物里头都掺进了什么东西」——
+   * 规则/地点/概念被误建成人时，能从名录直接清掉，而不是只能忍着。
+   * 只删人物档案与快照角色，不动世界卡；当前扮演者不能删。
+   */
+  const removePerson = async () => {
+    if (!name || name === playAsName) return;
+    const ok = await confirmDialog({
+      title: `把「${name}」移出人物名录？`,
+      description: "如果它本来是规则、地点或物品，被误建成了人物，用这个清理。不会删除同名的世界卡。",
+      confirmText: "移出人物",
+      cancelText: "保留",
+    });
+    if (!ok) return;
+    try {
+      const res = await fetch(
+        `/api/game/saga/${encodeURIComponent(sagaId)}/characters?name=${encodeURIComponent(name)}`,
+        { method: "DELETE" },
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "移出失败");
+      setSheets((prev) => {
+        const copy = { ...prev };
+        delete copy[name];
+        return copy;
+      });
+      toastSubtle(`已把「${name}」移出人物名录。`);
+      setName(null);
+      onClose();
+      onRosterChanged?.();
+    } catch (e: any) {
+      toastError(e?.message || "移出失败");
     }
   };
 
@@ -591,6 +628,15 @@ export function CharacterSheetPanel({
                 className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[12px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
               >
                 编辑档案
+              </button>
+            )}
+            {!editing && name && name !== playAsName && (
+              <button
+                onClick={() => void removePerson()}
+                title="如果它不是人物（规则/地点/概念被误建），从这里移出；不动世界卡"
+                className="rounded-lg border border-[var(--nv-danger)]/30 px-2.5 py-1 text-[12px] text-[var(--nv-danger)] hover:bg-[var(--nv-danger)]/10"
+              >
+                移出人物
               </button>
             )}
             <button

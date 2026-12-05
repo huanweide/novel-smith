@@ -15,6 +15,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useParams, useRouter } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { CharacterSheetPanel } from "@/components/game/saga/CharacterSheetPanel";
+import { GameAssistantPanel } from "@/components/game/saga/GameAssistantPanel";
 import { FreedomSection } from "@/components/game/saga/FreedomSection";
 import { DEFAULT_EXTENDED, EXTENDED_SLOT_COUNT, type ExtendedAction } from "@/core/game/verbs";
 import { PersonPanel } from "@/components/game/saga/PersonPanel";
@@ -4235,10 +4236,14 @@ function SagaDetailInner() {
         items={items.map((i) => ({ name: i.name, category: i.category, owner: i.owner, broken: i.damaged, effect: i.source, hidden: (i as any).hidden }))}
         onClose={() => setSheetOpen(false)}
         onPlayAsChanged={() => { void load(); }}
+        onRosterChanged={() => { void load(); }}
         protagonistDead={protagonistDead}
         onDeathChoice={(mode, target) => { void doSwitchView(mode, target); }}
         onUseItem={(itemName) => { setSheetOpen(false); void runAction("custom", `使用「${itemName}」`, undefined, undefined); }}
       />
+
+      {/* 墨灵 · 游戏本管家（2026-12-05）：右下角入口，提案逐条采纳后才落库 */}
+      <GameAssistantPanel sagaId={sagaId} onChanged={() => { void load(); }} />
 
       {/* ── 章末回顾（第 19 项）：这一程留下了什么。一项都没有就不渲染那一行。 ── */}
       <StoryWorkbench
