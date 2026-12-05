@@ -53,7 +53,9 @@ export default function ExplorePage() {
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
   // 默认只留对话：左右栏改为按需展开，把首屏让给「聊」本身
   const [showConfig, setShowConfig] = useState(false);
-  const [showAdopted, setShowAdopted] = useState(false);
+  // 和游戏模式探讨一样：桌面右侧「已导入设定」常驻，不再默认收起——
+  // 收起的后果是玩家只看到一句「在右侧核对」，却找不到选卡/确认界面。
+  const [showAdopted, setShowAdopted] = useState(true);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   // 探讨模式玩法教程（顶栏「教程」直达）
@@ -762,16 +764,19 @@ export default function ExplorePage() {
               {showConfig ? "隐藏配置" : "构建配置"}
             </button>
             <button
-              onClick={() => setShowAdopted(!showAdopted)}
+              onClick={() => {
+                if (typeof window !== "undefined" && window.innerWidth < 1024) setRightDrawerOpen(true);
+                else setShowAdopted((v) => !v);
+              }}
               title={generatePreview.length > 0 ? "一键构筑的结果在这里，核对后点「确认写入项目」" : "查看这次探讨已经收下的角色、物品与世界规则"}
-              className={`hidden lg:inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95 ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95 ${
                 showAdopted || generatePreview.length > 0
-                  ? "border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/10 text-[var(--nv-creative)]"
+                  ? "border-[var(--nv-creative)]/40 bg-[var(--nv-creative)]/12 text-[var(--nv-creative)]"
                   : "border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
               }`}
             >
               <Icon name="check" size={12} />
-              {generatePreview.length > 0 ? `待确认 ${generatePreview.length}` : `已选 ${adopted.length}`}
+              {generatePreview.length > 0 ? `待确认 ${generatePreview.length}` : `设定 · ${adopted.length}`}
             </button>
             <button
               onClick={handleExportSnapshot}
