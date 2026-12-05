@@ -19,6 +19,8 @@ import { GameAssistantPanel } from "@/components/game/saga/GameAssistantPanel";
 import { FreedomSection } from "@/components/game/saga/FreedomSection";
 import { DEFAULT_EXTENDED, EXTENDED_SLOT_COUNT, type ExtendedAction } from "@/core/game/verbs";
 import { PersonPanel } from "@/components/game/saga/PersonPanel";
+import { BattleStage } from "@/components/game/saga/BattleStage";
+import type { BattleRecord } from "@/core/game/battle-types";
 import { RollTracePanel } from "@/components/game/saga/RollTracePanel";
 import { ChatCenter } from "@/components/game/saga/ChatCenter";
 import { SocialPanel } from "@/components/game/saga/SocialPanel";
@@ -37,7 +39,7 @@ import { ChapterExportCompare } from "@/components/game/saga/ChapterExportCompar
 import { Button } from "@/components/ui/button";
 import { LoadingDots } from "@/components/ui/States";
 import { Modal } from "@/components/ui/Modal";
-import { confirmDialog, toastError, toastSuccess, toastInfo, toastSubtle } from "@/components/ui/toast";
+import { confirmDialog, promptDialog, toastError, toastSuccess, toastInfo, toastSubtle } from "@/components/ui/toast";
 import { isConfrontationalAction } from "@/core/game/game-prompts";
 import { applyFrontendItemChanges } from "@/core/game/reconcile";
 import { shouldEnterCompare } from "@/lib/compare-mode";
@@ -410,6 +412,47 @@ function SagaDetailInner() {
   // 两段式骰子浮层（悬浮动画 + 重骰 + 继续）
   const [dice, setDice] = useState<DiceState | null>(null);
   const [diceTick, setDiceTick] = useState(0);
+  // ── 战斗 / 切磋模块（2026-12-05）：独立于正文流，结束后以卡片接在正文最后 ──
+  const [battles, setBattles] = useState<BattleRecord[]>([]);
+  const [activeBattle, setActiveBattle] = useState<BattleRecord | null>(null);
+  const loadBattles = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/game/battle?sagaId=${encodeURIComponent(sagaId)}`);
+      const d = await r.json().catch(() => ({}));
+      if (Array.isArray(d.battles)) setBattles(d.battles as BattleRecord[]);
+    } catch { /* 战斗记录读不到不影响正文 */ }
+  }, [sagaId]);
+  useEffect(() => { void loadBattles(); }, [loadBattles]);
+  const startBattle = async (rightName: string) => {
+    const right = String(rightName || "").trim();
+    if (!right) return;
+    const left = String(saga?.playAsName || "").trim()
+      || String(saga?.relations ? Object.keys(saga.relations)[0] || "" : "");
+    if (!left) { toastError("还没有可出战的主角"); return; }
+    if (left === right) { toastError("换一个人切磋"); return; }
+    try {
+      const res = await fetch("/api/game/battle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start", sagaId, left: [left], right: [right], mode: "spar", hpPercent: 60 }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.battle) throw new Error(d.error || "开战失败");
+      setActiveBattle(d.battle as BattleRecord);
+      void loadBattles();
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "开战失败");
+    }
+  };
+  const chooseSpar = async () => {
+    const name = await promptDialog({
+      title: "和谁切磋？",
+      description: "输入一个角色卡里的名字；他会按自己的本事应战。",
+      placeholder: "角色名",
+      confirmText: "开打",
+    });
+    if (name?.trim()) void startBattle(name.trim());
+  };
   const streamRef = useRef<AbortController | null>(null);
   /** 输入法组合态（2026-11-28）：compositionstart→end 之间的 Enter 不是发送键 */
   const composingRef = useRef(false);
@@ -2430,6 +2473,14 @@ function SagaDetailInner() {
             <option value="free">自由叙事（无骰子）</option>
             <option value="tabletop">跑团检定（对抗掷骰）</option>
           </select>
+          {/* 战斗/切磋：把这一场单独拉出来推演，不打断正文 */}
+          <button
+            onClick={() => void chooseSpar()}
+            className="zm-topctl"
+            title="战斗或切磋：把一场交锋单独拉出来，按角色本事一轮一轮推演，打完以卡片接在正文最后"
+          >
+            <Icon name="zap" size={11} /> 切磋
+          </button>
           {/* 重骰难度档：简单=无限重骰 / 困难=3 次 / 真实=不可重骰 */}
           {saga.rollMode === "tabletop" && (
             <select
@@ -3398,6 +3449,25 @@ function SagaDetailInner() {
                 ) : null}
               </div>
 
+              {/* 战斗记录：接在正文最后，可点开回看整场（2026-12-05） */}
+              {battles.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  {battles.slice(0, 3).map((b) => (
+                    <button
+                      key={b.id}
+                      onClick={() => setActiveBattle(b)}
+                      className="flex w-full items-center gap-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] px-3 py-2 text-left text-[11px] text-[var(--nv-text-secondary)] transition-colors hover:border-[var(--nv-border-3)] hover:text-[var(--nv-text-primary)]"
+                    >
+                      <Icon name="zap" size={11} className="text-[var(--nv-gold)]" />
+                      <span className="truncate">{b.mode === "spar" ? "切磋" : "战斗"} · {b.title}</span>
+                      <span className="ml-auto shrink-0 text-[10px] text-[var(--nv-text-tertiary)]">
+                        {b.status === "active" ? "进行中" : b.result || "已结束"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* 选项 + 快捷动作 + 输入区 */}
               {status === "playing" && (
                 <div className="mt-3 shrink-0 space-y-2">
@@ -4262,8 +4332,18 @@ function SagaDetailInner() {
         onExtChange={setExtSlots}
         sessionId={sessionId}
         onOpenChat={(who) => { setInteractChar(null); setChatWith(who); setShowChat(true); }}
+        onSpar={(who) => { setInteractChar(null); void startBattle(who); }}
         onClose={() => setInteractChar(null)}
       />
+
+      {activeBattle && (
+        <BattleStage
+          sagaId={sagaId}
+          battle={activeBattle}
+          onClose={() => setActiveBattle(null)}
+          onFinished={() => { void loadBattles(); }}
+        />
+      )}
 
       {/* ── 角色卡 / 个人界面（我的角色 + 同伴） ── */}
       <CharacterSheetPanel
