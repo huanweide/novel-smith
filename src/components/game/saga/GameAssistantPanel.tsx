@@ -86,8 +86,17 @@ function opHeadline(op: AssistantOp): string {
   }
 }
 
-export function GameAssistantPanel({ sagaId, onChanged }: { sagaId: string; onChanged?: () => void }) {
-  const [open, setOpen] = useState(false);
+export function GameAssistantPanel({
+  sagaId,
+  open,
+  onClose,
+  onChanged,
+}: {
+  sagaId: string;
+  open: boolean;
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
   const [tab, setTab] = useState<"chat" | "usage" | "guide">("chat");
   const [messages, setMessages] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
@@ -219,22 +228,6 @@ export function GameAssistantPanel({ sagaId, onChanged }: { sagaId: string; onCh
 
   return (
     <>
-      {/* 入口：右下角悬浮头像。面板打开时收起，避免压在面板上。 */}
-      {!open && (
-        <button
-          onClick={() => setOpen(true)}
-          title="墨灵 · 游戏本管家：改角色卡、世界卡、物品与故事"
-          className="fixed bottom-5 right-5 z-[75] flex h-12 w-12 items-center justify-center rounded-full border border-[var(--nv-creative)]/45 bg-[var(--nv-surface-1)] shadow-[0_10px_30px_-12px_rgba(0,0,0,.5)] transition-transform hover:-translate-y-0.5 active:scale-95"
-        >
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
-            <Icon name="sparkles" size={17} />
-          </span>
-          <span className="absolute -top-1.5 -right-1 rounded-full bg-[var(--nv-creative)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--nv-abyss)]">
-            墨灵
-          </span>
-        </button>
-      )}
-
       {open && (
         <div className="fixed right-0 top-0 z-[76] flex h-full w-[380px] max-w-[92vw] flex-col border-l border-[var(--nv-border-2)] bg-[var(--nv-abyss)] shadow-[-18px_0_44px_-30px_rgba(0,0,0,.6)]">
           <div className="flex shrink-0 items-center gap-2 border-b border-[var(--nv-border-2)] px-4 py-2.5">
@@ -245,7 +238,7 @@ export function GameAssistantPanel({ sagaId, onChanged }: { sagaId: string; onCh
               <p className="truncate text-[13px] font-bold text-[var(--nv-text-primary)]">墨灵 · 游戏本管家</p>
               <p className="text-[10px] text-[var(--nv-text-muted)]">只给提案，你点采纳才动手</p>
             </div>
-            <button onClick={() => setOpen(false)} className="rounded p-1 text-[var(--nv-text-muted)] hover:text-[var(--nv-text-primary)]">
+            <button onClick={onClose} className="rounded p-1 text-[var(--nv-text-muted)] hover:text-[var(--nv-text-primary)]">
               <Icon name="x" size={15} />
             </button>
           </div>

@@ -16,7 +16,7 @@ import { getApprovedCharacters, getApprovedLore } from "@/lib/approved-cards";
 import { getEffectiveConfig, createLLMClient } from "@/core/llm/client";
 import { evaluateConfirmEligibility, applyConfirm } from "@/core/confirm-guard";
 import { STATUS_COMPLETED, STATUS_CONFIRMED, STATUS_DRAFTING } from "@/core/story-status";
-import { buildGameSystemPrompt, buildActionPrompt, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
+import { buildGameSystemPrompt, buildActionPrompt, buildPlayerActionGrounding, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
 import { combatConstraint } from "./combat";
 import { arbitrateRoll, computeAdjustments, nextRollStats, judgeRoll, rateLabel, type RollStats } from "./roll-arbiter";
 import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary, CausalitySeed } from "./types";
@@ -1318,6 +1318,10 @@ async function* runLockedTurn(
   // 上帝/GM：玩家输入是导演编排（而非某角色言行），显式标注，避免 AI 当成角色台词
   if (narrativeMode === "god") {
     userPromptBase = `【导演编排｜上帝视角】\n${userPromptBase}`;
+  } else {
+    // 玩家这一轮的言行必须先被演出来（2026-12-05 真机：台词被当成已发生、接话人错位）。
+    // 上帝模式不适用（输入是编排），只加在扮演模式。
+    userPromptBase = `${buildPlayerActionGrounding()}\n\n${userPromptBase}`;
   }
 
   // 骰子检定（P0-4 + 检定官进阶 + 两段式）：saga 跑团模式下，对抗类行动先由检定官裁定

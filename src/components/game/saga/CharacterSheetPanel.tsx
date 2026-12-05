@@ -560,10 +560,14 @@ export function CharacterSheetPanel({
    * 名录只列人（2026-12-05 用户令）：「规矩」「明白了」这种规则/应答词曾被建成本，
    * 混进人物名录后看着像 AI 把设定当成了人。已有档案不删（数据还在），
    * 只是不再占人物名录的位置；当前扮演者永远保留。
+   * 改名残留（旧名与新名背景相同、旧名不是当前扮演者）也在这里隐去。
    */
-  const roster = Object.keys(sheets).filter(
-    (n) => n === playAsName || !!sheets[n]?.isPlayer || looksLikePersonName(n),
-  );
+  const playerBg = String(sheets[playAsName || ""]?.background || "").slice(0, 80);
+  const roster = Object.keys(sheets).filter((n) => {
+    if (n === playAsName || sheets[n]?.isPlayer) return true;
+    if (playerBg && String(sheets[n]?.background || "").slice(0, 80) === playerBg) return false;
+    return looksLikePersonName(n);
+  });
   /**
    * 筛 + 分（纯派生，不进 state）：
    *   · 搜索打在名字 / 身份 / 势力 / 位置上——玩家想找"漕帮那个"比想找"第 7 号"多；

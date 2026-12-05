@@ -4763,6 +4763,31 @@ main.zm-col > * { flex-shrink: 0; }
 
 /* 左下角：目录之外的面板入口（2026-12-05）。
    目录只放章目与情节；人物 / 世界 / 因果 / 故事 / 自由 从这排进，不再混在一起。 */
+/* 游戏本左下角工具坞（2026-12-05）：墨灵 / 人物卡 / 世界卡，
+   独立于目录抽屉；避开 66px 书脊，窄屏书脊 44px 时跟着左移。 */
+.zm-dock {
+  position: fixed; left: 78px; bottom: 18px; z-index: 74;
+  display: flex; align-items: center; gap: 4px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--zm-paper) 90%, transparent);
+  border: 1px solid var(--zm-rule);
+  box-shadow: 0 12px 26px -20px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+}
+.zm-dock button {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 5px 8px; border: 0; background: none; cursor: pointer;
+  font-family: var(--zm-kai); font-size: 11px; letter-spacing: 0.06em;
+  color: #6B5C47;
+  transition: color 0.16s, background 0.16s;
+}
+.zm-dock button:hover { color: var(--zm-zhu); background: rgba(155, 58, 44, 0.06); }
+.zm-dock button.on { color: var(--zm-zhu); background: rgba(155, 58, 44, 0.08); }
+@media (max-width: 760px) {
+  .zm-dock { left: 54px; bottom: 14px; }
+  .zm-dock button { padding: 4px 6px; font-size: 10px; }
+}
+
 .zm-leftnav {
   flex: 0 0 auto;
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));

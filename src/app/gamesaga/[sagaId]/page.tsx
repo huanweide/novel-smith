@@ -171,24 +171,13 @@ interface DiceState {
 
 const LEFT_TABS = [
   // 「目录」只放章目（2026-12-05 用户令）：目录里只有目录，
-  // 情节/事件、人物、因果、故事、自由从目录上方的面板单独进。
+  // 事件、因果、故事、自由从目录上方的面板单独进；
+  // 人物卡与世界卡不再是抽屉里的一页——从左下角专用入口直接打开。
   { key: "toc", label: "目录", icon: "book" },
   { key: "plot", label: "事件", icon: "scroll" },
-  { key: "characters", label: "人物", icon: "user" },
-  /*
-   * 「势力」页 2026-11-29 删除（用户：「删」）。
-   * 它读的是会话实体 entities[type=faction]——实测跑 15 轮 0 条（模型从不吐 faction 实体，
-   * 兜底逻辑也明写"只补人物"），即使有也只有名字、不能点不能改，AI 只拿到名字。
-   * 势力真正的内容在世界卡工作台的「势力阵营」板块，那里能写全、能确认、能进提示词。
-   */
-  // 因果脉络（伏笔）：现在并进故事线工作台，这一页只留一句统计 + 入口
   { key: "causality", label: "因果", icon: "link" },
-  // 叙事系统移植：故事线树 / 伏笔五状态 / 世界线编年 / 6 阶段
   { key: "story", label: "故事", icon: "gitBranch" },
-  // R9 自由度：目标 / 声明事实 / 因果——玩家改写世界的一栏
   { key: "freedom", label: "自由", icon: "pencil" },
-  // 世界素材池：15 类世界卡，单独一页
-  { key: "lore", label: "世界", icon: "grid" },
 ] as const;
 const RIGHT_TABS = [
   { key: "text", label: "正文", icon: "file" },
@@ -580,7 +569,7 @@ function SagaDetailInner() {
   /** 真实世界时钟 / 地点账：从后端权威摘要恢复，刷新后不靠轮次取模猜 */
   const [clock, setClock] = useState<WorldClock>({ day: 1, period: 0 });
   const [places, setPlaces] = useState<PlaceState>({ current: "", known: [], visits: {} });
-  const [leftTab, setLeftTab] = useState<"toc" | "plot" | "characters" | "causality" | "story" | "lore" | "freedom">("toc");
+  const [leftTab, setLeftTab] = useState<"toc" | "plot" | "causality" | "story" | "freedom">("toc");
   const [rightTab, setRightTab] = useState<"text" | "backpack" | "world" | "map">("text");
 
   /**
@@ -608,6 +597,8 @@ function SagaDetailInner() {
     return items.find((i) => i.name === itemDetail.name && (i.owner || "主角") === (itemDetail.owner || "主角")) || null;
   }, [itemDetail, items]);
   const [showTutorial, setShowTutorial] = useState(false);
+  /** 墨灵管家（2026-12-05）：入口在左下角工具坞，面板状态由页面统一管理 */
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   // 发现提示（及时演算）+ 新物品高亮 + 粒子 + 音效
   const discoveryIdRef = useRef(0);
@@ -2694,73 +2685,6 @@ function SagaDetailInner() {
                 ))}
               </div>
             )}
-            {leftTab === "characters" && (
-              <div>
-                {/* 我的角色：个人界面入口；上帝视角不扮演任何人 → 不显示（暗线账本在「情节」页） */}
-                {saga.narrativeMode !== "god" && (
-                  <>
-                    <p className="mb-2 font-medium text-[var(--nv-text-primary)]">我的角色</p>
-                    <button
-                      onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
-                      title="打开我的人物志：个人状态 / 行装 / 能力 / 编辑"
-                      className="block w-full rounded-xl border border-[var(--nv-primary)]/30 bg-[var(--nv-primary)]/[0.07] px-2.5 py-2 text-left transition-colors hover:border-[var(--nv-primary)]/60"
-                    >
-                      <p className="flex items-center gap-1.5 text-[var(--nv-text-primary)]">
-                        <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--nv-primary)]/15 text-[10px] font-bold text-[var(--nv-primary)]">
-                          {(saga.playAsName || "主").slice(0, 1)}
-                        </span>
-                        <span className="truncate font-medium">{saga.playAsName || "主角"}</span>
-                        <span className="ml-auto shrink-0 rounded-full bg-[var(--nv-surface-3)] px-1.5 text-[9px] text-[var(--nv-text-tertiary)]">
-                          背包 {myItemCount}
-                        </span>
-                      </p>
-                      <p className="mt-1 text-[10px] text-[var(--nv-text-tertiary)]">点开个人界面 · 状态 / 背包 / 能力 / 编辑</p>
-                    </button>
-                  </>
-                )}
-
-                <p className="mb-2 mt-4 font-medium text-[var(--nv-text-primary)]">场景角色</p>
-                {rosterChars.length === 0 && <p className="italic text-[var(--nv-text-muted)]">剧情中出现的角色将显示于此</p>}
-                {rosterChars.map((e) => (
-                  <div
-                    key={e.name}
-                    className="mt-2 rounded-lg border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-2 py-1.5 transition-colors hover:border-[var(--nv-creative-soft)]"
-                  >
-                    <button
-                      onClick={() => openSomeone(e.name)}
-                      title={`打开${e.name}的人物卡：交谈、探查、赠送、取用`}
-                      className="flex w-full items-start gap-2 text-left"
-                    >
-                      <span className="mt-0.5 h-[30px] w-[30px] shrink-0 overflow-hidden rounded-full border border-[var(--nv-border-2)]">
-                        <Figure
-                          src={`/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(e.name)}`}
-                          name={e.name}
-                          shape="circle"
-                          size={12}
-                          imgClassName="h-full w-full object-cover object-top"
-                        />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <p className="flex items-center gap-1.5 text-[var(--nv-text-primary)]">
-                          {e.name}
-                          {e.name === saga.playAsName && saga.narrativeMode !== "god" && <span className="rounded bg-[var(--nv-primary)]/12 px-1 text-[9px] text-[var(--nv-primary)]">你</span>}
-                        </p>
-                        <p className="mt-0.5 line-clamp-2 text-[var(--nv-text-muted)]">{e.description}</p>
-                      </span>
-                    </button>
-                    <div className="mt-1 flex justify-end">
-                      <button
-                        onClick={() => { setSheetName(e.name); setSheetOpen(true); }}
-                        className="rounded-md border border-[var(--nv-border-2)] px-1.5 py-0.5 text-[9px] text-[var(--nv-text-tertiary)] transition-colors hover:border-[var(--nv-creative-soft)] hover:text-[var(--nv-creative)]"
-                        title={`编辑${e.name}的档案：表格形式，逐项修改`}
-                      >
-                        编辑
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
             {/* 因果脉络（伏笔）：2026-11-29 并进故事线工作台，这里只留统计与入口。
                 同一份数据原来在抽屉和工作台各画一遍，两处都只读——玩家记不了、也销不了账。 */}
             {leftTab === "causality" && (
@@ -2811,15 +2735,6 @@ function SagaDetailInner() {
               </div>
             )}
             {/* 15 类世界卡：自动登记→待审→确认；确认后才注入 AI 上下文 */}
-            {leftTab === "lore" && (
-              /* 2026-11-29：世界书照小说模式搬进整页工作台，抽屉只留摘要与入口。
-                 392px 一列塞 15 个板块 + 搜索 + 卡片，一屏只看得见两张卡。 */
-              <WorldSummary
-                sagaId={sagaId}
-                refreshKey={round}
-                onOpen={(cat) => { setWorldFocus(cat ?? null); setWorldFocusName(null); setWorldOpen(true); }}
-              />
-            )}
             {/* R9 自由：目标 / 声明事实 / 因果（声明会走一个 declare 回合，由引擎先入账再演绎） */}
             {leftTab === "freedom" && (
               <FreedomSection
@@ -4242,8 +4157,34 @@ function SagaDetailInner() {
         onUseItem={(itemName) => { setSheetOpen(false); void runAction("custom", `使用「${itemName}」`, undefined, undefined); }}
       />
 
-      {/* 墨灵 · 游戏本管家（2026-12-05）：右下角入口，提案逐条采纳后才落库 */}
-      <GameAssistantPanel sagaId={sagaId} onChanged={() => { void load(); }} />
+      {/* 墨灵 · 游戏本管家（2026-12-05）：左下角工具坞统一入口，提案逐条采纳后才落库 */}
+      <GameAssistantPanel
+        sagaId={sagaId}
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        onChanged={() => { void load(); }}
+      />
+
+      {/* 左下角工具坞：墨灵 / 人物卡 / 世界卡各一处入口，不再混进目录抽屉 */}
+      <div className="zm-dock" role="navigation" aria-label="游戏本工具">
+        <button type="button" onClick={() => setAssistantOpen(true)} title="墨灵 · 游戏本管家" className={assistantOpen ? "on" : ""}>
+          <Icon name="sparkles" size={12} /> 墨灵
+        </button>
+        <button
+          type="button"
+          onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
+          title="角色卡 · 人物志"
+        >
+          <Icon name="user" size={12} /> 人物
+        </button>
+        <button
+          type="button"
+          onClick={() => { setWorldFocus(null); setWorldFocusName(null); setWorldOpen(true); }}
+          title="世界卡 · 15 类设定"
+        >
+          <Icon name="grid" size={12} /> 世界
+        </button>
+      </div>
 
       {/* ── 章末回顾（第 19 项）：这一程留下了什么。一项都没有就不渲染那一行。 ── */}
       <StoryWorkbench

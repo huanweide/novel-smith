@@ -140,7 +140,15 @@ export async function GET(_req: Request, { params }: Params) {
         role: c.role || "",
         brief: (c.background || "").slice(0, 80),
       }));
-    hotspotNames = snapshot.characters.map((c: any) => c.name).filter(Boolean);
+    hotspotNames = snapshot.characters
+      .filter((c: any) => looksLikePersonName(String(c?.name || "")))
+      .filter((c: any) => !(
+        playerBg
+        && c.name !== saga.playAsName
+        && String(c.background || "").slice(0, 80) === playerBg
+      ))
+      .map((c: any) => c.name)
+      .filter(Boolean);
   }
 
   return NextResponse.json({
