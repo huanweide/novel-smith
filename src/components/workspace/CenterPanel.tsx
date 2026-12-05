@@ -187,6 +187,7 @@ export function CenterPanel({
   onBatchWrite,
   onEditCharacter, onEditLore,   todayWords = 0,
   loadProject,
+  onContentSaved,
   zen = false, onExitZen, onEnterZen,
   narrativeStage,
   locateEntityId,
@@ -219,6 +220,8 @@ export function CenterPanel({
   onEditLore?: (id: string) => void;
   todayWords?: number;
   loadProject?: () => void | Promise<void>;
+  /** 正文成功落库后通知父层（自动保存 / 点完成都走这里），用于自动起章名、自动备下一章 */
+  onContentSaved?: (info: { nodeId: string; content: string; committed?: boolean }) => void;
   zen?: boolean;
   onExitZen?: () => void;
   onEnterZen?: () => void;
@@ -360,6 +363,8 @@ export function CenterPanel({
       setSaveState("idle");
       if (selectedNode) clearDraftLocal(selectedNode.id);
       if (loadProject) await loadProject();
+      // committed=true：点「完成」是明确的收章信号，交给父层自动备下一章
+      onContentSaved?.({ nodeId: selectedNode.id, content: newContent, committed: true });
     } catch (err: any) {
       setSaveState("unsaved");
       toastError("保存失败：" + (err?.message || "请重试"));
@@ -454,6 +459,7 @@ export function CenterPanel({
         autoSaveWarnedRef.current = false;
         if (selectedNode) clearDraftLocal(selectedNode.id);
         setSaveState("saved");
+        onContentSaved?.({ nodeId: selectedNode.id, content: text });
       } catch {
         // 落库失败仍有 localStorage 兜底，不阻塞写作；但要让用户看见，别以为已经存进去了
         if (!autoSaveWarnedRef.current) {
@@ -1051,6 +1057,13 @@ export function CenterPanel({
               )}
               {refineMode && (
                 <Button size="sm" onClick={onRefine} className="btn-ghost h-7 text-xs rounded-lg shrink-0 text-[var(--nv-accent)] border-[var(--nv-accent)]/40"><Icon name="wrench" size={11} /> 微调</Button>
+              )}
+              {!isGenerating && !inlineEditing && (
+                <button onClick={startInlineEdit}
+                  className="flex items-center gap-1 h-7 px-2.5 text-xs rounded-lg border border-[var(--nv-border-2)] text-[var(--nv-text-secondary)] hover:bg-[var(--nv-surface-2)] hover:text-[var(--nv-text-primary)] transition-colors shrink-0"
+                  title="编辑正文：直接开始写，输入后自动保存">
+                  <Icon name="pencil" size={11} /> 编辑正文
+                </button>
               )}
               {onRoll && (
                 <button onClick={onRoll}

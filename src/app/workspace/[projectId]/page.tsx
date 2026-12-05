@@ -234,6 +234,83 @@ export default function WorkspacePage() {
   const handleLocateEntity = (id: string) => setSelectedEntityId(id);
 
   // ── FE-N5 全局快捷键 ─────────────────────
+  // 自动起标题（2026-12-05 用户令）：占位标题「第N章」在章纲/正文就绪后自动换成正式章名；
+  // 用户手写过的标题不动；同一节点同时只跑一次，失败静默不打断写作。
+  const autoTitleRef = useRef<Set<string>>(new Set());
+  // 起名失败/未配置 AI 时 60s 内不重复请求，避免自动保存每 3s 触发一次 AI 调用
+  const autoTitleCooldownRef = useRef<Map<string, number>>(new Map());
+  const PLACEHOLDER_CHAPTER_TITLE = /^第[0-9０-９一二三四五六七八九十百千零〇两]+\s*章\s*[：:]?\s*$/;
+  const ensureChapterTitle = async (
+    id: string,
+    title: string | null | undefined,
+    source?: { outline?: string | null; content?: string | null },
+  ) => {
+    if (!id || !PLACEHOLDER_CHAPTER_TITLE.test((title || "").trim())) return;
+    if (autoTitleRef.current.has(id)) return;
+    const lastFail = autoTitleCooldownRef.current.get(id);
+    if (lastFail && Date.now() - lastFail < 60_000) return;
+    autoTitleRef.current.add(id);
+    try {
+      const res = await fetch("/api/generate/chapter-title", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nodeId: id,
+          outline: source?.outline ?? undefined,
+          content: source?.content ?? undefined,
+        }),
+      });
+      if (!res.ok) {
+        autoTitleCooldownRef.current.set(id, Date.now());
+        return;
+      }
+      const data = (await res.json()) as { title?: string; skipped?: boolean };
+      if (!data?.title || data.skipped) return;
+      const newTitle = data.title;
+      setSelectedNode((prev: any) => (prev && prev.id === id ? { ...prev, title: newTitle } : prev));
+      await loadProject();
+      toastSuccess(`已自动起名《${newTitle}》`);
+    } catch {
+      /* 自动起名失败不打断写作 */
+      autoTitleCooldownRef.current.set(id, Date.now());
+    } finally {
+      autoTitleRef.current.delete(id);
+    }
+  };
+
+  // 写完一章自动备好下一章（2026-12-05 用户令）：本章是最后一章、已有正文（≥400 字），
+  // 保存时自动建「第N章」，不用再点「新建章节」；若已有下一章则不动。
+  // nextChapterRef 防重复：自动保存会多次回调，同一章只建一次下一章。
+  const nextChapterRef = useRef<Set<string>>(new Set());
+  const ensureNextChapter = async (current: StoryNodeData, opts?: { force?: boolean }) => {
+    if (!project) return;
+    const chapters = project.storyNodes.filter((n) => n.type === "chapter").sort((a, b) => a.order - b.order);
+    const idx = chapters.findIndex((c) => c.id === current.id);
+    if (idx === -1 || idx < chapters.length - 1) return;
+    // 点「完成」的收章信号门槛低（50 字即可）；自动保存仍要求正文成型（400 字）
+    const minChars = opts?.force ? 50 : 400;
+    if ((current.content || "").trim().length < minChars) return;
+    if (nextChapterRef.current.has(current.id)) return;
+    const nextNum = chapters.length + 1;
+    nextChapterRef.current.add(current.id);
+    try {
+      const res = await fetch("/api/story/nodes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: project.id, parentId: null, type: "chapter", title: `第${nextNum}章`, order: project.storyNodes.length }),
+      });
+      if (res.ok) {
+        await loadProject();
+        toastSuccess(`已自动新建第${nextNum}章，接着写`);
+      } else {
+        nextChapterRef.current.delete(current.id);
+      }
+    } catch {
+      /* 自动建下一章失败不打断保存 */
+      nextChapterRef.current.delete(current.id);
+    }
+  };
+
   // 保存当前章节：PUT 回写 selectedNode.content（与编辑器落库同源端点）
   const handleSaveNode = async () => {
     if (!selectedNode) {
@@ -253,6 +330,8 @@ export default function WorkspacePage() {
         // FE-8 一致性：保存成功后把服务端权威节点同步回 store，避免「本地选中新、store 旧」的脏数据
         useProjectStore.getState().updateNode(node.id, node);
         toastSuccess("已保存 ✓");
+        void ensureChapterTitle(node.id, node.title, { content: node.content });
+        void ensureNextChapter(node);
       } else if (res.status === 409) {
         const d = (await res.json().catch(() => ({} as any)));
         if (d.conflict) setConflict({ nodeId: selectedNode.id, mine: body, server: d.server });
@@ -562,6 +641,7 @@ export default function WorkspacePage() {
       }
       const saved = await res.json();
       setSelectedNode({ ...selectedNode, ...saved } as any);
+      void ensureChapterTitle(saved.id ?? selectedNode.id, saved.title ?? selectedNode.title, { outline: card.outline });
       setDrawSelectedCharIds(characterIds || []);
       // 色子（抽卡）采用结果持久化关联到活跃剧情线：写入 chapterBindings（标记 preset），
       // 使生成前剧情规划(plan-chapter)能读到「用户用色子选定的走向」作为剧情预设。
@@ -692,10 +772,46 @@ export default function WorkspacePage() {
     if (sessionStorage.getItem(flag)) return;
     sessionStorage.setItem(flag, "1");
     const t = window.setTimeout(() => {
-      toastSubtle("已进入写作台 · 左栏大纲可新建章节 / 分卷，顶部「批量写作」一次生成多章", "写作台");
+      toastSubtle("已进入写作台 · 直接点「编辑正文」开写；写完点「完成」，会自动起章名、备好下一章", "写作台");
     }, 600);
     return () => window.clearTimeout(t);
   }, []);
+
+  // 进来就能写（2026-12-05 用户令）：没有章节就自动建第一章并选中；
+  // 已有章节但没选中，自动落到第一章。不再要求玩家先手动建章。
+  const autoChapterRef = useRef(false);
+  useEffect(() => {
+    if (!project || loading) return;
+    const chapters = project.storyNodes
+      .filter((n) => n.type === "chapter")
+      .sort((a, b) => a.order - b.order);
+    if (chapters.length > 0) {
+      if (!selectedNode && !autoChapterRef.current) {
+        autoChapterRef.current = true;
+        handleSelectNode(chapters[0]);
+      }
+      return;
+    }
+    if (autoChapterRef.current) return;
+    autoChapterRef.current = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/story/nodes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId: project.id, parentId: null, type: "chapter", title: "第1章", order: 0 }),
+        });
+        if (!res.ok) return;
+        const node = await res.json();
+        await loadProject();
+        if (node?.id) handleSelectNode(node);
+        toastInfo("已自动建好第一章，直接开写");
+      } catch {
+        /* 建章失败就让用户手动新建，不挡路 */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, loading, selectedNode]);
 
   // FE-9：任何会改变项目数据的保存/导入完成后，除刷新本页 store 外，同时让仪表盘项目列表 query 失效，回到新鲜
   const refreshAfterMutate = useCallback(() => {
@@ -993,6 +1109,11 @@ export default function WorkspacePage() {
               const refreshed = await refreshNodeAfterGen(selectedNode?.id ?? "");
               if (!refreshed) { await loadProject(); }
               autoExtractChapter(finalContent, selectedNode?.title || "");
+              if (selectedNode) {
+                // AI 写完一整章：自动起章名 + 备好下一章（与手动点「完成」同一套收章逻辑）
+                void ensureChapterTitle(selectedNode.id, selectedNode.title, { content: finalContent });
+                void ensureNextChapter({ ...selectedNode, content: finalContent }, { force: true });
+              }
               onDone?.();
             }
             else if (event.type === "error") {
@@ -1060,6 +1181,10 @@ export default function WorkspacePage() {
       } else {
         toastSuccess("已保留新生成内容");
         autoExtractChapter(target.next, selectedNode?.title || "");
+        if (selectedNode?.id === target.nodeId) {
+          void ensureChapterTitle(target.nodeId, selectedNode.title, { content: target.next });
+          void ensureNextChapter({ ...selectedNode, content: target.next }, { force: true });
+        }
       }
     } catch {
       toastError("操作失败，请重试");
@@ -1368,6 +1493,12 @@ export default function WorkspacePage() {
             todayWords={monitorTodayWords}
             onWrite={handleWrite} onStop={handleStop}
             onBatchWrite={() => openBatchWrite()}
+            onContentSaved={({ nodeId, content, committed }) => {
+              const node = (selectedNode?.id === nodeId ? selectedNode : project.storyNodes.find((n) => n.id === nodeId)) ?? null;
+              if (!node) return;
+              void ensureChapterTitle(nodeId, node.title, { content });
+              void ensureNextChapter({ ...node, content }, { force: committed });
+            }}
             onEditOutline={async (outline) => {
               if (!selectedNode) return;
               const prev = selectedNode;
@@ -1391,6 +1522,8 @@ export default function WorkspacePage() {
                   const saved = await res.json();
                   setSelectedNode({ ...selectedNode, ...saved });
                   toastSuccess("大纲已保存 ✓");
+                  // 章纲落定即起名：符合「写完章纲就知道标题，直接写」的流程
+                  void ensureChapterTitle(saved.id ?? selectedNode.id, saved.title ?? selectedNode.title, { outline });
                 }
               } catch (err) {
                 setSelectedNode(prev);
@@ -1411,6 +1544,8 @@ export default function WorkspacePage() {
                   const selectedInfo = data.selectedCharacters?.length ? `\nAI 选角（${data.selectedCharacters.length}/${data.totalCharacters}人）：${data.selectedCharacters.map((c: any) => c.name).join("、")}${data.selectionReason ? `\n选角理由：${data.selectionReason}` : ""}` : "";
                   setReviewResult({ passed: true, issues: [{ type: "info", severity: "minor", description: `章纲已生成${selectedInfo}。点击大纲文字可编辑。` }] });
                   await loadProject();
+                  // AI 章纲刚生成（可能尚未落库），直接用返回值起名
+                  void ensureChapterTitle(selectedNode.id, selectedNode.title, { outline: data.outline });
                 } else { setChapterOutlineStatus("error"); setTimeout(() => setChapterOutlineStatus(""), 4000); toastError("API 返回空内容，请重试"); }
               } catch (err) { setChapterOutlineStatus("error"); setTimeout(() => setChapterOutlineStatus(""), 4000); toastError(`网络错误：${err instanceof Error ? err.message : "请重试"}`); }
             }}
