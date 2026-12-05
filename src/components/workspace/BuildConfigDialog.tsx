@@ -60,7 +60,7 @@ export function BuildConfigDialog({ projectId, buildConfig, onSaved, onClose }: 
   const filteredTags = STYLE_TAGS.filter((t) => t.includes(tagSearch.trim()));
 
   return (
-    <Modal open onClose={onClose} bare panelClassName="max-w-2xl max-h-[90vh] overflow-y-auto" closeOnOverlay={false} labelledBy="build-config-title">
+    <Modal open onClose={onClose} bare panelClassName="max-w-2xl max-h-[90vh] overflow-y-auto" labelledBy="build-config-title">
       <div className="p-6 nf-accent-bar">
         <div className="flex items-center justify-between mb-5">
           <h2 id="build-config-title" className="text-lg font-semibold flex items-center gap-2">

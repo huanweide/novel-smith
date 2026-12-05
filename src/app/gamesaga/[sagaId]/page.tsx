@@ -590,6 +590,13 @@ function SagaDetailInner() {
   const [backpackCat, setBackpackCat] = useState<"all" | "consumable" | "equipment" | "quest" | "currency">("all");
   /** 点开的单件物品详情（2026-11-26）：格子太小放不下来历，点开看 */
   const [itemDetail, setItemDetail] = useState<GItem | null>(null);
+  // 物品详情浮层：ESC 关闭（遮罩点击已支持）
+  useEffect(() => {
+    if (!itemDetail) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setItemDetail(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [itemDetail]);
   /** 详情永远读**当前**背包里的那一件——用掉/丢掉之后自动关，不显示已经不存在的物 */
   const detailItem = useMemo(() => {
     if (!itemDetail) return null;

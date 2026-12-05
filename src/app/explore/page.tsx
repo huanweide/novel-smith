@@ -78,6 +78,13 @@ export default function ExplorePage() {
   const [generatingAll, setGeneratingAll] = useState(false);
   // AI 一键构筑：方向提示词弹窗 + 构筑结果预览（右侧待确认区）
   const [buildModalOpen, setBuildModalOpen] = useState(false);
+  // 一键构筑弹窗：ESC 关闭（遮罩点击已支持）
+  useEffect(() => {
+    if (!buildModalOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setBuildModalOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [buildModalOpen]);
   const [buildPrompt, setBuildPrompt] = useState("");
   const [generatePreview, setGeneratePreview] = useState<AdoptedItem[]>([]);
   const [confirming, setConfirming] = useState(false);

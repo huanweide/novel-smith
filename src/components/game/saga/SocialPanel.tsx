@@ -236,6 +236,13 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
    * 缓存按「人|动作|轮」存，同一条不必重复烧 token。
    */
   const [detailFor, setDetailFor] = useState<ActionOutcome | null>(null);
+  // 详情浮层：ESC 退回到往来（与点「✕」同一行为）
+  useEffect(() => {
+    if (!detailFor) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setDetailFor(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [detailFor]);
   const [expanded, setExpanded] = useState<Record<string, ExpandedProcess>>({});
   const [expanding, setExpanding] = useState<string | null>(null);
 

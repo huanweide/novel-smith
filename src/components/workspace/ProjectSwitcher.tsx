@@ -98,7 +98,7 @@ export function ProjectSwitcher({
         <div
           role="listbox"
           aria-label="项目列表"
-          className="absolute left-0 top-full z-50 mt-1 w-64 max-h-72 overflow-auto rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-1 shadow-lg"
+          className="absolute left-0 top-full z-50 mt-1 w-64 max-h-72 overflow-auto rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-abyss)] p-1 shadow-2xl"
         >
           {loading && (
             <div className="px-3 py-2 text-xs text-[var(--nv-text-tertiary)]">加载中…</div>

@@ -749,7 +749,7 @@ export default function Workshop() {
 
       {/* 应用前预览弹窗：看清「会新建 / 覆盖 / 跳过」几条再确认注入 */}
       {preview && (
-        <Modal open onClose={() => setPreview(null)} bare closeOnOverlay={false} panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="preview-title">
+        <Modal open onClose={() => setPreview(null)} bare panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="preview-title">
           <div className="p-6">
             <h2 id="preview-title" className="text-lg font-semibold mb-1 flex items-center gap-2">
               <Icon name="eye" size={18} className="text-[var(--nv-primary)]" /> 应用前预览
@@ -789,7 +789,7 @@ export default function Workshop() {
 
       {/* 从本地模板新建：把仓库根 templates/*.md 桥接成预设草稿加入市集 */}
       {showTemplates && (
-        <Modal open onClose={() => setShowTemplates(false)} bare closeOnOverlay={false} panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="templates-title">
+        <Modal open onClose={() => setShowTemplates(false)} bare panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="templates-title">
           <div className="p-6">
             <h2 id="templates-title" className="text-lg font-semibold mb-1 flex items-center gap-2">
               <Icon name="package" size={18} className="text-[var(--nv-primary)]" /> 从本地模板新建
@@ -837,7 +837,7 @@ export default function Workshop() {
 
       {/* 自配置编辑：改自己上传的预设（内置需先复刻） */}
       {editing && (
-        <Modal open onClose={() => setEditing(null)} bare closeOnOverlay={false} panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="edit-title">
+        <Modal open onClose={() => setEditing(null)} bare panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="edit-title">
           <div className="p-6">
             <h2 id="edit-title" className="text-lg font-semibold mb-4 flex items-center gap-2">
               <Icon name="pencil" size={18} className="text-[var(--nv-primary)]" /> 自配置预设
@@ -871,7 +871,7 @@ export default function Workshop() {
       )}
 
       {showUpload && (
-        <Modal open onClose={() => setShowUpload(false)} bare closeOnOverlay={false} panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="upload-preset-title">
+        <Modal open onClose={() => setShowUpload(false)} bare panelClassName="max-w-lg max-h-[90vh] overflow-y-auto" labelledBy="upload-preset-title">
           <div className="p-6">
           <h2 id="upload-preset-title" className="text-lg font-semibold mb-4">上传预设</h2>
 

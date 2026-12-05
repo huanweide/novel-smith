@@ -110,7 +110,6 @@ export function ProjectSettingsDialog({
       onClose={onClose}
       bare
       panelClassName="max-w-2xl max-h-[90vh] overflow-y-auto"
-      closeOnOverlay={false}
       labelledBy="project-settings-title"
     >
       <div className="p-6">

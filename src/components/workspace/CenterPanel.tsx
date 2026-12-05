@@ -1316,7 +1316,6 @@ export function CenterPanel({
     {showRevisions && selectedNode && (
       <Modal open={showRevisions} onClose={() => setShowRevisions(false)} bare
         panelClassName="w-[760px] max-w-[94vw] max-h-[88vh] flex flex-col"
-        closeOnOverlay={false}
         labelledBy="revisions-modal-title">
         <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--nv-border-2)] shrink-0">
           <div className="flex items-center gap-2">

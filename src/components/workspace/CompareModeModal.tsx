@@ -124,13 +124,17 @@ export function CompareModeModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[var(--nv-void)]/70 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-[var(--nv-void)]/70 p-4 backdrop-blur-sm"
+      onClick={() => { if (!busy) onClose(); }}
+    >
       <div
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="左右对比：请选择保留哪一边"
+        onClick={(e) => e.stopPropagation()}
         className="surface-floating w-full max-w-6xl max-h-[88vh] flex flex-col rounded-2xl p-6 animate-spring"
       >
         <div className="flex items-start justify-between mb-3">

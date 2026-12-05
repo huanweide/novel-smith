@@ -140,6 +140,14 @@ export function CharacterSheetPanel({
   sagaId, open, initialName, isPlayerView, items, onClose, onUseItem,
   protagonistDead, onDeathChoice, onRosterChanged,
 }: Props) {
+  // 弹窗统一行为（2026-12-05）：ESC 与点击遮罩都能退出，不只靠右上角关闭按钮
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   const [sheets, setSheets] = useState<Record<string, CharacterSheet>>({});
   const [playAsName, setPlayAsName] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(initialName);

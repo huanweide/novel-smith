@@ -251,8 +251,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
       {/* Confirm 对话框 */}
       {confirmState ? (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[var(--nv-veil)] p-4 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[var(--nv-veil)] p-4 backdrop-blur-[2px]" onClick={() => closeConfirm(false)}>
           <div
+            onClick={(e) => e.stopPropagation()}
             ref={confirmPanelRef}
             tabIndex={-1}
             role="dialog"
@@ -296,8 +297,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
       {/* Prompt 对话框（替代原生 prompt） */}
       {promptState ? (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[var(--nv-veil)] p-4 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[var(--nv-veil)] p-4 backdrop-blur-[2px]" onClick={() => closePrompt(null)}>
           <div
+            onClick={(e) => e.stopPropagation()}
             ref={promptPanelRef}
             tabIndex={-1}
             role="dialog"

@@ -515,7 +515,7 @@ interface LoreTableT {
       </main>
 
       {showCreate && (
-        <Modal open onClose={() => setShowCreate(false)} bare closeOnOverlay={false} panelClassName="max-w-md" labelledBy="create-table-title">
+        <Modal open onClose={() => setShowCreate(false)} bare panelClassName="max-w-md" labelledBy="create-table-title">
           <div className="p-6">
             <h2 id="create-table-title" className="text-lg font-semibold mb-4">新建结构化表格</h2>
             <div className="space-y-3">

@@ -64,7 +64,7 @@ export function BatchWriteDialog({
   if (!open) return null;
 
   return (
-    <Modal open onClose={onClose} bare panelClassName="max-w-2xl" closeOnOverlay={false} labelledBy="batch-write-title">
+    <Modal open onClose={onClose} bare panelClassName="max-w-2xl" labelledBy="batch-write-title">
       <div className="p-5 max-h-[80vh] overflow-y-auto">
         <h2 id="batch-write-title" className="text-lg font-semibold flex items-center gap-2 mb-1">
           <Icon name="pencil" size={16} className="text-[var(--nv-primary)]" /> 批量写作

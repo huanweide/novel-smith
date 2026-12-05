@@ -90,6 +90,13 @@ function WorldSetupInner() {
   const [multiIntents, setMultiIntents] = useState<ExploreStep[]>([]);
   const [flow, setFlow] = useState<"step" | "free" | "outline">("step");
   const [outlineOpen, setOutlineOpen] = useState(false);
+  // 导入大纲弹窗：ESC 关闭（遮罩点击已支持）
+  useEffect(() => {
+    if (!outlineOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOutlineOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [outlineOpen]);
   const [outlineText, setOutlineText] = useState("");
   const [importingOutline, setImportingOutline] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);

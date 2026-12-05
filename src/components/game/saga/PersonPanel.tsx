@@ -528,6 +528,14 @@ export function PersonPanel({
     ? talks.slice().sort((a, b) => ((a.lastRound ?? 0) - (b.lastRound ?? 0)) || ((a.openedRound ?? 0) - (b.openedRound ?? 0)))[talks.length - 1]
     : null;
 
+  // 弹窗统一行为（2026-12-05）：ESC 退出（遮罩点击已由 .zp-mask 提供）
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open || !name) return null;
 
   // self 已前移到所有 hook 之前定义（见上方头像区），此处直接用。

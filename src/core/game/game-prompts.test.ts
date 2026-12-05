@@ -303,8 +303,8 @@ describe("buildMemorySummary —— 跨轮次记忆摘要（IMP-022）", () => {
     expect(summary).not.toContain("玄铁剑");
   });
 
-  it("回填掉出最近 6 轮的早期玩家关键决策（第1、2轮）", () => {
-    expect(summary).toContain("早期关键决策：");
+  it("回填掉出最近 6 轮的早期作者指令（第1、2轮）", () => {
+    expect(summary).toContain("早期作者指令（仅用于理解玩家意图，不要复述）：");
     expect(summary).toContain("第1轮：玩家在第1轮的决定");
     expect(summary).toContain("第2轮：玩家在第2轮的决定");
     // 最近 6 轮（第3~8轮）不应出现在摘要里（已在 historySection 呈现）
@@ -377,7 +377,8 @@ describe("buildPersonaContract —— 扮演视角契约", () => {
   it("轮锚每轮重申视角", () => {
     const a = buildPersonaRoundAnchor("林振山");
     expect(a).toContain("玩家继续扮演 林振山");
-    expect(a).toContain("玩家输入 = 林振山 的言行");
+    expect(a).toContain("本轮作者指令");
+    expect(a).toContain("不要复述或重演");
   });
 });
 
