@@ -224,73 +224,77 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
   return (
     <div className="nf-home min-h-screen bg-transparent text-foreground">
       {/* 顶栏：悬浮下移（不贴死顶部，让系统提示条可见）+ 主操作 / 导航 / 系统三组 */}
-      <header className="nf-header sticky top-2 z-40 mx-2 rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/90 shadow-lg backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+      {/* 顶栏：贴边满宽（2026-12-05 用户令「UI 弄大一点、不要周边白边」）。
+          悬浮胶囊的 mx-2 会露出一圈底色，像页面没铺满；改成通栏书眉。 */}
+      <header className="nf-header sticky top-0 z-40 border-b border-[var(--nv-border-2)] bg-[var(--nv-abyss)]/95 backdrop-blur-md">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <span className="nf-logo shrink-0" aria-hidden="true">
-              <img src="/icon.svg" alt="" width={30} height={30} />
+              <img src="/icon.svg" alt="" width={34} height={34} />
             </span>
             <div className="leading-tight min-w-0">
-            <h1 className="text-lg font-bold tracking-tight text-foreground truncate">说书人</h1>
-            <p className="hidden sm:block text-[10px] text-[var(--nv-text-tertiary)] tracking-[0.22em]">STORYLOOM · 长篇写作工坊</p>
+            <h1 className="text-xl font-bold tracking-tight text-foreground truncate">说书人</h1>
+            <p className="hidden sm:block text-[11px] text-[var(--nv-text-tertiary)] tracking-[0.22em]">STORYLOOM · 长篇写作工坊</p>
             </div>
           </div>
-          <div className="flex flex-1 items-center justify-end gap-1.5 min-w-0 overflow-x-auto whitespace-nowrap py-1 -my-1 [&>*]:shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {/* py-1 -my-1：给按钮 hover 轻抬（-1px）与光晕留出纵向空间——overflow-x-auto 容器纵向同样裁切， */}
-            {/* 无此呼吸空间时「开始创作」跳起会被容器边缘切掉（负 margin 抵消，布局不变） */}
-            <Link href="/explore" title="开始创作：进小说模式，先聊设定再写成书" className="btn-primary nf-btn-flow text-xs h-8 px-3.5 rounded-xl inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0">
-              <Icon name="sparkles" size={14} /> <span className="whitespace-nowrap">开始创作</span>
+          {/* 主 CTA 钉在最右且永不被横向滚动裁掉；其余系统入口收进可滚动区（2026-12-05：
+              窄窗口下 justify-end 会把左侧按钮推到看不见的地方，主入口反而消失）。 */}
+          <div className="flex flex-1 items-center justify-end gap-2 min-w-0">
+            <Link href="/explore" title="开始创作：进小说模式，先聊设定再写成书" className="btn-primary nf-btn-flow text-[13px] h-9 px-4 rounded-xl inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0">
+              <Icon name="sparkles" size={15} /> <span className="whitespace-nowrap">开始创作</span>
             </Link>
+            <div className="flex min-w-0 items-center justify-start gap-1.5 overflow-x-auto whitespace-nowrap py-1 -my-1 [&>*]:shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <span className="w-px h-5 bg-[var(--nv-border-2)] mx-0.5" aria-hidden="true" />
             <button
               onClick={() => setTourOpen(true)}
-              className="btn-ghost text-xs h-8 px-3 rounded-xl inline-flex items-center gap-1.5 text-[var(--nv-accent)] hover:text-[var(--nv-accent)] tooltip-trigger"
+              className="btn-ghost text-[13px] h-9 px-3.5 rounded-xl inline-flex items-center gap-1.5 text-[var(--nv-accent)] hover:text-[var(--nv-accent)] tooltip-trigger"
               data-tooltip="功能导览：每个页面是什么、怎么串起来"
               aria-label="进入教程"
             >
               <Icon name="lightbulb" size={13} /> <span className="hidden sm:inline">教程</span>
             </button>
-            <Link href="/dissect" className="btn-ghost text-xs h-8 px-3 rounded-xl inline-flex items-center gap-1.5">
+            <Link href="/dissect" className="btn-ghost text-[13px] h-9 px-3.5 rounded-xl inline-flex items-center gap-1.5">
               <Icon name="book" size={13} /> <span className="hidden sm:inline">拆书</span>
             </Link>
-            <Link href="/detector" className="btn-ghost text-xs h-8 px-3 rounded-xl inline-flex items-center gap-1.5 tooltip-trigger" data-tooltip="去 AI 味检测（不需要 API Key）">
+            <Link href="/detector" className="btn-ghost text-[13px] h-9 px-3.5 rounded-xl inline-flex items-center gap-1.5 tooltip-trigger" data-tooltip="去 AI 味检测（不需要 API Key）">
               <Icon name="shield" size={13} /> <span className="hidden sm:inline">去 AI 味</span>
             </Link>
-            <Link href="/workshop" className="btn-ghost text-xs h-8 px-3 rounded-xl inline-flex items-center gap-1.5">
+            <Link href="/workshop" className="btn-ghost text-[13px] h-9 px-3.5 rounded-xl inline-flex items-center gap-1.5">
               <Icon name="sparkles" size={13} /> <span className="hidden sm:inline">创意工坊</span>
             </Link>
-            <Link href="/publish" className="btn-ghost text-xs h-8 px-3 rounded-xl inline-flex items-center gap-1.5 tooltip-trigger" data-tooltip="番茄发布台：按平台规矩体检、排版、排期并发布（本机个人验证）">
+            <Link href="/publish" className="btn-ghost text-[13px] h-9 px-3.5 rounded-xl inline-flex items-center gap-1.5 tooltip-trigger" data-tooltip="番茄发布台：按平台规矩体检、排版、排期并发布（本机个人验证）">
               <Icon name="upload" size={13} /> <span className="hidden sm:inline">发布</span>
             </Link>
-            <Link href="/recycle" className="btn-ghost text-xs h-8 px-3 rounded-xl inline-flex items-center gap-1.5">
+            <Link href="/recycle" className="btn-ghost text-[13px] h-9 px-3.5 rounded-xl inline-flex items-center gap-1.5">
               <Icon name="trash" size={13} /> <span className="hidden sm:inline">回收站</span>
             </Link>
             <span className="w-px h-5 bg-[var(--nv-border-2)] mx-0.5" aria-hidden="true" />
-            <a href="/changelog" className="btn-ghost nf-no-sheen text-xs h-8 w-8 rounded-xl inline-flex items-center justify-center tooltip-trigger relative" data-tooltip="更新面板" aria-label="更新面板">
+            <a href="/changelog" className="btn-ghost nf-no-sheen text-[13px] h-9 w-9 rounded-xl inline-flex items-center justify-center tooltip-trigger relative" data-tooltip="更新面板" aria-label="更新面板">
               <Icon name="book" size={13} />
               {hasUpdate && (
                 <span className="absolute -top-1 -right-1 z-20 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--nv-accent)] text-[var(--nv-abyss)] text-[9px] font-bold leading-[15px] flex items-center justify-center shadow-md">新</span>
               )}
             </a>
-            <ThemeToggle className="h-8" />
+            <ThemeToggle className="h-9" />
             <span className="w-px h-5 bg-[var(--nv-border-2)] mx-0.5" aria-hidden="true" />
-            <Link href="/settings" className="btn-ghost text-xs h-8 w-8 rounded-xl inline-flex items-center justify-center tooltip-trigger" data-tooltip="设置" aria-label="设置">
+            <Link href="/settings" className="btn-ghost text-[13px] h-9 w-9 rounded-xl inline-flex items-center justify-center tooltip-trigger" data-tooltip="设置" aria-label="设置">
               <Icon name="settings" size={13} />
             </Link>
-            <button onClick={() => window.dispatchEvent(new Event("nf-open-command-palette"))} className="btn-ghost hidden sm:inline-flex text-xs h-8 px-2.5 rounded-xl items-center gap-1.5 tooltip-trigger" data-tooltip="全局命令面板（Cmd/Ctrl+K）">
+            <button onClick={() => window.dispatchEvent(new Event("nf-open-command-palette"))} className="btn-ghost hidden sm:inline-flex text-[13px] h-9 px-3 rounded-xl items-center gap-1.5 tooltip-trigger" data-tooltip="全局命令面板（Cmd/Ctrl+K）">
               <Icon name="search" size={13} />
               <kbd className="text-[10px] px-1 rounded bg-[var(--nv-surface-2)] text-[var(--nv-text-tertiary)]">⌘K</kbd>
             </button>
-            <button onClick={loadSample} disabled={loadingSample} className="btn-ghost hidden md:inline-flex text-xs h-8 w-8 rounded-xl items-center justify-center tooltip-trigger" data-tooltip={loadingSample ? "载入中…" : "一键载入示例项目"} aria-label="示例">
+            <button onClick={loadSample} disabled={loadingSample} className="btn-ghost hidden md:inline-flex text-[13px] h-9 w-9 rounded-xl items-center justify-center tooltip-trigger" data-tooltip={loadingSample ? "载入中…" : "一键载入示例项目"} aria-label="示例">
               <Icon name="sparkles" size={13} />
             </button>
-            <button onClick={() => importBackupRef.current?.click()} className="btn-ghost hidden md:inline-flex text-xs h-8 w-8 rounded-xl items-center justify-center tooltip-trigger" data-tooltip="从 .nfproject 备份包导入" aria-label="导入备份">
+            <button onClick={() => importBackupRef.current?.click()} className="btn-ghost hidden md:inline-flex text-[13px] h-9 w-9 rounded-xl items-center justify-center tooltip-trigger" data-tooltip="从 .nfproject 备份包导入" aria-label="导入备份">
               <Icon name="package" size={13} />
             </button>
-            <button onClick={() => setNovelImportOpen(true)} className="btn-ghost inline-flex text-xs h-8 px-2.5 rounded-xl items-center gap-1.5 tooltip-trigger" data-tooltip="导入小说（txt / epub / docx），导入即变成我的作品" aria-label="导入小说">
+            <button onClick={() => setNovelImportOpen(true)} className="btn-ghost inline-flex text-[13px] h-9 px-3 rounded-xl items-center gap-1.5 tooltip-trigger" data-tooltip="导入小说（txt / epub / docx），导入即变成我的作品" aria-label="导入小说">
               <Icon name="upload" size={13} /><span className="hidden lg:inline">导入小说</span>
             </button>
             <input ref={importBackupRef} type="file" accept=".nfproject,application/json" className="hidden" aria-label="从 .nfproject 备份包导入" onChange={handleImportBackup} />
+            </div>
           </div>
         </div>
       </header>
@@ -301,13 +305,13 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           现在第一屏就是岔路口：左门是作者的活（重结构、可回头改），右门是玩家的活（重此刻、立刻能动手），
           两门材质也不同——游戏门直接套纸本朱墨皮肤，免得进去之后突然变脸。 */}
       <section aria-label="欢迎" className="relative z-10 overflow-hidden border-b border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-1)] to-transparent">
-        <div className="relative mx-auto max-w-7xl px-6 py-10 md:py-14">
-          <div className="nf-hero-rise inline-flex items-center gap-2 mb-5 px-3 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[11px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
+        <div className="relative mx-auto max-w-[1600px] px-8 py-16 md:py-24">
+          <div className="nf-hero-rise inline-flex items-center gap-2 mb-7 px-4 py-1.5 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[13px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的世界构建引擎
           </div>
           {/* 逐段墨迹浮现（2026-12-02 用户令「进入首页，一些字体慢慢浮现写入」）：
               一段一个动画单元，delay 递增——整句像被慢慢写出来，而不是一次性砸出来 */}
-          <h2 aria-label="先造一个世界，再决定写成书，还是走进去。" className="nf-hero-title max-w-3xl text-3xl md:text-5xl font-bold tracking-tight text-foreground leading-[1.2]">
+          <h2 aria-label="先造一个世界，再决定写成书，还是走进去。" className="nf-hero-title max-w-5xl text-5xl md:text-7xl font-bold tracking-tight text-foreground leading-[1.14]">
             <span className="nf-ink-in inline-block" style={{ animationDelay: "80ms" }}>先造一个世界，</span>
             <br className="hidden md:block" />
             <span className="nf-ink-in inline-block" style={{ animationDelay: "260ms" }}>再决定</span>
@@ -316,7 +320,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
             <span className="nf-ink-in inline-block text-gradient" style={{ animationDelay: "660ms" }}>走进去</span>
             <span className="nf-ink-in inline-block" style={{ animationDelay: "760ms" }}>。</span>
           </h2>
-          <p className="nf-hero-rise nf-hero-sub mt-4 max-w-2xl text-sm leading-relaxed md:text-base" style={{ animationDelay: "240ms" }}>
+          <p className="nf-hero-rise nf-hero-sub mt-6 max-w-3xl text-lg leading-relaxed md:text-xl" style={{ animationDelay: "240ms" }}>
             世界只造一次——同一份人物、势力、地理与力量体系。写成书，它变成章纲和正文；走进去，它变成第一视角和后果。两条路各有各的节奏，不用为了另一种玩法再学一遍。
           </p>
 
@@ -324,26 +328,26 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
             {/* 左门 · 写成一本书：作者站在世界外面，管结构 */}
             <Link
               href="/explore"
-              className="group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-5 transition-all hover:border-[var(--nv-primary)]/50 hover:bg-[var(--nv-surface-2)]"
+              className="group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-7 transition-all hover:border-[var(--nv-primary)]/50 hover:bg-[var(--nv-surface-2)]"
             >
-              <span className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-primary)]/12 text-[var(--nv-primary)]">
-                  <Icon name="book" size={17} />
+              <span className="flex items-center gap-2.5">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--nv-primary)]/12 text-[var(--nv-primary)]">
+                  <Icon name="book" size={21} />
                 </span>
-                <span className="text-base font-semibold text-[var(--nv-text-primary)]">写成一本书</span>
-                <span className="ml-auto font-mono text-[10px] tracking-[0.14em] text-[var(--nv-text-muted)]">01 · 小说模式</span>
+                <span className="text-xl font-semibold text-[var(--nv-text-primary)]">写成一本书</span>
+                <span className="ml-auto font-mono text-[11px] tracking-[0.14em] text-[var(--nv-text-muted)]">01 · 小说模式</span>
               </span>
-              <span className="mt-3 block text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+              <span className="mt-4 block text-[15px] leading-relaxed text-[var(--nv-text-tertiary)]">
                 先和 AI 把世界聊透：世界观、主角、金手指、核心冲突、势力、力量体系、地图、情节脉络。
               </span>
               {/* 目录式清单：作者关心的是结构，所以这里摆的是流程，不是场景 */}
-              <span className="mt-3 block flex-1 space-y-1.5 border-l border-[var(--nv-border-2)] pl-3 text-[11px] leading-relaxed text-[var(--nv-text-secondary)]">
+              <span className="mt-4 block flex-1 space-y-2 border-l border-[var(--nv-border-2)] pl-4 text-sm leading-relaxed text-[var(--nv-text-secondary)]">
                 <span className="block">章纲 —— 先定结构，再动笔</span>
                 <span className="block">正文 —— 逐章推进，续写与精修</span>
                 <span className="block">成稿 —— 一致性审查，导出 EPUB / DOCX</span>
               </span>
-              <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-primary)]">
-                开始写 <Icon name="arrowRight" size={12} className="transition-[translate] group-hover:translate-x-0.5" />
+              <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--nv-primary)]">
+                开始写 <Icon name="arrowRight" size={13} className="transition-[translate] group-hover:translate-x-0.5" />
               </span>
             </Link>
 
@@ -351,38 +355,38 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 背景跟主题变量（2026-12-02 修复：曾写死 纸色底，
                 深色主题下这块是一张突兀的白补丁，浅字落在上面几乎看不见） */}
             <div className="nf-hover-lift rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] hover:border-[var(--nv-creative)]/50">
-              <Link href="/gamesaga" className="group flex h-full flex-col p-5">
-                <span className="flex items-center gap-2">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
-                    <Icon name="gamepad" size={17} />
+              <Link href="/gamesaga" className="group flex h-full flex-col p-7">
+                <span className="flex items-center gap-2.5">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
+                    <Icon name="gamepad" size={21} />
                   </span>
-                  <span className="text-base font-semibold text-[var(--nv-text-primary)]">走进一个世界</span>
-                  <span className="ml-auto font-mono text-[10px] tracking-[0.14em] text-[var(--nv-text-muted)]">02 · 游戏模式</span>
+                  <span className="text-xl font-semibold text-[var(--nv-text-primary)]">走进一个世界</span>
+                  <span className="ml-auto font-mono text-[11px] tracking-[0.14em] text-[var(--nv-text-muted)]">02 · 游戏模式</span>
                 </span>
                 {/* 一句第一人称的话比任何说明都快：一眼看出这不是写作工具 */}
                 <span
-                  className="mt-3 block border-l-2 border-[var(--nv-creative)]/45 pl-3 text-[13px] leading-relaxed text-[var(--nv-text-secondary)]"
+                  className="mt-4 block border-l-2 border-[var(--nv-creative)]/45 pl-4 text-base leading-relaxed text-[var(--nv-text-secondary)]"
                   style={{ fontFamily: "var(--zm-kai)" }}
                 >
                   {sagaPulse
                     ? `你上次停在《${sagaPulse.title}》${sagaPulse.chapter > 0 ? `第 ${sagaPulse.chapter} 章` : "还没开场"}${sagaPulse.playAs ? `，你扮演${sagaPulse.playAs}` : ""}。`
                     : "「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来，等你写下名字。」"}
                 </span>
-                <span className="mt-3 block flex-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
+                <span className="mt-4 block flex-1 text-[15px] leading-relaxed text-[var(--nv-text-tertiary)]">
                   {sagaPulse
                     ? `${sagaPulse.count} 条世界线在等你继续；也可以重新设定一个新世界——规则、角色、事例故事都聊清楚再进去。`
                     : "先把世界聊清楚——规则、势力、你扮演谁、已经发生过什么——再进去扮演一件事。开场照着这些写，不会把你扔进陌生地方。"}
                 </span>
-                <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--nv-creative)]">
+                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--nv-creative)]">
                   {sagaPulse ? "接着玩" : "现在就进去"}
-                  <Icon name="arrowRight" size={12} className="transition-[translate] group-hover:translate-x-0.5" />
+                  <Icon name="arrowRight" size={13} className="transition-[translate] group-hover:translate-x-0.5" />
                 </span>
               </Link>
             </div>
           </div>
 
           {/* 次级入口：有稿子的人、想学结构的人——都归到小说这一边，不占门的位子 */}
-          <div className="nf-hero-rise mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--nv-text-tertiary)]" style={{ animationDelay: "440ms" }}>
+          <div className="nf-hero-rise mt-5 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-sm text-[var(--nv-text-tertiary)]" style={{ animationDelay: "440ms" }}>
             <span>手上有稿子？</span>
             <button
               onClick={() => setNovelImportOpen(true)}
@@ -459,7 +463,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
       </Link>
 
       {/* 主区 */}
-      <main className="relative z-10 max-w-7xl mx-auto px-6 py-10">
+      <main className="relative z-10 max-w-[1600px] mx-auto px-8 py-14">
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -728,7 +732,7 @@ const GENRE_LUCIDE: Record<string, IconName> = {
 function GenreWall({ onPick, loadingId }: { onPick: (genre: string) => void; loadingId: string | null }) {
   const featured = GENRE_TEMPLATES;
   return (
-      <section aria-label="灵感文体墙" className="relative z-10 max-w-7xl mx-auto px-6 py-14">
+      <section aria-label="灵感文体墙" className="relative z-10 max-w-[1600px] mx-auto px-8 py-16">
       <div className="mb-7 max-w-2xl relative">
         <div className="inline-flex items-center gap-2 mb-4 px-3 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[11px] text-[var(--nv-text-tertiary)]">
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-primary)] glow-dot" /> 灵感文体墙 · Genre Wall
@@ -831,7 +835,7 @@ function InspirationSpark({ onStart }: { onStart: (genreId: string, text: string
   const spine = genreColor([genre.name]);
 
   return (
-    <section aria-label="灵感火花" className="relative z-10 max-w-7xl mx-auto px-6 py-14">
+    <section aria-label="灵感火花" className="relative z-10 max-w-[1600px] mx-auto px-8 py-16">
       <div className="mb-7 max-w-2xl relative">
         <div className="inline-flex items-center gap-2 mb-4 px-3 py-1 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[11px] text-[var(--nv-text-tertiary)]">
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> 灵感火花 · Inspiration Spark

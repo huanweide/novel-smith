@@ -1436,13 +1436,13 @@
 
 .nf-home { position: relative; }
 
-/* 暗角：光沉到中央，四周轻压（v0.46.53 降低，避免整页发闷） */
+/* 暗角：光沉到中央，四周轻压。2026-12-05 再减一档——
+   压得太深会在窗口边缘形成一圈"脏边"，看着像页面没铺满。 */
 .nf-home::before {
   content: "";
   position: fixed; inset: 0; z-index: 1; pointer-events: none;
   background:
-    radial-gradient(ellipse 135% 100% at 50% 6%, transparent 58%, rgba(0, 0, 0, 0.22) 100%),
-    radial-gradient(ellipse 70% 55% at 50% 0%, transparent 68%, rgba(0, 0, 0, 0.14) 100%);
+    radial-gradient(ellipse 140% 105% at 50% 4%, transparent 66%, rgba(0, 0, 0, 0.14) 100%);
 }
 
 /* 细网格：深空的刻度感，中心可见、四周淡出（透明度降档） */
@@ -1458,7 +1458,7 @@
 }
 .light .nf-home::before {
   background:
-    radial-gradient(ellipse 135% 100% at 50% 6%, transparent 55%, rgba(10, 14, 24, 0.16) 100%);
+    radial-gradient(ellipse 140% 105% at 50% 4%, transparent 70%, rgba(10, 14, 24, 0.06) 100%);
 }
 .light .nf-home::after {
   opacity: 0.35;
@@ -1470,11 +1470,13 @@
 /* 极光整体再降一档 */
 .aurora-blob { opacity: 0.22; }
 
-/* 顶栏：更沉更透，底部一道靛蓝发光线 */
+/* 顶栏：跟随主题底色（2026-12-05：原来写死深/浅两套，
+   五个主题下来顶栏区块与页面不是同一层，像悬着一块别处的板）。
+   只保留一道底线与顶部渐变光。 */
 .nf-header {
   position: relative;
-  background: linear-gradient(180deg, rgba(7, 9, 16, 0.88), rgba(5, 5, 8, 0.6)) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  background: color-mix(in srgb, var(--nv-abyss, #0B0B0F) 93%, transparent) !important;
+  border-bottom: 1px solid var(--nv-border-2) !important;
   backdrop-filter: blur(18px) !important;
 }
 .nf-header::after {
@@ -1484,7 +1486,7 @@
   pointer-events: none;
 }
 .light .nf-header {
-  background: linear-gradient(180deg, rgba(250, 251, 253, 0.92), rgba(240, 242, 246, 0.72)) !important;
+  background: color-mix(in srgb, var(--nv-abyss, #F6F8FA) 95%, transparent) !important;
 }
 .light .nf-header::after {
   background: linear-gradient(90deg, transparent, rgba(184, 137, 58, 0.30), transparent);
@@ -1492,7 +1494,7 @@
 
 /* 品牌 LOGO：Q 版说书人图标（public/icon.svg） */
 .nf-logo {
-  width: 30px; height: 30px; border-radius: 9px; flex: none;
+  width: 34px; height: 34px; border-radius: 10px; flex: none;
   display: inline-flex; overflow: hidden;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }

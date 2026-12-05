@@ -17,7 +17,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { LoadingDots } from "@/components/ui/States";
-import { toastError } from "@/components/ui/toast";
+import { confirmDialog, toastError, toastSuccess } from "@/components/ui/toast";
 import { useHealth } from "@/hooks/use-health";
 import { ChatPanel } from "@/components/explore/ChatPanel";
 import { StepProgress } from "@/components/explore/StepProgress";
@@ -452,6 +452,34 @@ function WorldSetupInner() {
     }
   };
 
+  /**
+   * 重新聊（2026-12-05 用户令）：讨论记录一直留在这台机器上，
+   * 想换个世界从零开始时必须有出口——但这是不可撤回的清空，先确认。
+   */
+  const resetChat = async () => {
+    if (streaming || creating) return;
+    const ok = await confirmDialog({
+      title: "重新聊这个世界？",
+      description: `当前对话记录和已收下的 ${adopted.length} 条设定都会被清空，且不能撤回。已经导出的设定文件不受影响。`,
+      confirmText: "清空重聊",
+      cancelText: "保留",
+    });
+    if (!ok) return;
+    abortRef.current?.abort();
+    try { localStorage.removeItem(STORE_KEY); } catch { /* 忽略存储异常 */ }
+    setTitle("");
+    setGeoChain("");
+    setMessages([{ role: "agent", content: GREETING }]);
+    setAdopted([]);
+    setAdoptStatus({});
+    setCurrentStep("opening");
+    setFlow("step");
+    setMultiIntents([]);
+    setOutlineOpen(false);
+    setOutlineText("");
+    toastSuccess("对话已清空，可以从第一句重新聊。");
+  };
+
   /** 导出/导入：和探讨模式一样，换设备也能接着同一份世界聊 */
   const exportSetup = () => {
     const data = { kind: EXPORT_KIND, version: 1, exportedAt: new Date().toISOString(), title, adopted, messages, step: currentStep, flow };
@@ -568,7 +596,7 @@ function WorldSetupInner() {
           </Button>
         </div>
         {/* 流程选择 + 大纲导入 + 导出/导入：和小说探讨同样的入口，但口径是游戏世界 */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--nv-border-2)] px-4 py-1.5 text-[10px] text-[var(--nv-text-tertiary)]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--nv-border-2)] px-4 py-2 text-[11px] text-[var(--nv-text-tertiary)]">
           <label className="flex items-center gap-1.5">
             流程
             <select
@@ -588,6 +616,14 @@ function WorldSetupInner() {
           <button onClick={() => setOutlineOpen(true)} className="hover:text-[var(--nv-creative)]">大纲导入</button>
           <button onClick={exportSetup} className="hover:text-[var(--nv-creative)]">导出设定</button>
           <button onClick={() => importRef.current?.click()} className="hover:text-[var(--nv-creative)]">导入设定</button>
+          <button
+            onClick={() => void resetChat()}
+            disabled={streaming || creating}
+            className="text-[var(--nv-danger)] hover:underline disabled:opacity-40"
+            title="清空当前对话与已收设定，从第一句重新聊（会先确认）"
+          >
+            重新聊
+          </button>
           <input
             ref={importRef}
             type="file"
