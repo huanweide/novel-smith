@@ -19,6 +19,7 @@ import { STATUS_COMPLETED, STATUS_CONFIRMED, STATUS_DRAFTING } from "@/core/stor
 import { buildGameSystemPrompt, buildActionPrompt, buildPlayerActionGrounding, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
 import { combatConstraint } from "./combat";
 import { arbitrateRoll, computeAdjustments, nextRollStats, judgeRoll, rateLabel, type RollStats } from "./roll-arbiter";
+import { buildBackgroundLeverage, sheetBrief } from "./background-leverage";
 import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary, CausalitySeed } from "./types";
 import { validateStateProposal } from "./state-proposal";
 // R9 自由度扩展：因果链 / 声明事实 / 目标 / 扩展态容器
@@ -807,6 +808,49 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
       : ((snap.characters || []) as any[]);
 
     /**
+     * 角色卡 → 叙事人物表（2026-12-05 用户令）。
+     *
+     * 病根：玩家在「角色卡」面板改的是 `saga.characterSheets`，而这里的人物原来只来自
+     * 项目角色/前传快照——于是「我是九皇子」只进了骰子，正文推演里的 NPC 照旧拿
+     * 普通人的口气说话。用户原话：「推演不合理」。
+     *
+     * 现在同名卡以角色卡为准（身份/称号/背景）；玩家卡即使项目里没有也补进来，
+     * 保证视角契约拿到的就是玩家写在角色卡上的身份。
+     */
+    const sagaSheets: Record<string, any> =
+      saga.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets)
+        ? (saga.characterSheets as Record<string, any>)
+        : {};
+    // role 可能只写着「玩家扮演/主角」——那不是身份，称号才是。身份必须能被叙事模型看见。
+    const roleOf = (s: any, fallback = ""): string => {
+      const raw = String(s?.role || "").trim();
+      if (raw && !/^(玩家扮演|玩家|主角|角色|人物|protagonist)$/i.test(raw)) return raw;
+      return String(s?.title || "").trim() || raw || fallback;
+    };
+    const charsWithSheets = characters.map((c: any) => {
+      const s = sagaSheets[c?.name];
+      if (!s || typeof s !== "object") return c;
+      return {
+        ...c,
+        role: roleOf(s, c.role),
+        background: [s.background, s.title ? `称号：${s.title}` : ""].filter(Boolean).join("；") || c.background,
+      };
+    });
+    for (const [name, s] of Object.entries(sagaSheets)) {
+      if (!s || typeof s !== "object") continue;
+      if (charsWithSheets.some((c: any) => c?.name === name)) continue;
+      const isPlayer = name === saga.playAsName || (s as any).isPlayer;
+      if (!isPlayer) continue;
+      charsWithSheets.push({
+        name,
+        role: roleOf(s, "主角"),
+        currentStatus: "alive",
+        background: [(s as any).background, (s as any).title ? `称号：${(s as any).title}` : ""].filter(Boolean).join("；"),
+        isPlayer: true,
+      });
+    }
+
+    /**
      * 世界设定只有**一条**来源：账本里的世界卡（玩家在「世界」面板看到、能改的那批）。
      *
      * 2026-11-28 之前这里是「项目世界书 + 账本世界卡」两路同时灌：玩家在面板上改一张卡，
@@ -839,11 +883,11 @@ async function loadGameContext(session: any): Promise<GameSessionContext> {
       outline: chapter.outline ?? null,
       existingContent: (chapter.content || "").trim() || null,
       characters: attachRelations(
-        characters.map((c: any) => ({
+        charsWithSheets.map((c: any) => ({
           name: c.name,
           role: c.role,
           currentStatus: c.currentStatus,
-          briefDescription: c.background?.slice(0, 100) || "",
+          briefDescription: c.background?.slice(0, 200) || "",
         })),
         saga.relations,
         saga.characterSheets,
@@ -1333,7 +1377,7 @@ async function* runLockedTurn(
   if (session.sagaId) {
     const sagaRoll = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
-      select: { rollMode: true, rollStats: true, playAsName: true, projectId: true, characterSheets: true },
+      select: { rollMode: true, rollStats: true, playAsName: true, projectId: true, characterSheets: true, relations: true },
     });
 
     /**
@@ -1375,10 +1419,28 @@ async function* runLockedTurn(
         // 旧路径（无预掷）：检定官在本请求内裁定+掷骰
         const adjustments = computeAdjustments(prevStats, actionKey);
 
-        // 检定官上下文：角色能力要点 + 装备 + 最近叙事
-        const personaBrief = personaBlock
-          ? personaBlock.slice(0, 400) // 契约块里已含扮演角色要点
-          : (ctx.characters.find((c) => c.role === "protagonist")?.briefDescription ?? "");
+        // 背景硬事实（2026-12-05）：身份/地位/势力/关系先算成明确修正，再交给检定官。
+        // 与 /api/game/roll 第一段同一套逻辑，保证两条检定路径口径一致。
+        const sheets = (sagaRoll?.characterSheets && typeof sagaRoll.characterSheets === "object" && !Array.isArray(sagaRoll.characterSheets))
+          ? (sagaRoll.characterSheets as Record<string, any>)
+          : {};
+        const meName = String(sagaRoll?.playAsName || "").trim();
+        const meSheet = meName ? sheets[meName] : null;
+        const targetSheet = input.target ? sheets[input.target] : null;
+        const leverage = buildBackgroundLeverage({
+          player: meSheet,
+          target: targetSheet,
+          targetName: input.target,
+          actionType: input.actionType,
+          actionText: input.actionText || "",
+          relationLevel: input.target ? Number((sagaRoll?.relations as any)?.[input.target]?.level ?? 0) : 0,
+        });
+
+        // 检定官上下文：角色档案（含身份/兵刃/招式）+ 装备 + 最近叙事
+        const personaBrief = sheetBrief(meSheet)
+          || (personaBlock
+            ? personaBlock.slice(0, 400) // 契约块里已含扮演角色要点
+            : (ctx.characters.find((c) => c.role === "protagonist")?.briefDescription ?? ""));
         /**
          * 这里必须用 `ctx.playAsName`，不能用下面第 1686 行才声明的 `playerName`
          * （2026-11-30 真跑抓到）：桌面掷骰模式里这条 filter 一执行就
@@ -1397,13 +1459,22 @@ async function* runLockedTurn(
           actionType: input.actionType,
           target: input.target,
           personaBrief,
+          backgroundBrief: personaBrief,
+          targetBrief: sheetBrief(targetSheet),
           recentNarrative,
           itemsBrief,
-          adjustments,
+          adjustments: [
+            ...adjustments,
+            ...(leverage.reasons.length > 0 ? [{ reason: leverage.reasons.join("；"), value: leverage.value }] : []),
+          ],
         });
         d100 = 1 + Math.floor(Math.random() * 100);
+        // 身份压制是硬修正：下限/上限直接作用在最终成功率上
         finalRate = verdict.finalRate;
-        reasons = verdict.reasons;
+        if (leverage.floor !== undefined) finalRate = Math.max(finalRate, leverage.floor);
+        if (leverage.cap !== undefined) finalRate = Math.min(finalRate, leverage.cap);
+        finalRate = Math.max(1, Math.min(99, finalRate));
+        reasons = [...leverage.reasons, ...verdict.reasons];
       }
 
       const judged = judgeRoll(d100, finalRate);

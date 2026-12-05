@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isConfrontationalAction } from "@/core/game/game-prompts";
 import { arbitrateRoll, computeAdjustments, judgeRoll, rateLabel, type RollStats } from "@/core/game/roll-arbiter";
+import { buildBackgroundLeverage, sheetBrief } from "@/core/game/background-leverage";
 
 /** 难度档 → 重骰上限（easy=Infinity 序列化用 -1 表示） */
 function rerollMaxOf(difficulty: string, custom: number | null): number {
@@ -28,7 +29,10 @@ export async function POST(req: Request) {
 
     const saga = await prisma.gameSaga.findUnique({
       where: { id: sagaId },
-      select: { rollMode: true, rollDifficulty: true, rollStats: true },
+      select: {
+        rollMode: true, rollDifficulty: true, rollStats: true,
+        playAsName: true, characterSheets: true, relations: true,
+      },
     });
     if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
     if (saga.rollMode !== "tabletop") {
@@ -65,26 +69,71 @@ export async function POST(req: Request) {
       { ...stats, rerollsLeft: undefined } as any,
       actionKey,
     );
+    // ── 背景硬事实：身份/地位/势力/关系/伤情，先算成明确修正与上下限 ──
+    const sheets = (saga.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets))
+      ? (saga.characterSheets as Record<string, any>)
+      : {};
+    const meName = String(saga.playAsName || "").trim();
+    const meSheet = meName ? sheets[meName] : null;
+    const targetSheet = target ? sheets[target] : null;
+    const personaBrief = sheetBrief(meSheet) || "（普通人的水准）";
+    const targetBrief = sheetBrief(targetSheet);
+    const leverage = buildBackgroundLeverage({
+      player: meSheet,
+      target: targetSheet,
+      targetName: target,
+      actionType: actionType || "custom",
+      actionText: actionText || "",
+      relationLevel: target ? Number((saga.relations as any)?.[target]?.level ?? 0) : 0,
+    });
+
+    const latestState = await prisma.gameState.findFirst({
+      where: { session: { sagaId } },
+      orderBy: { createdAt: "desc" },
+      select: { items: true, narrative: true },
+    }).catch(() => null);
+    const itemRows = Array.isArray(latestState?.items) ? (latestState!.items as any[]) : [];
+    const itemsBrief = itemRows
+      .filter((i) => {
+        const owner = String(i?.owner || "主角");
+        return owner === (meName || "主角") || owner === "主角";
+      })
+      .slice(0, 10)
+      .map((i) => String(i?.name || ""))
+      .filter(Boolean)
+      .join("、");
+
     const verdict = await arbitrateRoll({
       actionText: actionText || "",
       actionType: actionType || "custom",
       target,
-      personaBrief: "",
-      recentNarrative: "",
-      itemsBrief: "",
-      adjustments,
+      personaBrief,
+      backgroundBrief: personaBrief,
+      targetBrief,
+      recentNarrative: String(latestState?.narrative || "").slice(-500),
+      itemsBrief,
+      adjustments: [
+        ...adjustments,
+        ...(leverage.reasons.length > 0 ? [{ reason: leverage.reasons.join("；"), value: leverage.value }] : []),
+      ],
     });
 
+    // 身份压制是硬修正：下限/上限直接作用在最终成功率上
+    let finalRate = verdict.finalRate;
+    if (leverage.floor !== undefined) finalRate = Math.max(finalRate, leverage.floor);
+    if (leverage.cap !== undefined) finalRate = Math.min(finalRate, leverage.cap);
+    finalRate = Math.max(1, Math.min(99, finalRate));
+
     const d100 = 1 + Math.floor(Math.random() * 100);
-    const judged = judgeRoll(d100, verdict.finalRate);
+    const judged = judgeRoll(d100, finalRate);
 
     return NextResponse.json({
       ok: true,
       d100,
       tier: judged.key,
       label: judged.label,
-      successRate: verdict.finalRate,
-      reasons: verdict.reasons,
+      successRate: finalRate,
+      reasons: [...leverage.reasons, ...verdict.reasons].slice(0, 8),
       note: verdict.note,
       rerollsLeft,
       rerollMax,
