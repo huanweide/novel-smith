@@ -235,6 +235,7 @@ export function BattleStage({
   }, [onClose, stopAndClose]);
 
   const latest = battle.rounds[battle.rounds.length - 1];
+  const hasClash = !!latest && latest.moves.length > 0;
   const fx = useMemo(() => {
     const moves = latest?.moves || [];
     const leftDmg = moves.filter((m) => m.side === "left").reduce((s, m) => s + (m.damage || 0), 0);
@@ -438,15 +439,21 @@ export function BattleStage({
           <div className="battle-clash-core">
             <div className="battle-clash-vs">VS</div>
             {latest && (
-              <div
-                className="battle-clash-meta"
-                style={{ color: TIER_META[fx.maxTier].color, borderColor: `${TIER_META[fx.maxTier].color}44` }}
-              >
-                第 {latest.index} 轮 · {TIER_META[fx.maxTier].label} · {fx.leftDmg + fx.rightDmg > 0 ? `${fx.leftDmg + fx.rightDmg} 伤害` : "未分胜负"}
-              </div>
+              hasClash ? (
+                <div
+                  className="battle-clash-meta"
+                  style={{ color: TIER_META[fx.maxTier].color, borderColor: `${TIER_META[fx.maxTier].color}44` }}
+                >
+                  第 {latest.index} 轮 · {TIER_META[fx.maxTier].label} · {fx.leftDmg + fx.rightDmg > 0 ? `${fx.leftDmg + fx.rightDmg} 伤害` : "未分胜负"}
+                </div>
+              ) : (
+                <div className="battle-clash-meta" style={{ color: "#c9bfa9", borderColor: "rgba(239,231,214,.18)" }}>
+                  第 {latest.index} 轮 · 接战
+                </div>
+              )
             )}
           </div>
-          {latest && (
+          {hasClash && (
             <div key={battle.rounds.length} className={`battle-impact ${fx.heavy ? "heavy" : ""}`}>
               <div className="battle-ring" />
               {fx.leftDmg > 0 && <div className="battle-slash from-left" />}

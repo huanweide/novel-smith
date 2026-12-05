@@ -1354,6 +1354,36 @@ export function PersonPanel({
                   ) : (
                     <p className="zp-empty">档案里没记他会什么——底细页「一键填充」可补。</p>
                   )}
+                  {!!(sheet?.weapons?.length || sheet?.moves?.length) && (
+                    <div className="mt-3 space-y-2">
+                      {!!sheet?.weapons?.length && (
+                        <div>
+                          <p className="zp-sect-h">兵刃<span>　战斗时直接调用</span></p>
+                          <ul className="zp-skills">
+                            {sheet.weapons.map((w, i) => (
+                              <li key={i} className="zp-skill">
+                                <span className="zp-skill-tag">兵刃</span>
+                                <span className="zp-skill-name">{w}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {!!sheet?.moves?.length && (
+                        <div>
+                          <p className="zp-sect-h">招式<span>　战斗时按这些出招</span></p>
+                          <ul className="zp-skills">
+                            {sheet.moves.map((m, i) => (
+                              <li key={i} className="zp-skill">
+                                <span className="zp-skill-tag">招式</span>
+                                <span className="zp-skill-name">{m}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {!self && (
                     <p className="zp-hint">探查他时，你自己的本事（这一页是<b>他的</b>）决定看多清。</p>
                   )}

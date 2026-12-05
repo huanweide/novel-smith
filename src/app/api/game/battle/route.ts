@@ -45,6 +45,8 @@ function sheetBrief(name: string, sheets: Sheet): string {
     s.role ? `身份：${s.role}` : "",
     s.title ? `称号：${s.title}` : "",
     Array.isArray(s.abilities) && s.abilities.length ? `本事：${s.abilities.slice(0, 12).join("、")}` : "",
+    Array.isArray(s.weapons) && s.weapons.length ? `兵刃：${s.weapons.slice(0, 12).join("、")}` : "",
+    Array.isArray(s.moves) && s.moves.length ? `招式：${s.moves.slice(0, 16).join("、")}` : "",
     s.appearance ? `外貌：${String(s.appearance).slice(0, 120)}` : "",
     s.background ? `背景：${String(s.background).slice(0, 180)}` : "",
     s.personality ? `性格：${String(s.personality).slice(0, 100)}` : "",
@@ -96,6 +98,10 @@ export async function POST(req: Request) {
         maxHp[n] = 100;
       }
       const now = Date.now();
+      // 正文里已经写出来的这一场，作为第一轮开场白接进来；不重新打一遍
+      const opening = typeof body.openingNarrative === "string"
+        ? body.openingNarrative.trim().slice(0, 3000)
+        : "";
       const battle: BattleRecord = {
         id: `b_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         sagaId,
@@ -105,7 +111,7 @@ export async function POST(req: Request) {
         right,
         hp,
         maxHp,
-        rounds: [],
+        rounds: opening ? [{ index: 1, moves: [], narration: opening, events: [] }] : [],
         status: "active",
         createdAt: now,
         updatedAt: now,
@@ -177,7 +183,7 @@ ${recent ? `【最近正文（只作处境参考）】\n${recent}\n` : ""}
 ${sheetText}
 
 【推演规则】
-1. 一轮里双方各自出手一次（可以是一个招式、一件物品或一次连击），招式必须能对应角色卡的本事；档案没有的就写临场发挥/临时招式，不要凭空给绝世神功。
+1. 一轮里双方各自出手一次（可以是一个招式、一件物品或一次连击），招式必须优先从角色卡的「本事 / 兵刃 / 招式」里取材；档案没有的就写临场发挥/临时招式，不要凭空给绝世神功。
 2. 招式要有名字和来源感（功法/武器/物品/身法），写出动作过程与命中/格挡/闪避，再给体力变化。伤害 0-35；允许吸血、越战越勇、召唤领域、护体、毒、暗器等机制。
    每一招必须给 tier：critical_success（大成功/暴击，20-35 伤害）、success（成功，8-19）、partial（勉强命中/被卸力，1-7）、fail（未命中/被挡，0）、critical_fail（弄巧成拙/露出破绽，0，且对方可能因此得势）。
 3. 体力变化要讲因果；没打中就是 0。受伤、消耗、被压制都要在正文里看得见。

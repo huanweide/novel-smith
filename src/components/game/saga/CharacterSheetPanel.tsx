@@ -62,6 +62,10 @@ export interface CharacterSheet {
   memory?: string;
   background?: string;
   abilities?: string[];
+  /** 兵刃 / 法宝（2026-12-05）：战斗时可直接调用 */
+  weapons?: string[];
+  /** 招式 / 功法（2026-12-05）：战斗时按这些出招，未收录的只能临场发挥 */
+  moves?: string[];
   status?: { hp?: number; spirit?: number; injury?: string; mood?: string; location?: string };
   /** 势力 / 门派 / 阵营（2026-11-27）：他跟谁一伙 */
   faction?: string;
@@ -246,6 +250,8 @@ export function CharacterSheetPanel({
     setForm({
       ...sheet,
       abilities: [...(sheet.abilities || [])],
+      weapons: [...(sheet.weapons || [])],
+      moves: [...(sheet.moves || [])],
       status: { ...(sheet.status || {}) },
       relations: [...(sheet.relations || [])],
     });
@@ -1162,6 +1168,28 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
           placeholder={"如：\n寒潭剑意（近战 +15）\n过目不忘（调查 +10）"}
         />
       </label>
+      <div className="grid gap-2 lg:grid-cols-2">
+        <label className="block">
+          <span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">兵刃 / 法宝（一行一件，战斗模块直接调用）</span>
+          <textarea
+            rows={3}
+            value={(form.weapons || []).join("\n")}
+            onChange={(e) => set({ weapons: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean) })}
+            className={inputCls}
+            placeholder={"如：\n照夜刀（随身短刀，胜在快）\n青云符（一次性护体）"}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">招式 / 功法（一行一招，战斗时按这些出招）</span>
+          <textarea
+            rows={3}
+            value={(form.moves || []).join("\n")}
+            onChange={(e) => set({ moves: e.target.value.split("\n").map((s) => s.trim()).filter(Boolean) })}
+            className={inputCls}
+            placeholder={"如：\n破军剑意·断魂式（抢攻）\n铁刀·刀鞘斩（反手）"}
+          />
+        </label>
+      </div>
       <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">备注（玩家自记）</span>
         <textarea rows={2} value={form.notes || ""} onChange={(e) => set({ notes: e.target.value })} className={inputCls} /></label>
       <div className="flex gap-2 pt-1">

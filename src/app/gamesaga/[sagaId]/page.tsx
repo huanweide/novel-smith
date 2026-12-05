@@ -21,6 +21,7 @@ import { DEFAULT_EXTENDED, EXTENDED_SLOT_COUNT, type ExtendedAction } from "@/co
 import { PersonPanel } from "@/components/game/saga/PersonPanel";
 import { BattleStage } from "@/components/game/saga/BattleStage";
 import type { BattleRecord } from "@/core/game/battle-types";
+import { detectAutoBattle } from "@/core/game/battle-auto";
 import { RollTracePanel } from "@/components/game/saga/RollTracePanel";
 import { ChatCenter } from "@/components/game/saga/ChatCenter";
 import { SocialPanel } from "@/components/game/saga/SocialPanel";
@@ -415,6 +416,9 @@ function SagaDetailInner() {
   // ── 战斗 / 切磋模块（2026-12-05）：独立于正文流，结束后以卡片接在正文最后 ──
   const [battles, setBattles] = useState<BattleRecord[]>([]);
   const [activeBattle, setActiveBattle] = useState<BattleRecord | null>(null);
+  const activeBattleRef = useRef<BattleRecord | null>(null);
+  const autoBattleRoundsRef = useRef<Set<number>>(new Set());
+  useEffect(() => { activeBattleRef.current = activeBattle; }, [activeBattle]);
   const loadBattles = useCallback(async () => {
     try {
       const r = await fetch(`/api/game/battle?sagaId=${encodeURIComponent(sagaId)}`);
@@ -423,10 +427,10 @@ function SagaDetailInner() {
     } catch { /* 战斗记录读不到不影响正文 */ }
   }, [sagaId]);
   useEffect(() => { void loadBattles(); }, [loadBattles]);
-  const startBattle = async (rightName: string) => {
+  const startBattle = async (rightName: string, opts?: { leftName?: string; openingNarrative?: string }) => {
     const right = String(rightName || "").trim();
     if (!right) return;
-    const left = String(saga?.playAsName || "").trim()
+    const left = String(opts?.leftName || saga?.playAsName || "").trim()
       || String(saga?.relations ? Object.keys(saga.relations)[0] || "" : "");
     if (!left) { toastError("还没有可出战的主角"); return; }
     if (left === right) { toastError("换一个人切磋"); return; }
@@ -434,7 +438,10 @@ function SagaDetailInner() {
       const res = await fetch("/api/game/battle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "start", sagaId, left: [left], right: [right], mode: "spar", hpPercent: 60 }),
+        body: JSON.stringify({
+          action: "start", sagaId, left: [left], right: [right], mode: "spar", hpPercent: 60,
+          ...(opts?.openingNarrative ? { openingNarrative: opts.openingNarrative.slice(0, 3000) } : {}),
+        }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.battle) throw new Error(d.error || "开战失败");
@@ -444,6 +451,35 @@ function SagaDetailInner() {
       toastError(e instanceof Error ? e.message : "开战失败");
     }
   };
+  /**
+   * 自动接战（2026-12-05 用户令）：正文里谁打起来，就把这一场接进战斗舞台。
+   * 优先玩家 vs 目标；玩家不在场时，取正文里同时出现的两个有名有姓的人。
+   * 正文已经写出的这一场作为第一轮开场白，不重新打一遍。
+   */
+  const maybeAutoBattle = (done: any, roundNo: number, actionType: string, actionText: string, extra?: any) => {
+    if (activeBattleRef.current) return;
+    if (autoBattleRoundsRef.current.has(roundNo)) return;
+    const narrative = String(done?.narrative || "").trim();
+    if (!narrative) return;
+    const knownNames = [
+      ...Object.keys((saga?.relations as any) || {}),
+      ...(entities || []).map((e: any) => e?.name).filter(Boolean),
+      ...(done?.newEntities || []).map((e: any) => e?.name).filter(Boolean),
+    ];
+    const pair = detectAutoBattle({
+      narrative,
+      actionType,
+      actionText,
+      playAsName: saga?.playAsName || undefined,
+      target: extra?.target,
+      knownNames,
+    });
+    if (!pair) return;
+    autoBattleRoundsRef.current.add(roundNo);
+    toastInfo(`检测到战斗：${pair.left} vs ${pair.right}，已接入战斗舞台`);
+    void startBattle(pair.right, { leftName: pair.left, openingNarrative: narrative });
+  };
+
   const chooseSpar = async () => {
     const name = await promptDialog({
       title: "和谁切磋？",
@@ -1314,6 +1350,8 @@ function SagaDetailInner() {
             if (d?.text) window.setTimeout(() => fireDiscovery(d.text as string, d.kind), i * 120);
           });
         }
+        // 正文里已经打起来了 → 自动把这一场接进战斗舞台
+        maybeAutoBattle(done, newRound, actionType, actionText, extra);
         setTurns((prev) => [...prev, {
           round: newRound,
           playerAction: actionText,

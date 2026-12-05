@@ -34,6 +34,10 @@ export interface SheetLike {
   personality?: string;
   background?: string;
   abilities?: string[];
+  /** 兵刃 / 法宝（2026-12-05）：战斗模块直接调用 */
+  weapons?: string[];
+  /** 招式 / 功法（2026-12-05）：战斗时按这些出招 */
+  moves?: string[];
   relations?: Array<{ name: string; relation: string; level?: number; kind?: "kin" | "close" | "other" }>;
   notes?: string;
   [k: string]: unknown;
@@ -53,6 +57,8 @@ export function emptyFields(sheet: SheetLike): string[] {
   // 背景太短也算空（一句话不算"来历"）
   if (!out.includes("background") && String(sheet.background || "").trim().length < 20) out.push("background");
   if (!Array.isArray(sheet.abilities) || sheet.abilities.length === 0) out.push("abilities");
+  if (!Array.isArray(sheet.weapons) || sheet.weapons.length === 0) out.push("weapons");
+  if (!Array.isArray(sheet.moves) || sheet.moves.length === 0) out.push("moves");
   if (!Array.isArray(sheet.relations) || sheet.relations.length === 0) out.push("relations");
   if (isEmpty(sheet.notes)) out.push("notes");
   return out;
@@ -68,6 +74,8 @@ const FIELD_DESC: Record<string, string> = {
   personality: "性格（1-2句：主导性格与内在矛盾）",
   background: "来历（3-4句：出身、当前境遇、短期目标；**写他这个人，不要抄正文**）",
   abilities: "能力/技能（3-6项，逗号分隔）",
+  weapons: "兵刃/法宝（0-3件，逗号分隔；没有就写「空手」）",
+  moves: "招式/功法（0-4招，逗号分隔；战斗时会按这些出招）",
   relations: "关系JSON数组：[{name, relation, kind:kin|close|other}]，2-5条",
   notes: "备注（1-2句：怪癖、口头禅或可疑之处）",
 };
@@ -96,6 +104,8 @@ export function buildOnePrompt(input: {
 - 已有性格：${s.personality || "无"}
 - 已有背景：${String(s.background || "").slice(0, 200) || "无"}
 - 已有能力：${Array.isArray(s.abilities) ? s.abilities.join("、") : "无"}
+- 已有兵刃：${Array.isArray(s.weapons) ? s.weapons.join("、") : "无"}
+- 已有招式：${Array.isArray(s.moves) ? s.moves.join("、") : "无"}
 
 【世界上下文】
 ${input.synopsis || ""}
@@ -108,6 +118,7 @@ ${input.custom ? `\n【玩家要求（优先满足，但不能编造与已有信
 {
   "role": "...", "title": "...", "age": "...", "faction": "...", "realm": "...",
   "appearance": "...", "personality": "...", "background": "...", "abilities": ["..."],
+  "weapons": ["..."], "moves": ["..."],
   "relations": [{"name":"...","relation":"...","kind":"kin|close|other"}], "notes": "..."
 }
 只输出需要补全的字段。
@@ -148,10 +159,11 @@ role（身份/职业）、faction（势力/门派，散人写「无门无派」�
 realm（这个世界的强弱刻度；没有就写「凡人」）、
 appearance（1-2 句）、personality（1 句）、
 background（2-3 句，他的来历）、
+abilities（3-6 项能力）、weapons（0-3 件兵刃/法宝）、moves（0-4 招招式/功法，战斗时会按这些出招）、
 relations（1-3 条，格式 {"name":"...","relation":"...","kind":"kin|close|other"}）
 
 【输出】只输出 JSON 数组，不要任何解释：
-[{"name":"...","role":"...","faction":"...","realm":"...","appearance":"...","personality":"...","background":"...","relations":[...]}]
+[{"name":"...","role":"...","faction":"...","realm":"...","appearance":"...","personality":"...","background":"...","abilities":["..."],"weapons":["..."],"moves":["..."],"relations":[...]}]
 
 【硬约束】
 1. 只写这 ${Math.min(5, input.people.length)} 个人，不要多加。
@@ -195,9 +207,12 @@ export function mergeFilled(sheet: SheetLike, filled: Record<string, any>): Shee
     const v = String(filled[k]).trim();
     if (v) (next as any)[k] = v;
   }
-  if (Array.isArray(filled.abilities) && filled.abilities.length) {
-    if (!Array.isArray(next.abilities) || next.abilities.length === 0) {
-      next.abilities = filled.abilities.map((x: any) => String(x)).filter(Boolean);
+  for (const key of ["abilities", "weapons", "moves"] as const) {
+    const arr = filled[key];
+    if (Array.isArray(arr) && arr.length) {
+      if (!Array.isArray(next[key]) || next[key]!.length === 0) {
+        (next as any)[key] = arr.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 16);
+      }
     }
   }
   if (Array.isArray(filled.relations) && filled.relations.length) {
@@ -257,7 +272,7 @@ export function peopleFromNarrative(
 export function exportableSheet(sheet: SheetLike): Record<string, unknown> {
   const keys = [
     "name", "role", "title", "age", "faction", "realm", "appearance", "personality",
-    "speech", "background", "abilities", "relations", "notes",
+    "speech", "background", "abilities", "weapons", "moves", "relations", "notes",
   ];
   const out: Record<string, unknown> = {};
   for (const k of keys) {
@@ -305,6 +320,12 @@ export function normalizeImportedSheet(raw: unknown): SheetLike | null {
     ...(pickStr("notes", 300) ? { notes: pickStr("notes", 300) } : {}),
     ...(Array.isArray(o.abilities) && o.abilities.length
       ? { abilities: (o.abilities as any[]).map((x) => String(x).trim()).filter(Boolean).slice(0, 12) }
+      : {}),
+    ...(Array.isArray(o.weapons) && o.weapons.length
+      ? { weapons: (o.weapons as any[]).map((x) => String(x).trim()).filter(Boolean).slice(0, 12) }
+      : {}),
+    ...(Array.isArray(o.moves) && o.moves.length
+      ? { moves: (o.moves as any[]).map((x) => String(x).trim()).filter(Boolean).slice(0, 16) }
       : {}),
     ...(rel && rel.length ? { relations: rel } : {}),
   };
