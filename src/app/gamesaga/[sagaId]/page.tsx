@@ -512,6 +512,9 @@ function SagaDetailInner() {
    * 顶栏只负责「回看已发生的战斗」。
    */
   const openLastBattle = () => {
+    // 有未收束的战斗先回战斗里——那是当前上下文，不能绕过去
+    const live = battles.find((b) => b.status === "active");
+    if (live) { setActiveBattle(live); return; }
     if (activeBattle) { setActiveBattle(activeBattle); return; }
     if (battles.length > 0) {
       setActiveBattle(battles[0]);
@@ -1280,8 +1283,8 @@ function SagaDetailInner() {
         return;
       }
       // 滚动动画至少走一小段再定格：请求本身已经耗时，不再死等 1.6 秒
-      // 至少让抛入 + 翻滚走完一轮，落定才看得清（请求本身耗时也算进去）
-      const wait = Math.max(900, 1350 - (Date.now() - startedAt));
+      // 抛入 + 翻滚一轮就落定：短、脆、快，不让人干等（请求耗时也算进去）
+      const wait = Math.max(620, 950 - (Date.now() - startedAt));
       setTimeout(() => {
         gameAudio.rollReveal(String(data.label || ""));
         setDice({
@@ -1358,6 +1361,16 @@ function SagaDetailInner() {
     skipRoll?: boolean,
   ) => {
     if (!sessionId || status !== "playing") return;
+    /**
+     * 战斗闸门（2026-12-05 用户令）：战斗是本程上下文的一部分，
+     * 没收束（打完/停手并留下收手正文）就不许继续推正文——否则上下文会忘记战斗过程。
+     */
+    const liveBattle = battles.find((b) => b.status === "active");
+    if (liveBattle) {
+      toastInfo(`「${liveBattle.title}」还没收束——先回到战斗打完或停手，战斗过程要写回正文`);
+      setActiveBattle(liveBattle);
+      return;
+    }
     setBlocked(null);
     setStatus("generating");
     setStreamed("");
@@ -4399,30 +4412,34 @@ function SagaDetailInner() {
                   <p className="dice-rule-sentence">{explainRoll(dice.result.d100, rate, label)}</p>
                   <p className={`dice-verdict ${tone}`}>{label}</p>
                   {dice.result.d100 === 100 ? <p className="dice-subhint">两骰 00 记作 100</p> : null}
-                  {dice.result.note ? <p className="dice-note">{dice.result.note}</p> : null}
-                  {dice.result.stages && dice.result.stages.length > 0 ? (
-                    <div className="dice-stages">
-                      <span className="dice-stages-label">此 事 要 走 的 几 步</span>
-                      <div className="dice-stages-list">
-                        {dice.result.stages.map((s, i) => (
-                          <span key={i} className={i === 0 ? "is-current" : ""}>
-                            {i === 0 ? "本轮" : i + 1} · {s}
-                          </span>
-                        ))}
+                  {/* 判定细节默认收起：想看再展开，不挡正文 */}
+                  <details className="dice-more">
+                    <summary>展开判定详情</summary>
+                    {dice.result.note ? <p className="dice-note">{dice.result.note}</p> : null}
+                    {dice.result.stages && dice.result.stages.length > 0 ? (
+                      <div className="dice-stages">
+                        <span className="dice-stages-label">此 事 要 走 的 几 步</span>
+                        <div className="dice-stages-list">
+                          {dice.result.stages.map((s, i) => (
+                            <span key={i} className={i === 0 ? "is-current" : ""}>
+                              {i === 0 ? "本轮" : i + 1} · {s}
+                            </span>
+                          ))}
+                        </div>
+                        <small>本轮只推进第一步，不一步到位</small>
                       </div>
-                      <small>本轮只推进第一步，不一步到位</small>
+                    ) : null}
+                    {dice.result.stakes ? <p className="dice-stakes">{dice.result.stakes}</p> : null}
+                    <div className="dice-detail">
+                      <RollTracePanel
+                        compact
+                        d100={dice.result.d100}
+                        successRate={dice.result.successRate}
+                        label={dice.result.label}
+                        reasons={dice.result.reasons}
+                      />
                     </div>
-                  ) : null}
-                  {dice.result.stakes ? <p className="dice-stakes">{dice.result.stakes}</p> : null}
-                  <div className="dice-detail">
-                    <RollTracePanel
-                      compact
-                      d100={dice.result.d100}
-                      successRate={dice.result.successRate}
-                      label={dice.result.label}
-                      reasons={dice.result.reasons}
-                    />
-                  </div>
+                  </details>
                   <div className="dice-foot">
                     {dice.result.rerollMax !== 0 && (dice.result.rerollMax === -1 || dice.result.rerollsLeft > 0) ? (
                       <button onClick={reroll} className="dice-reroll" title="不服就再掷一次">

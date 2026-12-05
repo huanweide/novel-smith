@@ -59,6 +59,75 @@ function clampHp(n: unknown, max: number): number {
   return Math.max(0, Math.min(max, v));
 }
 
+/**
+ * 停手推演（2026-12-05 用户令）：
+ * 点「停手退出」不能直接把 status 改成 exited 就完事——那等于把战斗过程从上下文里抹掉。
+ * 必须先让 LLM 把「收手」这一轮真正写出来（收势、退开、各带走什么），
+ * 落进 rounds，再标停手。推演失败才允许降级退出，并告诉前端。
+ */
+async function runStopNarration(
+  sagaId: string,
+  battle: BattleRecord,
+): Promise<{ narration: string; result: string } | null> {
+  const saga = await prisma.gameSaga.findUnique({
+    where: { id: sagaId },
+    select: { title: true, characterSheets: true, projectId: true },
+  });
+  if (!saga) return null;
+  const sheets = (saga.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets))
+    ? (saga.characterSheets as Sheet)
+    : {};
+  let synopsis = "";
+  if (saga.projectId) {
+    const proj = await prisma.project.findUnique({ where: { id: saga.projectId }, select: { synopsis: true } }).catch(() => null);
+    synopsis = (proj?.synopsis || "").slice(0, 600);
+  }
+  const lastState = await prisma.gameState.findFirst({
+    where: { session: { sagaId } },
+    orderBy: { createdAt: "desc" },
+    select: { narrative: true },
+  }).catch(() => null);
+  const recent = (lastState?.narrative || "").slice(-700);
+  const sheetText = [
+    ...battle.left.map((n) => sheetBrief(n, sheets)),
+    ...battle.right.map((n) => sheetBrief(n, sheets)),
+  ].join("\n");
+  const hpText = [...battle.left, ...battle.right].map((n) => `${n}：${battle.hp[n] ?? 0}/${battle.maxHp[n] ?? 100}`).join("；");
+  const lastRound = battle.rounds.length ? battle.rounds[battle.rounds.length - 1] : null;
+  const lastText = lastRound ? `第${lastRound.index}轮：${lastRound.narration.slice(0, 500)}` : "（尚未交锋）";
+
+  const system = "你是小说里的战斗推演器。写的是真实发生在故事世界里的战斗/切磋，不是游戏面板或数值模拟。输出必须是严格 JSON，不要 markdown 代码块，不要解释。";
+  const prompt = `【作品】${saga.title || "未命名世界"}${synopsis ? `\n【世界】${synopsis}` : ""}
+${recent ? `【最近正文（只作处境参考）】\n${recent}\n` : ""}
+【现在是收手停战——不是新一轮交锋】
+左方：${battle.left.join("、")}
+右方：${battle.right.join("、")}
+当前体力：${hpText}
+上一轮：${lastText}
+
+【角色档案】
+${sheetText}
+
+【推演规则】
+1. 双方在厮杀中停手：收招、格挡开、退开半步，或被人劝住。不产生新的伤害，体力不再变化。
+2. 写出收势的动作、喘息、对恃、各自带着什么离开（伤势、情绪、判断、结下的仇或敬意），以及旁观者的反应。
+3. moves 必须是空数组。
+4. 不要替任何一方写死结局；停手不等于分胜负。
+5. narration 是这一轮的小说正文，2-4 段，有画面感。
+
+【只输出这个 JSON】
+{ "narration": "停手这一轮的正文（2-4段）", "result": "一句话停手结果（例如：双方停手，未分胜负，各自退开）", "moves": [] }`;
+
+  const raw = await completeText(system, prompt, { maxTokens: 1200, temperature: 0.8, json: true });
+  const parsed = JSON.parse(stripJson(raw));
+  const narration = String(parsed?.narration || "").trim().slice(0, 2200);
+  if (!narration) return null;
+  return {
+    narration,
+    result: String(parsed?.result || "").trim().slice(0, 160) || "双方停手，未分胜负",
+  };
+}
+
 function sideAlive(battle: BattleRecord, side: BattleSide): boolean {
   return (side === "left" ? battle.left : battle.right).some((n) => (battle.hp[n] ?? 0) > 0);
 }
@@ -123,11 +192,30 @@ export async function POST(req: Request) {
     if (action === "stop") {
       const battle = await getBattle(sagaId, String(body.battleId || ""));
       if (!battle) return NextResponse.json({ error: "战斗不存在" }, { status: 404 });
+      if (battle.status !== "active") return NextResponse.json({ ok: true, battle });
+
+      // 先推演「收手」这一轮——战斗过程必须留在上下文里，不能点一下就凭空消失
+      let stopRound: { narration: string; result: string } | null = null;
+      let warned = false;
+      try {
+        stopRound = await runStopNarration(sagaId, battle);
+      } catch {
+        warned = true;
+      }
+      if (stopRound) {
+        const round: BattleRound = {
+          index: battle.rounds.length + 1,
+          moves: [],
+          narration: stopRound.narration,
+          events: ["停手"],
+        };
+        battle.rounds.push(round);
+      }
       battle.status = "exited";
-      battle.result = battle.result || String(body.result || "").trim() || "双方停手，未分胜负";
+      battle.result = stopRound?.result || battle.result || String(body.result || "").trim() || "双方停手，未分胜负";
       battle.updatedAt = Date.now();
       await saveBattle(sagaId, battle);
-      return NextResponse.json({ ok: true, battle });
+      return NextResponse.json({ ok: true, battle, warned });
     }
 
     if (action !== "turn") {

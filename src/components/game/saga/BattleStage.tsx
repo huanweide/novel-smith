@@ -195,9 +195,19 @@ export function BattleStage({
     if (el) el.scrollTop = el.scrollHeight;
   }, [battle.rounds.length]);
 
+  /**
+   * 停手（2026-12-05 用户令）：
+   * 点「停手退出」不能立刻关窗——先让后端把「收手」这一轮推演完、写进战后上下文，
+   * 推演期间按钮锁死；写完后停在这一轮正文，玩家看完自己点「收起，回到正文」。
+   * 中途按 X 也不放行：战斗没收束，正文不能继续。
+   */
+  const [stopping, setStopping] = useState(false);
   const stopAndClose = useCallback(async () => {
     const current = battleRef.current;
     if (current.status !== "active") { onClose(); return; }
+    if (stopping) return;
+    setStopping(true);
+    setError("");
     try {
       const res = await fetch("/api/game/battle", {
         method: "POST",
@@ -206,9 +216,13 @@ export function BattleStage({
       });
       const d = await res.json().catch(() => ({}));
       if (d.battle) { apply(d.battle as BattleRecord); onFinished?.(d.battle as BattleRecord); }
-    } catch { /* 退出不阻塞 */ }
-    onClose();
-  }, [sagaId, apply, onFinished, onClose]);
+      if (d.warned) setError("收手推演失败，已按「双方停手」收束；战斗过程仍保留在记录里。");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "停手推演失败，请再试一次");
+    } finally {
+      setStopping(false);
+    }
+  }, [sagaId, apply, onFinished, onClose, stopping]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -390,8 +404,14 @@ export function BattleStage({
           <button className="battle-ghost-btn" onClick={() => setSound((s) => !s)} title={sound ? "关闭战斗音效" : "开启战斗音效"}>
             {sound ? "音效 · 开" : "音效 · 关"}
           </button>
-          <button className="battle-ghost-btn" onClick={() => void stopAndClose()} aria-label="退出战斗">
-            <Icon name="x" size={17} />
+          <button
+            className="battle-ghost-btn"
+            onClick={() => void stopAndClose()}
+            disabled={stopping}
+            aria-label={stopping ? "正在推演收手" : "退出战斗"}
+            title={stopping ? "收手推演中——写完这一轮才能退出" : battle.status === "active" ? "退出战斗（会先推演收手）" : "收起"}
+          >
+            {stopping ? <Icon name="loader" size={17} /> : <Icon name="x" size={17} />}
           </button>
         </div>
       </div>
@@ -530,7 +550,9 @@ export function BattleStage({
               <button className={`battle-btn ${auto ? "on" : ""}`} onClick={() => setAuto((a) => !a)}>
                 {auto ? "自动交锋 · 开" : "自动交锋"}
               </button>
-              <button className="battle-btn" onClick={() => void stopAndClose()}>停手退出</button>
+              <button className="battle-btn" onClick={() => void stopAndClose()} disabled={stopping} title="先让 AI 把收手这一轮推演完，再放你退出">
+                {stopping ? "正在收手…" : "停手退出"}
+              </button>
             </>
           ) : (
             <button className="battle-btn-primary" onClick={onClose}>收起，回到正文</button>

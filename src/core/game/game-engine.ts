@@ -20,6 +20,7 @@ import { buildGameSystemPrompt, buildActionPrompt, buildPlayerActionGrounding, p
 import { combatConstraint } from "./combat";
 import { arbitrateRoll, computeAdjustments, nextRollStats, judgeRoll, rateLabel, type RollStats } from "./roll-arbiter";
 import { sheetBrief } from "./background-leverage";
+import { readBattles } from "./battle-store";
 import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary, CausalitySeed } from "./types";
 import { validateStateProposal } from "./state-proposal";
 // R9 自由度扩展：因果链 / 声明事实 / 目标 / 扩展态容器
@@ -1361,13 +1362,39 @@ async function* runLockedTurn(
     travelNote: travelNote.note,
     ...(travelNote.spokenTo ? { travelTo: travelNote.spokenTo } : {}),
   });
+  /**
+   * 最近战事（2026-12-05 用户令）：
+   * 「战斗的过程本质是上下文的封装——不能让上下文忘记战斗的过程。」
+   * 战斗记录独立存放，正文模型默认看不到；这里把最近 1-2 场的收束与最后两轮摘要
+   * 作为「已经发生的事实」注入。正在打的战斗也会显示「仍在进行」，
+   * 但前端闸门会阻止在战斗未收束时继续正文。
+   */
+  let battleMemory = "";
+  if (session.sagaId) {
+    try {
+      const battleRows = await readBattles(session.sagaId);
+      const recentBattles = battleRows
+        .filter((b) => b.rounds.length > 0 || b.result)
+        .slice(-2)
+        .map((b) => {
+          const tail = b.rounds.slice(-2).map((r) => String(r.narration || "")).join("\n").slice(-700);
+          const state = b.status === "active" ? "仍在进行" : b.status === "exited" ? "已停手" : "已结束";
+          return `【${b.title}｜${state}${b.result ? `：${b.result}` : ""}】\n${tail}`;
+        });
+      if (recentBattles.length) {
+        battleMemory = `\n\n【最近战事——已经发生的事实，正文必须记得，不得当作没打过】\n${recentBattles.join("\n\n")}`;
+      }
+    } catch { /* 战斗记录读不到不影响正文 */ }
+  }
   // 上帝/GM：玩家输入是导演编排（而非某角色言行），显式标注，避免 AI 当成角色台词
   if (narrativeMode === "god") {
-    userPromptBase = `【导演编排｜上帝视角】\n${userPromptBase}`;
+    userPromptBase = `【导演编排｜上帝视角】\n${userPromptBase}${battleMemory}`;
   } else if (input.actionType !== "pass") {
     // 玩家这一轮的言行必须先被演出来（2026-12-05 真机：台词被当成已发生、接话人错位）。
     // 上帝模式不适用（输入是编排），空过轮也没有作者指令——都只按小说续写推进。
-    userPromptBase = `${buildPlayerActionGrounding()}\n\n${userPromptBase}`;
+    userPromptBase = `${buildPlayerActionGrounding()}\n\n${userPromptBase}${battleMemory}`;
+  } else {
+    userPromptBase = `${userPromptBase}${battleMemory}`;
   }
 
   // 骰子检定（P0-4 + 检定官进阶 + 两段式）：saga 跑团模式下，对抗类行动先由检定官裁定

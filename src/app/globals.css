@@ -1069,9 +1069,10 @@
 @keyframes dice-stage-in { from { opacity: 0; } to { opacity: 1; } }
 .dice-card {
   position: relative;
-  width: min(430px, 92vw);
-  padding: 26px 26px 18px;
-  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  /* 2026-12-05 用户令：投骰卡只留核心，别占满整屏；细节收进「展开判定」 */
+  width: min(368px, 90vw);
+  padding: 18px 18px 14px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
   background:
     radial-gradient(340px 250px at 50% -8%, rgba(155, 58, 44, 0.1), transparent 65%),
     var(--zm-paper, #EFE6D3);
@@ -1150,8 +1151,8 @@
   color: #8B7C64;
 }
 .dice-verdict {
-  font-family: var(--zm-song, serif); font-size: 30px; letter-spacing: 0.18em;
-  padding: 3px 20px 6px; border: 2px solid currentColor; border-radius: 4px;
+  font-family: var(--zm-song, serif); font-size: 24px; letter-spacing: 0.16em;
+  padding: 2px 16px 4px; border: 2px solid currentColor; border-radius: 4px;
   transform: rotate(-5deg);
   animation: dice-stamp 0.42s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
@@ -1251,9 +1252,9 @@
 /* ── 真 3D 骰子（three.js 画布）：容器只负责尺寸与居中 ── */
 .dice-cubes3d {
   position: relative;
-  width: 252px;
-  height: 152px;
-  margin: 2px 0 6px;
+  width: 200px;
+  height: 116px;
+  margin: 0 0 2px;
 }
 .dice-cubes3d canvas { display: block; width: 100% !important; height: 100% !important; }
 
@@ -1386,6 +1387,28 @@
   pointer-events: none;
 }
 
+/* 判定详情折叠：默认不撑高卡片 */
+.dice-more {
+  width: 100%;
+  border-top: 1px dashed rgba(126, 104, 72, 0.32);
+  padding-top: 6px;
+}
+.dice-more > summary {
+  cursor: pointer;
+  list-style: none;
+  text-align: center;
+  font-family: var(--zm-kai);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: #8B7C64;
+  padding: 2px 0;
+}
+.dice-more > summary::-webkit-details-marker { display: none; }
+.dice-more > summary::after { content: " ⌄"; }
+.dice-more[open] > summary::after { content: " ⌃"; }
+.dice-more[open] { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dice-more .dice-detail { max-height: 168px; }
+
 /* 算式：17 ≤ 55% → 成功 —— 不让人猜 */
 .dice-equation {
   display: flex;
@@ -1395,7 +1418,7 @@
   padding: 2px 14px 4px;
 }
 .dice-equation .roll {
-  font-size: 40px;
+  font-size: 32px;
   font-weight: 700;
   line-height: 1;
   color: #9B3A2C;
@@ -1404,8 +1427,8 @@
 }
 .dice-equation.good .roll { color: #223B34; text-shadow: 0 6px 18px rgba(34, 59, 51, 0.18); }
 .dice-equation.mid .roll { color: #8A6A22; text-shadow: 0 6px 18px rgba(138, 106, 34, 0.18); }
-.dice-equation .cmp { font-size: 22px; color: #7A6A50; }
-.dice-equation .target { font-size: 22px; color: #223B34; }
+.dice-equation .cmp { font-size: 18px; color: #7A6A50; }
+.dice-equation .target { font-size: 18px; color: #223B34; }
 .dice-equation .eq {
   font-family: var(--zm-kai);
   font-size: 13px;

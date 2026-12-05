@@ -146,7 +146,7 @@ export function DiceCubes3D({ rolling, d100 }: { rolling: boolean; d100: number 
         mesh,
         frontCtx: front.ctx,
         frontTexture: front.texture,
-        spin: new THREE.Vector3(6 + i * 1.7, 8 + i * 1.3, 5 + i * 2.1),
+        spin: new THREE.Vector3(10 + i * 2.4, 13 + i * 1.9, 8 + i * 2.8),
         bounceSeed: i * 1.7,
         home: homes[i].clone(),
       });
@@ -155,7 +155,7 @@ export function DiceCubes3D({ rolling, d100 }: { rolling: boolean; d100: number 
     // 姿态插值状态
     let settleFrom: THREE.Quaternion[] | null = null;
     let settleClock = 0;
-    const SETTLE_DUR = 0.55;
+    const SETTLE_DUR = 0.36;
     const settleTargets = [new THREE.Quaternion().setFromEuler(SETTLE_EULER_A), new THREE.Quaternion().setFromEuler(SETTLE_EULER_B)];
     const tmpQ = new THREE.Quaternion();
 
@@ -176,9 +176,9 @@ export function DiceCubes3D({ rolling, d100 }: { rolling: boolean; d100: number 
           d.mesh.rotation.x += d.spin.x * dt;
           d.mesh.rotation.y += d.spin.y * dt;
           d.mesh.rotation.z += d.spin.z * dt;
-          // 抛物线弹跳：高度逐次衰减（|sin| 峰值递减）
-          const b = Math.abs(Math.sin(clock * 7.2 + d.bounceSeed));
-          const decay = Math.exp(-clock * 1.35);
+          // 抛物线弹跳：高度逐次衰减（|sin| 峰值递减）——落地快，不拖时间
+          const b = Math.abs(Math.sin(clock * 10.5 + d.bounceSeed));
+          const decay = Math.exp(-clock * 2.1);
           d.mesh.position.y = HALF + b * 2.5 * decay + 0.25 * decay;
           d.mesh.position.x = d.home.x + Math.sin(clock * 2.3 + d.bounceSeed) * 0.24 * decay;
           d.mesh.position.z = d.home.z + Math.cos(clock * 1.9 + d.bounceSeed) * 0.2 * decay;
