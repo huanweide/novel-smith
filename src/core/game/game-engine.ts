@@ -1243,7 +1243,8 @@ async function* runLockedTurn(
   if (session.sagaId) {
     if (narrativeMode === "god") {
       personaBlock = buildDirectorContract(ctx.characters.map((c) => c.name));
-      personaAnchor = `${buildDirectorRoundAnchor()}\n\n`;
+      // 空过轮没有导演输入，不再重复「玩家输入=编排」的轮锚
+      personaAnchor = input.actionType === "pass" ? "" : `${buildDirectorRoundAnchor()}\n\n`;
     } else {
       const saga = await prisma.gameSaga.findUnique({
         where: { id: session.sagaId },
@@ -1260,7 +1261,8 @@ async function* runLockedTurn(
           otherNames: ctx.characters.filter((c) => c.name !== target.name).map((c) => c.name),
           person: narrativeMode === "third" ? "third" : "second",
         });
-        personaAnchor = `${buildPersonaRoundAnchor(target.name)}\n\n`;
+        // 空过轮没有作者指令，不加「本轮作者指令」的轮锚；正文按小说模式自然续写
+        personaAnchor = input.actionType === "pass" ? "" : `${buildPersonaRoundAnchor(target.name)}\n\n`;
       }
     }
   }
@@ -1318,9 +1320,9 @@ async function* runLockedTurn(
   // 上帝/GM：玩家输入是导演编排（而非某角色言行），显式标注，避免 AI 当成角色台词
   if (narrativeMode === "god") {
     userPromptBase = `【导演编排｜上帝视角】\n${userPromptBase}`;
-  } else {
+  } else if (input.actionType !== "pass") {
     // 玩家这一轮的言行必须先被演出来（2026-12-05 真机：台词被当成已发生、接话人错位）。
-    // 上帝模式不适用（输入是编排），只加在扮演模式。
+    // 上帝模式不适用（输入是编排），空过轮也没有作者指令——都只按小说续写推进。
     userPromptBase = `${buildPlayerActionGrounding()}\n\n${userPromptBase}`;
   }
 

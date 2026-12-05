@@ -3328,7 +3328,10 @@ function SagaDetailInner() {
                             {status === "playing" && (
                             <div className="mt-1 flex items-center gap-2 opacity-0 transition-opacity group-hover/turn:opacity-100">
                               <span className="rounded-md border border-[var(--nv-border-2)]/60 px-1.5 py-0.5 text-[10px] text-[var(--nv-text-tertiary)]">第 {t.round} 轮</span>
-                              <span className="text-[10px] text-[var(--nv-text-muted)]">{t.playerAction}</span>
+                              {/* 空过轮不显示操作文本：全篇空过时读起来就是连续小说 */}
+                              {t.playerAction && t.playerAction !== "（空过）" && (
+                                <span className="text-[10px] text-[var(--nv-text-muted)]">{t.playerAction}</span>
+                              )}
                               <button
                                 onClick={() => { setEditingRound(t.round); setEditDraft(t.narrative); }}
                                 className="text-[10px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-text-primary)]"
