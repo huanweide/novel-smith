@@ -13,7 +13,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isConfrontationalAction } from "@/core/game/game-prompts";
 import { arbitrateRoll, computeAdjustments, judgeRoll, rateLabel, type RollStats } from "@/core/game/roll-arbiter";
-import { buildBackgroundLeverage, sheetBrief } from "@/core/game/background-leverage";
+import { sheetBrief } from "@/core/game/background-leverage";
 
 /** 难度档 → 重骰上限（easy=Infinity 序列化用 -1 表示） */
 function rerollMaxOf(difficulty: string, custom: number | null): number {
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       where: { id: sagaId },
       select: {
         rollMode: true, rollDifficulty: true, rollStats: true,
-        playAsName: true, characterSheets: true, relations: true,
+        playAsName: true, characterSheets: true,
       },
     });
     if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
@@ -69,23 +69,16 @@ export async function POST(req: Request) {
       { ...stats, rerollsLeft: undefined } as any,
       actionKey,
     );
-    // ── 背景硬事实：身份/地位/势力/关系/伤情，先算成明确修正与上下限 ──
+    // ── 背景硬事实：完整档案交给检定官，由它按**事件性质**判断身份是否用得上 ──
     const sheets = (saga.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets))
       ? (saga.characterSheets as Record<string, any>)
       : {};
     const meName = String(saga.playAsName || "").trim();
     const meSheet = meName ? sheets[meName] : null;
     const targetSheet = target ? sheets[target] : null;
-    const personaBrief = sheetBrief(meSheet) || "（普通人的水准）";
+    // 角色卡缺失时不写「普通人的水准」——那正是用户反对的默认值；让检定官按事件判断
+    const personaBrief = sheetBrief(meSheet);
     const targetBrief = sheetBrief(targetSheet);
-    const leverage = buildBackgroundLeverage({
-      player: meSheet,
-      target: targetSheet,
-      targetName: target,
-      actionType: actionType || "custom",
-      actionText: actionText || "",
-      relationLevel: target ? Number((saga.relations as any)?.[target]?.level ?? 0) : 0,
-    });
 
     const latestState = await prisma.gameState.findFirst({
       where: { session: { sagaId } },
@@ -110,19 +103,14 @@ export async function POST(req: Request) {
       personaBrief,
       backgroundBrief: personaBrief,
       targetBrief,
-      recentNarrative: String(latestState?.narrative || "").slice(-500),
+      // 事件判断需要前因：最近一段正文放宽到 800 字，避免只看到半句话就裁难度
+      recentNarrative: String(latestState?.narrative || "").slice(-800),
       itemsBrief,
-      adjustments: [
-        ...adjustments,
-        ...(leverage.reasons.length > 0 ? [{ reason: leverage.reasons.join("；"), value: leverage.value }] : []),
-      ],
+      adjustments,
     });
 
-    // 身份压制是硬修正：下限/上限直接作用在最终成功率上
-    let finalRate = verdict.finalRate;
-    if (leverage.floor !== undefined) finalRate = Math.max(finalRate, leverage.floor);
-    if (leverage.cap !== undefined) finalRate = Math.min(finalRate, leverage.cap);
-    finalRate = Math.max(1, Math.min(99, finalRate));
+    // 成功率与事件性上下限都在检定官内部完成（它读的是完整事件，不是身份分类表）
+    const finalRate = verdict.finalRate;
 
     const d100 = 1 + Math.floor(Math.random() * 100);
     const judged = judgeRoll(d100, finalRate);
@@ -133,7 +121,7 @@ export async function POST(req: Request) {
       tier: judged.key,
       label: judged.label,
       successRate: finalRate,
-      reasons: [...leverage.reasons, ...verdict.reasons].slice(0, 8),
+      reasons: verdict.reasons.slice(0, 8),
       note: verdict.note,
       rerollsLeft,
       rerollMax,

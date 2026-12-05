@@ -19,7 +19,7 @@ import { STATUS_COMPLETED, STATUS_CONFIRMED, STATUS_DRAFTING } from "@/core/stor
 import { buildGameSystemPrompt, buildActionPrompt, buildPlayerActionGrounding, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
 import { combatConstraint } from "./combat";
 import { arbitrateRoll, computeAdjustments, nextRollStats, judgeRoll, rateLabel, type RollStats } from "./roll-arbiter";
-import { buildBackgroundLeverage, sheetBrief } from "./background-leverage";
+import { sheetBrief } from "./background-leverage";
 import type { GameActionInput, GameTurnOutput, GameSessionContext, GameEntity, GameItem, GameOption, GameSessionSummary, CausalitySeed } from "./types";
 import { validateStateProposal } from "./state-proposal";
 // R9 自由度扩展：因果链 / 声明事实 / 目标 / 扩展态容器
@@ -1377,7 +1377,7 @@ async function* runLockedTurn(
   if (session.sagaId) {
     const sagaRoll = await prisma.gameSaga.findUnique({
       where: { id: session.sagaId },
-      select: { rollMode: true, rollStats: true, playAsName: true, projectId: true, characterSheets: true, relations: true },
+      select: { rollMode: true, rollStats: true, playAsName: true, projectId: true, characterSheets: true },
     });
 
     /**
@@ -1419,22 +1419,15 @@ async function* runLockedTurn(
         // 旧路径（无预掷）：检定官在本请求内裁定+掷骰
         const adjustments = computeAdjustments(prevStats, actionKey);
 
-        // 背景硬事实（2026-12-05）：身份/地位/势力/关系先算成明确修正，再交给检定官。
-        // 与 /api/game/roll 第一段同一套逻辑，保证两条检定路径口径一致。
+        // 背景硬事实（2026-12-05）：完整档案交给检定官，由它按**事件性质**判断
+        // 身份是否用得上（皇子下令 vs 皇子偷窃，结论不同；外星人这类设定也不会被漏掉）。
+        // 与 /api/game/roll 第一段同一套口径。
         const sheets = (sagaRoll?.characterSheets && typeof sagaRoll.characterSheets === "object" && !Array.isArray(sagaRoll.characterSheets))
           ? (sagaRoll.characterSheets as Record<string, any>)
           : {};
         const meName = String(sagaRoll?.playAsName || "").trim();
         const meSheet = meName ? sheets[meName] : null;
         const targetSheet = input.target ? sheets[input.target] : null;
-        const leverage = buildBackgroundLeverage({
-          player: meSheet,
-          target: targetSheet,
-          targetName: input.target,
-          actionType: input.actionType,
-          actionText: input.actionText || "",
-          relationLevel: input.target ? Number((sagaRoll?.relations as any)?.[input.target]?.level ?? 0) : 0,
-        });
 
         // 检定官上下文：角色档案（含身份/兵刃/招式）+ 装备 + 最近叙事
         const personaBrief = sheetBrief(meSheet)
@@ -1463,18 +1456,12 @@ async function* runLockedTurn(
           targetBrief: sheetBrief(targetSheet),
           recentNarrative,
           itemsBrief,
-          adjustments: [
-            ...adjustments,
-            ...(leverage.reasons.length > 0 ? [{ reason: leverage.reasons.join("；"), value: leverage.value }] : []),
-          ],
+          adjustments,
         });
         d100 = 1 + Math.floor(Math.random() * 100);
-        // 身份压制是硬修正：下限/上限直接作用在最终成功率上
+        // 成功率与事件性上下限都在检定官内部完成（按整件事判断，不按身份分类表）
         finalRate = verdict.finalRate;
-        if (leverage.floor !== undefined) finalRate = Math.max(finalRate, leverage.floor);
-        if (leverage.cap !== undefined) finalRate = Math.min(finalRate, leverage.cap);
-        finalRate = Math.max(1, Math.min(99, finalRate));
-        reasons = [...leverage.reasons, ...verdict.reasons];
+        reasons = verdict.reasons;
       }
 
       const judged = judgeRoll(d100, finalRate);

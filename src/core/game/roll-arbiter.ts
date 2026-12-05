@@ -41,24 +41,37 @@ export interface RollVerdict {
   baseRate: number;
   /** 情境修正明细（透明可读，增强代入感） */
   reasons: string[];
-  /** 应用动态调整后的最终成功率（1-99 收口） */
+  /** 应用动态调整与身份上下限后的最终成功率（1-99 收口） */
   finalRate: number;
   /** 裁定一句话（注入 prompt 与骰面卡） */
   note: string;
+  /** 检定官认定的「事件性压制」成功率下限（它自己判断，不是正则分类） */
+  floor?: number;
+  /** 检定官认定的成功率上限（身份/实力差距大到几乎不可能） */
+  cap?: number;
+  /** 检定官从档案里读出的身份/背景硬事实（展示给玩家） */
+  identityFacts?: string[];
 }
 
-const ARBITER_SYSTEM = `你是跑团检定官。基于角色的**完整背景**、能力设定与当前剧情处境，裁定玩家行动的基础成功率（0-100 的整数）。
+const ARBITER_SYSTEM = `你是跑团检定官，也是这场事件的裁判。你要判断的不是「这个角色的身手」，而是**这整件事**：谁、在什么处境下、对谁、要做什么，以及这件事本身是什么性质。
 
-裁定原则：
-0. **先看背景硬事实，再谈能力**：身份、地位、势力、官职、门派、家族、境界、关系都是已经成立的事实，不是随机数。皇子哪怕不受待见也仍是皇子；掌门、将军、官员的身份同样不能被一句「普通人身手」抹平。NPC 对高位者的态度、称呼、是否敢拦/敢动手，必须先按这些事实判断。
-1. 身份压制要给出明确修正：皇室/高官/掌门/将军对平民、下属有明显压制（社交/权势场景 +20~+35；战斗时对方会迟疑 +8~+15）；反过来，平民对高位者会被压制（-20~-35）。不受待见、失势只是减分项（-5~-8），不改变身份本身。
-2. 能力对比决定基调：角色明显强于对手/障碍→成功率高（75-95）；旗鼓相当→中等（45-65）；明显弱于或实力悬殊→低（15-35）。任何书的力量体系（修仙境界/现代技能/异能等级）都按其内在逻辑相对比较。
-3. **体质/精神/伤势只在战斗、逃亡、重伤等身体硬扛场景里作为主要因素**；日常社交、权势、情报、谈判场景不要拿血条当理由。非战斗时，hp/spirit 基本不参与裁定，除非重伤到无法行动。
-4. 情境在能力基础上微调：地利/装备/预谋/势力撑腰→上调；仓促/被监视/环境恶劣→下调。
-5. 普通难度的日常行动落在 60-75；「几乎不可能但非绝对不可能」不低于 8；「手到擒来」不高于 96。
-6. 你只裁难度，不裁结果——结果由骰子决定。理由必须让玩家看懂「哪一条背景/身份在起作用」，不要只写「实力差距」。
+裁定顺序：
+0. 先把事件读清：这是社交施压、命令、谈判、求人、偷窃、潜入、追踪、战斗、逃亡、交易、欺骗、机关破解，还是别的？**同样是身份，在不同事件里价值完全不同。**
+   - 皇子喝令平民让路：身份就是硬压制，对方多半不敢拦。
+   - 皇子去偷一个摊子的钱袋：身份帮不上忙，被认出来反而更糟。
+   - 外星人偷地球的机密：按角色卡上写明的手段、种族与背景判断，不要套「普通人的水准」。
+1. 身份、地位、势力、官职、种族、血脉、特殊能力、境界都是**已经成立的硬事实**。不能因为档案里写的不是常见身份（外星人、器灵、龙裔、AI、转世者……）就当成普通人；也不能不看事件性质就无脑给身份加成。
+2. 事件性质决定权重：社交/权势/命令/谈判里身份权重最大；战斗里境界、招式、兵刃为主，身份只让对手迟疑；潜入/偷窃/机关/追踪/暗杀里，身份基本不参与，主要看本事、工具、时机与情报。
+3. **体质/精神/伤势只在战斗、逃亡、重伤硬扛等身体场景里作为主要因素**；日常社交、权势、情报、谈判不要拿血条当理由。
+4. 如果本次事件里身份/背景构成**不可置疑的压制**（对方根本不敢违抗、只能照办），给出成功率下限 minRate（60-95）。
+   如果反过来差距大到几乎不可能（凡人当街刺杀宗师、平民正面拦住皇帝），给出上限 maxRate（5-45）。
+   只有在这件事里确实成立才给；身份用不上（偷窃、潜入等）就写 null——不许为了数字而数字。
+5. 能力对比、装备、地利、预谋、情报照常微调。
+6. 普通难度日常行动落在 60-75；「几乎不可能但非绝对不可能」不低于 8；「手到擒来」不高于 96。
+7. 你只裁难度，不裁结果。理由要让玩家看懂「哪一条背景/身份在这件事里起了作用」，或者明确写出「身份在此事中帮不上忙」。
 
-只输出 JSON：{"successRate": 整数, "reasons": ["背景/能力/情境理由±修正", ...], "note": "一句话裁定理由"}`;
+只输出 JSON：
+{"successRate": 整数, "minRate": 整数或null, "maxRate": 整数或null, "identityFacts": ["从档案里读出的身份/背景硬事实"], "reasons": ["逐条理由±修正"], "note": "一句话裁定理由"}`;
 
 /**
  * 检定官：轻量 LLM 调用裁定基础成功率。
@@ -68,13 +81,18 @@ export async function arbitrateRoll(input: RollContextInput): Promise<RollVerdic
   let baseRate = 55;
   let reasons: string[] = [];
   let note = "按一般难度裁定";
+  let floor: number | undefined;
+  let cap: number | undefined;
+  let identityFacts: string[] = [];
 
   try {
-    const prompt = `【玩家背景（硬事实，优先于能力）】${input.backgroundBrief || input.personaBrief || "（普通人的水准）"}
+    // 没有档案时不能默认「普通人」——那正是用户反对的。交给事件与常识判断。
+    const profile = input.backgroundBrief || input.personaBrief || "（角色卡没有提供背景，按行动本身与常识判断）";
+    const prompt = `【玩家完整档案（硬事实，优先于能力）】${profile}
 
 【目标背景】${input.targetBrief || "（没有可比的背景档案）"}
 
-【角色能力要点】${input.personaBrief || "（普通人的水准）"}
+【角色能力要点】${input.personaBrief || "（角色卡没有提供能力细节）"}
 
 【随身物品】${input.itemsBrief || "（无特殊装备）"}
 
@@ -99,6 +117,15 @@ ${input.adjustments.length > 0 ? `\n【已应用的动态调整】${input.adjust
       if (Array.isArray((parsed as any).reasons)) {
         reasons = (parsed as any).reasons.filter((r: any) => typeof r === "string").slice(0, 4);
       }
+      if (Array.isArray((parsed as any).identityFacts)) {
+        identityFacts = (parsed as any).identityFacts
+          .filter((r: any) => typeof r === "string" && r.trim())
+          .slice(0, 4);
+      }
+      const minRate = (parsed as any).minRate;
+      if (typeof minRate === "number" && minRate >= 1 && minRate <= 99) floor = Math.round(minRate);
+      const maxRate = (parsed as any).maxRate;
+      if (typeof maxRate === "number" && maxRate >= 1 && maxRate <= 99) cap = Math.round(maxRate);
       if (typeof (parsed as any).note === "string" && (parsed as any).note) {
         note = (parsed as any).note.slice(0, 80);
       }
@@ -108,11 +135,31 @@ ${input.adjustments.length > 0 ? `\n【已应用的动态调整】${input.adjust
     reasons = ["（检定官离线，按一般难度）"];
   }
 
-  // 动态调整叠加 + 收口 1-99（永远不出现绝对成败——骰子必须有意义）
-  const adjustTotal = input.adjustments.reduce((s, a) => s + a.value, 0);
-  const finalRate = Math.max(1, Math.min(99, baseRate + adjustTotal));
+  // 上下限由检定官按事件给；若模型自相矛盾（上限低于下限），上限作废，避免成功率被夹死
+  if (floor !== undefined && cap !== undefined && cap < floor) cap = undefined;
 
-  return { baseRate, reasons, finalRate, note };
+  // 动态调整叠加，再应用检定官给的事件性上下限，最后收口 1-99
+  // （永远不出现绝对成败——骰子必须有意义）
+  const adjustTotal = input.adjustments.reduce((s, a) => s + a.value, 0);
+  let finalRate = baseRate + adjustTotal;
+  if (floor !== undefined) finalRate = Math.max(finalRate, floor);
+  if (cap !== undefined) finalRate = Math.min(finalRate, cap);
+  finalRate = Math.max(1, Math.min(99, finalRate));
+
+  // 身份硬事实是「玩家看得懂为什么」的一部分，放在理由最前面
+  if (identityFacts.length > 0) {
+    reasons = [`身份/背景硬事实：${identityFacts.join("；")}`, ...reasons];
+  }
+
+  return {
+    baseRate,
+    reasons,
+    finalRate,
+    note,
+    ...(floor !== undefined ? { floor } : {}),
+    ...(cap !== undefined ? { cap } : {}),
+    ...(identityFacts.length > 0 ? { identityFacts } : {}),
+  };
 }
 
 /** json:true 输出可能包信封，剥出 JSON 主体（章纲 extractOutlineText 的姐妹逻辑） */
