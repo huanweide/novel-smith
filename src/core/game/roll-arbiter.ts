@@ -165,7 +165,9 @@ export function judgeRoll(d100: number, finalRate: number): {
   label: string;
   success: boolean;
 } {
-  if (d100 <= 5 && d100 <= finalRate) {
+  // 高幸运保底（2026-12-05 用户令）：d100 1-10（10%）恒定判大成功，不再要求 ≤成功率。
+  // 哪怕实力极弱、成功率只有 1%，也保留这个「大幸运」窗口——作者意图可能撞上意外之喜。
+  if (d100 <= 10) {
     return { key: "critical_success", label: "大成功", success: true };
   }
   if (d100 <= finalRate) {

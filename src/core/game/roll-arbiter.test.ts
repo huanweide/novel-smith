@@ -60,8 +60,11 @@ describe("judgeRoll —— d100 + 成功率 → 五档", () => {
     expect(judgeRoll(55, 60).success).toBe(true);
   });
 
-  it("骰值≤5 且 ≤成功率 → 大成功", () => {
+  it("高幸运保底：骰值 1-10 恒为大成功，极弱角色也有 10% 窗口", () => {
     expect(judgeRoll(3, 60).key).toBe("critical_success");
+    expect(judgeRoll(8, 5).key).toBe("critical_success");
+    expect(judgeRoll(10, 1).key).toBe("critical_success");
+    expect(judgeRoll(11, 5).key).toBe("fail");
   });
 
   it("骰值>成功率 → 失败；≥96 且超 40 点 → 大失败", () => {
