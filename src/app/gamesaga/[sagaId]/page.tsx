@@ -170,11 +170,9 @@ interface DiceState {
 }
 
 const LEFT_TABS = [
-  // 目录里只放「目录」本身；其余面板从目录上方的导航进（2026-12-05 用户令：
-  // 书脊只留一颗「目」，所有入口收进目录，别把书脊弄乱）。
+  // 目录顶部只留「不常用」的五个面板（2026-12-05 用户令：
+  // 墨灵 / 人物 / 事件太挤，单独放到书脊；这里仍可进对应页，只是不占导航）。
   { key: "toc", label: "目录", icon: "book" },
-  { key: "plot", label: "事件", icon: "scroll" },
-  { key: "characters", label: "人物", icon: "user" },
   { key: "causality", label: "因果", icon: "link" },
   { key: "story", label: "故事", icon: "gitBranch" },
   { key: "freedom", label: "自由", icon: "pencil" },
@@ -2529,7 +2527,32 @@ function SagaDetailInner() {
               />
             ))}
           </div>
-          <button className="zm-spine-btn" onClick={() => setShowLeftDrawer(true)} title="目录 · 章目 / 事件 / 人物 / 因果 / 故事 / 自由 / 世界">目</button>
+          <div className="zm-spine-tools" role="navigation" aria-label="游戏本快捷入口">
+            <button
+              type="button"
+              className={assistantOpen ? "on" : ""}
+              onClick={() => setAssistantOpen(true)}
+              title="墨灵 · 游戏本管家"
+            >
+              灵
+            </button>
+            <button
+              type="button"
+              className={showLeftDrawer && leftTab === "plot" ? "on" : ""}
+              onClick={() => { setLeftTab("plot"); setShowLeftDrawer(true); }}
+              title="事件 · 情节进度 / 暗线 / 行动记录"
+            >
+              事
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSheetName(saga.playAsName || null); setSheetOpen(true); }}
+              title="角色卡 · 人物志"
+            >
+              人
+            </button>
+          </div>
+          <button className="zm-spine-btn" onClick={() => setShowLeftDrawer(true)} title="目录 · 章目 / 因果 / 故事 / 自由 / 世界">目</button>
           <div className="zm-seal">{saga.narrativeMode === "god" ? "目送" : saga.narrativeMode === "third" ? "旁观" : "在此"}</div>
         </aside>
 
@@ -2561,14 +2584,6 @@ function SagaDetailInner() {
                     <span>{label}</span>
                   </button>
                 ))}
-                <button
-                  onClick={() => setAssistantOpen(true)}
-                  title="墨灵 · 游戏本管家：改角色卡、世界卡、物品与故事"
-                  className={assistantOpen ? "on" : ""}
-                >
-                  <Icon name="sparkles" size={11} />
-                  <span>墨灵</span>
-                </button>
               </nav>
           {leftTab === "toc" && (
           <>

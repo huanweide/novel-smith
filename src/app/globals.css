@@ -4764,11 +4764,11 @@ main.zm-col > * { flex-shrink: 0; }
 /* 书脊工具列（2026-12-05 用户令）：墨灵 / 人物卡 / 世界卡竖着放进左侧书脊，
    不再浮在正文左下角。与「目」按钮同一套纸本按钮语言。 */
 .zm-spine-tools {
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
-  margin-bottom: 10px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  margin-bottom: 12px;
 }
 .zm-spine-tools button {
-  width: 34px; height: 30px;
+  width: 34px; height: 32px;
   display: flex; align-items: center; justify-content: center;
   border: 1px solid rgba(235, 225, 204, 0.28);
   background: transparent;
@@ -4796,11 +4796,11 @@ main.zm-col > * { flex-shrink: 0; }
   border-top: 1px solid var(--zm-rule);
   background: var(--zm-paper);
 }
-/* 目录上方的面板导航（2026-12-05）：8 个入口排成两行四列，
-   图标 + 两字标签，不横向滚动、不挤成一条。 */
+/* 目录上方的面板导航（2026-12-05）：五个入口一行排开，
+   图标 + 两字标签；墨灵 / 人物 / 事件已提到左侧书脊，不再挤在这里。 */
 .zm-leftnav-top {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   border-top: 0;
   border-bottom: 1px solid var(--zm-rule);
   background: color-mix(in srgb, var(--zm-paper) 94%, #fff);
@@ -4809,10 +4809,10 @@ main.zm-col > * { flex-shrink: 0; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  padding: 7px 2px;
-  font-size: 10.5px;
+  padding: 9px 2px 8px;
+  font-size: 11px;
   letter-spacing: 0.02em;
   opacity: 0.72;
   border-bottom: 2px solid transparent;
