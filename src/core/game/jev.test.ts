@@ -85,6 +85,10 @@ describe("Verify —— 地名抽取", () => {
   it("认不出就返回空（宁可放过，不误拦）", () => {
     expect(extractDestination("随便走走", ["镇上"])).toBe("");
   });
+  it("不再把『去山北废弃矿洞找师父』硬截成 8 字伪地名", () => {
+    expect(extractDestination("等天黑后，我要去山北废弃矿洞找师父", [], true)).toBe("");
+    expect(extractDestination("前往废弃矿洞寻找师父", [], true)).toBe("");
+  });
 });
 
 describe("Judge 分流 —— 轻回合 vs 正戏", () => {

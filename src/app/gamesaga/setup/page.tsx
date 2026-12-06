@@ -39,6 +39,8 @@ import {
   WORLD_SETUP_STEPS,
   buildSagaPayload,
   detectIntents,
+  inferCardStep,
+  normalizeAdoptedSteps,
   mapOutlineToAdopted,
   primaryIntent,
   setupReadiness,
@@ -50,6 +52,9 @@ const GREETING =
 
 interface Stored {
   title?: string;
+  geoChain?: string;
+  playAsName?: string;
+  playAsCardId?: string;
   messages?: ExploreMessage[];
   adopted?: AdoptedItem[];
   step?: ExploreStep;
@@ -71,6 +76,8 @@ function WorldSetupInner() {
    * 可以留空：留空就按"走到才长"的老办法。
    */
   const [geoChain, setGeoChain] = useState("");
+  const [playAsName, setPlayAsName] = useState("");
+  const [playAsCardId, setPlayAsCardId] = useState("");
   const [currentStep, setCurrentStep] = useState<ExploreStep>("opening");
   const [messages, setMessages] = useState<ExploreMessage[]>([{ role: "agent", content: GREETING }]);
   const [adopted, setAdopted] = useState<AdoptedItem[]>([]);
@@ -120,13 +127,22 @@ function WorldSetupInner() {
       if (!raw) return;
       const s = JSON.parse(raw) as Stored;
       if (typeof s.title === "string") setTitle(s.title);
+      if (typeof s.geoChain === "string") setGeoChain(s.geoChain);
+      if (typeof s.playAsName === "string") setPlayAsName(s.playAsName);
+      if (typeof s.playAsCardId === "string") setPlayAsCardId(s.playAsCardId);
       if (Array.isArray(s.messages) && s.messages.length) {
         // 旧版本可能把 ADOPT 原文和引用骨架存进本地历史；恢复时统一清洗，卡片数据原样保留。
-        setMessages(s.messages.map((m) => m.role === "agent" && !m.stepIntro
-          ? { ...m, content: stripAdoptBlocks(m.content) }
-          : m));
+        setMessages(s.messages.map((m) => {
+          if (m.role !== "agent" || m.stepIntro) return m;
+          const content = stripAdoptBlocks(m.content);
+          // 直接关闭页面不会走 abort/finally，旧消息会永久停在 streaming:true、content:""。
+          if (m.streaming && !content.trim() && !(m.cards || []).length) {
+            return { ...m, streaming: false, content: "上次生成中断了。可以重新发送，或点「换一批」再试。" };
+          }
+          return { ...m, content, streaming: false };
+        }));
       }
-      if (Array.isArray(s.adopted)) setAdopted(s.adopted);
+      if (Array.isArray(s.adopted)) setAdopted(normalizeAdoptedSteps(s.adopted));
       if (s.step && WORLD_SETUP_STEPS.includes(s.step)) setCurrentStep(s.step);
       if (s.flow === "free" || s.flow === "outline") setFlow(s.flow);
     } catch { /* 坏数据不挡路 */ }
@@ -135,11 +151,11 @@ function WorldSetupInner() {
   useEffect(() => {
     const t = setTimeout(() => {
       try {
-        localStorage.setItem(STORE_KEY, JSON.stringify({ title, messages: messages.slice(-60), adopted, step: currentStep, flow }));
+        localStorage.setItem(STORE_KEY, JSON.stringify({ title, geoChain, playAsName, playAsCardId, messages: messages.slice(-60), adopted, step: currentStep, flow }));
       } catch { /* quota */ }
     }, 600);
     return () => clearTimeout(t);
-  }, [title, messages, adopted, currentStep, flow]);
+  }, [title, geoChain, playAsName, playAsCardId, messages, adopted, currentStep, flow]);
 
   const config = useMemo(() => ({
     ...DEFAULT_BUILD_CONFIG,
@@ -148,6 +164,9 @@ function WorldSetupInner() {
   }), [title]);
 
   const readiness = setupReadiness(adopted);
+  const characterCards = adopted.filter((a) => a.kind === "character" || inferCardStep(a) === "protagonist");
+  const selectedPlayerCard = adopted.find((a) => a.id === playAsCardId);
+  const playerName = playAsName.trim() || selectedPlayerCard?.name || selectedPlayerCard?.title || "";
 
   const stepIntro = useCallback((step: ExploreStep) => {
     setMessages((prev) => [
@@ -360,6 +379,9 @@ function WorldSetupInner() {
   const handleAdopt = useCallback((card: AdoptCard) => {
     if (adoptedRef.current.some((a) => a.title === card.title && a.content === card.content)) return;
     const item = adoptedFromCard(card);
+    // 同一批综合输入可能同时包含人物、旧事和规则；不能全信请求的主意图。
+    const inferredStep = inferCardStep(item);
+    if (inferredStep) item.step = inferredStep;
     setAdoptStatus((prev) => ({ ...prev, [card.id]: "adopted" }));
     // 打磨卡收下＝替换原来那条；同名同类型的新卡也视为对旧卡的迭代覆盖。
     setAdopted((prev) => {
@@ -452,7 +474,12 @@ function WorldSetupInner() {
     if (!readiness.ready || creating) return;
     setCreating(true);
     try {
-      const payload = buildSagaPayload(adopted, { title, geoChain });
+      const payload = buildSagaPayload(adopted, {
+        title,
+        geoChain,
+        playAsName: playAsName.trim(),
+        playAsCardId: playAsCardId || undefined,
+      });
       const res = await fetch("/api/game/saga", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -498,7 +525,7 @@ function WorldSetupInner() {
 
   /** 导出/导入：和探讨模式一样，换设备也能接着同一份世界聊 */
   const exportSetup = () => {
-    const data = { kind: EXPORT_KIND, version: 1, exportedAt: new Date().toISOString(), title, adopted, messages, step: currentStep, flow };
+    const data = { kind: EXPORT_KIND, version: 1, exportedAt: new Date().toISOString(), title, geoChain, playAsName, playAsCardId, adopted, messages, step: currentStep, flow };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
@@ -532,7 +559,10 @@ function WorldSetupInner() {
       if (d?.kind !== EXPORT_KIND) throw new Error("不是世界设定导出文件");
       if (!Array.isArray(d.adopted)) throw new Error("文件里没有设定");
       setTitle(typeof d.title === "string" ? d.title : "");
-      setAdopted(d.adopted);
+      if (typeof d.geoChain === "string") setGeoChain(d.geoChain);
+      if (typeof d.playAsName === "string") setPlayAsName(d.playAsName);
+      if (typeof d.playAsCardId === "string") setPlayAsCardId(d.playAsCardId);
+      setAdopted(normalizeAdoptedSteps(d.adopted));
       setMessages(Array.isArray(d.messages) && d.messages.length ? d.messages : [{ role: "agent", content: GREETING }]);
       if (WORLD_SETUP_STEPS.includes(d.step)) setCurrentStep(d.step);
       if (d.flow === "free" || d.flow === "outline") setFlow(d.flow);
@@ -615,6 +645,17 @@ function WorldSetupInner() {
             title="一行一条链，最外面的写在最前（分隔符用 › > → / — 都行）。留空也行——那就走到才长。"
             className="hidden w-56 shrink-0 border-b border-transparent bg-transparent px-0.5 py-1 text-[11px] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50 lg:block"
           />
+          <input
+            value={playAsName}
+            onChange={(e) => { setPlayAsName(e.target.value); if (e.target.value.trim()) setPlayAsCardId(""); }}
+            list="game-play-as-candidates"
+            placeholder="扮演谁：填名字，或选人物卡"
+            title="这是“你”在世界里的名字。留空时会使用你扮演谁步骤收下的第一张人物卡；若没有人物卡，开场可能只能写一个无名者。"
+            className="hidden w-52 shrink-0 border-b border-transparent bg-transparent px-0.5 py-1 text-[11px] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50 xl:block"
+          />
+          <datalist id="game-play-as-candidates">
+            {characterCards.map((a) => <option key={a.id} value={a.name || a.title} />)}
+          </datalist>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[11px] text-[var(--nv-text-tertiary)]">
               先把世界立住，再进去扮演 · 采纳 {readiness.count} 条设定
@@ -754,6 +795,9 @@ function WorldSetupInner() {
               采纳的设定会变成游戏里的规则、人物和已经发生过的历史。
             </p>
             <ul className="mt-2 space-y-1 text-[11px]">
+              <li className={playerName ? "text-[var(--nv-text-secondary)]" : "text-[var(--nv-danger)]"}>
+                {playerName ? "✓" : "○"} 你扮演谁{playerName ? `：${playerName}` : "（未指定，开场可能把旧事中的 NPC 当成你）"}
+              </li>
               <li className={readiness.hasWorld ? "text-[var(--nv-text-secondary)]" : "text-[var(--nv-text-muted)]"}>
                 {readiness.hasWorld ? "✓" : "○"} 世界基调或规则
               </li>
@@ -770,10 +814,10 @@ function WorldSetupInner() {
               )}
             </ul>
             {/* 写作必需清单：哪些还没聊到一眼看见，而不是等开局才发现缺口 */}
-            <p className="mt-3 border-t border-[var(--nv-border-2)] pt-2 text-[10px] text-[var(--nv-text-muted)]">写小说必须聊到的</p>
+            <p className="mt-3 border-t border-[var(--nv-border-2)] pt-2 text-[10px] text-[var(--nv-text-muted)]">开局设定清单</p>
             <ul className="mt-1 flex flex-wrap gap-1">
               {WORLD_SETUP_STEPS.map((s) => {
-                const got = adopted.some((a) => a.step === s);
+                const got = adopted.some((a) => a.step === s || inferCardStep(a) === s);
                 return (
                   <li key={s}>
                     <button

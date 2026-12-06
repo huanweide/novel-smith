@@ -23,6 +23,7 @@ import { aggregatedClues, computeStorylineProgress, timelineOf } from "./storyli
 import { CAUSAL_STATUS_LABEL, collectCausalItems, type CausalItem } from "./causal-view";
 import type { CausalitySeed } from "../types";
 import type { NarrativeLedger, SagaStoryline } from "./types";
+import { formatHistoryForPrompt, selectHistoryForPrompt } from "../world-history";
 
 function fmtLine(line: SagaStoryline, storylines: SagaStoryline[]): string {
   const typeLabel = line.type === "main" ? "主线" : "支线";
@@ -195,10 +196,29 @@ export function buildNarrativeContext(
     for (const [k, list] of grouped) sections.push(`### ${k}（${list.length}条）\n${list.join("\n")}`);
   }
 
-  if ((ledger.chronicle || []).length > 0) {
-    const ch = ledger.chronicle.slice(-4).map((c) => `第${c.chapterIndex + 1}章《${c.chapterTitle}》：${c.summary}`);
-    sections.push(`## 这条世界线走过的地方\n${ch.join("\n")}`);
+  const family = ledger.family;
+  if (family && (family.pregnancies.some((p) => p.status === "active") || family.children.length > 0)) {
+    const lines: string[] = ["## 家室与子嗣（已发生的家庭事实，不要擅自改写年龄与亲属关系）"];
+    for (const p of family.pregnancies.filter((p) => p.status === "active")) {
+      lines.push(`- ${p.mother} 正怀着孩子，双亲为 ${p.parents.join(" 与 ")}；预计第 ${p.dueDay} 日前后生产。不要提前写成已经出生。`);
+    }
+    for (const c of family.children.slice(-12)) {
+      lines.push(`- ${c.name || "尚未取名的孩子"}：${c.sex}，${c.age} 岁，${c.parents.join(" 与 ")}的孩子，出生于第 ${c.birthDay} 日。`);
+    }
+    sections.push(lines.join("\n"));
   }
+
+  const mainLine = activeLines.find((s) => s.type === "main") || activeLines[0] || null;
+  const history = selectHistoryForPrompt(ledger.history || [], {
+    text: opts.text,
+    line: mainLine,
+  });
+  const historyText = formatHistoryForPrompt(history);
+  if (historyText) sections.push(historyText);
+
+  // 章节顺序与摘要由「往期章纲 + 最近六轮正文」负责；这里不再把 chronicle 再写一遍。
+  // 导演建议只在工作台展示，并由玩家主动填入行动框；不再每轮自动注入，
+  // 否则同一条建议填入行动后会在提示词里出现两次。
 
   const stage = stageOf(opts.chapterIndex ?? 0, opts.totalChapters ?? 1);
   sections.push(formatStage(stage));

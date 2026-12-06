@@ -442,6 +442,36 @@ describe("提示词上下文 · 让 AI 也看得见这套系统", () => {
     expect(buildNarrativeContext({ ...r.ledger, worldCards: approved }, { text: "去青云宗看看" })).toContain("青云宗");
     expect(narrativeSummary(r.ledger)).toContain("1 条故事线");
   });
+
+  it("章节摘要不重复注入，玩家古代史可见；导演建议不自动重复注入", () => {
+    const ledger = emptyLedger();
+    ledger.chronicle = [{
+      id: "ch_0", chapterIndex: 0, chapterTitle: "第一章", summary: "自动代表句",
+      keyEvents: ["找到残方"], createdRound: 1,
+    }];
+    ledger.history = [
+      {
+        id: "auto-ch", title: "第一章 · 第一章", detail: "自动代表句", agoYears: 0,
+        category: "main", importance: "normal", participants: [], source: "chapter",
+        sourceRef: "chapter:0", createdAt: 1, updatedAt: 1,
+      },
+      {
+        id: "old", title: "天门关闭", detail: "三百年前天门关闭", agoYears: 300,
+        category: "main", importance: "major", participants: [], source: "player",
+        createdAt: 1, updatedAt: 1,
+      },
+    ];
+    ledger.director = {
+      summary: "主线在推进", pace: "steady", nextMove: "让残方上的印记获得一次回应",
+      focusCommitmentIds: [], avoid: [], generatedAt: 1, source: "rules",
+    };
+    const prompt = buildNarrativeContext(ledger, { text: "残方与天门" });
+    expect(prompt).not.toContain("最近章节顺序");
+    expect(prompt.match(/自动代表句/g) || []).toHaveLength(0);
+    expect(prompt).toContain("天门关闭");
+    expect(prompt).not.toContain("剧情节奏参考");
+    expect(prompt).not.toContain("让残方上的印记获得一次回应");
+  });
 });
 
 /**

@@ -127,7 +127,8 @@ describe("classifyItemCategory —— 按名字定性", () => {
     const engine = read("src/core/game/game-engine.ts");
     expect(engine).not.toContain('category: "other",\n          source: `第${round}轮获得`');
     expect(engine).toContain("category: change.category || classifyItemCategory(change.name)");
-    expect(engine.match(/classifyItemCategory\(change\.name\)/g)).toHaveLength(2);
+    // 至少覆盖回合新增与已有物品分类两条路径；具体调用次数会随复用重构变化，不写死。
+    expect(engine.match(/classifyItemCategory\(change\.name\)/g)?.length || 0).toBeGreaterThanOrEqual(2);
   });
 });
 

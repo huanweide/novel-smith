@@ -15,7 +15,9 @@ import {
   WORLD_SETUP_STEPS,
   buildSagaPayload,
   detectIntents,
+  inferCardStep,
   mapOutlineToAdopted,
+  normalizeAdoptedSteps,
   primaryIntent,
   setupReadiness,
 } from "./world-setup";
@@ -79,6 +81,70 @@ describe("② 事例故事必须同时到达开场与世界书", () => {
 
   it("没给名字就退到默认，不让创建接口 400", () => {
     expect(buildSagaPayload([]).title).toBe("未命名世界");
+  });
+
+  it("人物卡即使被路由到力量步骤，也能通过 kind 找回扮演者并入册", () => {
+    const shen = {
+      ...item("power_system", "主角沈砚：外门杂役与古镜持有者", "十七岁，青岚宗外门杂役，炼气三层，擅长辨认草药。"),
+      kind: "character" as const,
+      name: "沈砚",
+      role: "青岚宗外门杂役·炼气三层",
+    };
+    const payload = buildSagaPayload([...WORLD, story, shen], {});
+    expect(inferCardStep(shen)).toBe("protagonist");
+    expect(payload.playAsName).toBe("沈砚");
+    expect(payload.characters.some((c) => c.name === "沈砚" && c.role === "玩家扮演")).toBe(true);
+  });
+
+  it("主角步骤里 NPC 排在前面，也优先选明确标记为玩家扮演的人", () => {
+    const npc = {
+      ...item("protagonist", "苏晚晴：盗袋受伤的散修", "左肩受伤，被周恒追杀。"),
+      kind: "character" as const,
+      name: "苏晚晴",
+      role: "散修·炼气七层",
+    };
+    const player = {
+      ...item("protagonist", "沈砚：青岚宗杂役", "炼气三层，擅长草药。"),
+      kind: "character" as const,
+      name: "沈砚",
+      role: "玩家扮演",
+    };
+    const payload = buildSagaPayload([...WORLD, story, npc, player], {});
+    expect(payload.playAsName).toBe("沈砚");
+    expect(payload.characters[0]).toMatchObject({ name: "沈砚", role: "玩家扮演" });
+  });
+
+  it("手选扮演卡优先于自动识别的主角标记", () => {
+    const marked = {
+      ...item("protagonist", "沈砚", "玩家扮演的杂役。"),
+      kind: "character" as const,
+      name: "沈砚",
+      role: "玩家扮演",
+    };
+    const picked = {
+      ...item("protagonist", "苏晚晴", "本次由玩家扮演苏晚晴。"),
+      kind: "character" as const,
+      name: "苏晚晴",
+      role: "玩家扮演",
+    };
+    const payload = buildSagaPayload([...WORLD, story, marked, picked], { playAsCardId: picked.id });
+    expect(payload.playAsName).toBe("苏晚晴");
+  });
+
+  it("手动填写扮演者会补一张角色卡，避免有名字却没有 persona 档案", () => {
+    const payload = buildSagaPayload([...WORLD, story], { playAsName: "沈砚" });
+    expect(payload.playAsName).toBe("沈砚");
+    expect(payload.characters[0]).toMatchObject({ name: "沈砚", role: "玩家扮演" });
+  });
+
+  it("故事卡按 kind/category 回到事例故事，世界基调卡不会从 rules 丢失", () => {
+    const old = { ...item("power_system", "黑风林追杀旧事", "周恒追苏晚晴入林。"), kind: "story" as const };
+    const opening = item("opening", "清冷修仙", "灵气稀缺，宗门控制灵脉。");
+    const normalized = normalizeAdoptedSteps([old, opening]);
+    expect(normalized[0].step).toBe("plot_thread");
+    const payload = buildSagaPayload(normalized, {});
+    expect(payload.outline).toContain("黑风林追杀旧事");
+    expect(payload.lore.some((l) => l.content.includes("灵气稀缺"))).toBe(true);
   });
 });
 

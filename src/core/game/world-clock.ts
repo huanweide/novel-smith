@@ -51,7 +51,7 @@ export function normalizeClock(raw: unknown): WorldClock {
   const day = Number(o.day);
   const period = Number(o.period);
   return {
-    day: Number.isFinite(day) ? Math.max(1, Math.min(99999, Math.trunc(day))) : 1,
+    day: Number.isFinite(day) ? Math.max(1, Math.min(3_600_000, Math.trunc(day))) : 1,
     period: Number.isFinite(period) ? Math.max(0, Math.min(PERIODS_PER_DAY - 1, Math.trunc(period))) : 0,
   };
 }
@@ -74,6 +74,150 @@ export function advanceClock(prev: WorldClock, periods: number): WorldClock {
     day: Math.floor(total / PERIODS_PER_DAY) + 1,
     period: total % PERIODS_PER_DAY,
   };
+}
+
+/**
+ * 跨章开场时间校准（2026-12-06 QA-26）。
+ *
+ * 章末可能停在夜里，下一章开场直接写“天亮醒来 / 次日清晨”。
+ * 普通回合有动作代价推进，但开场没有玩家行动，旧逻辑只会沿用旧时钟。
+ * 这里只认正文里的**明确时间跳跃证据**，不凭“醒了”擅自加天：
+ *   · 次日 / 翌日 / 第二日 / 三日后 / 数日后；
+ *   · 前一晚之后出现“天亮/晨光/破晓”，且同段有“昨夜/睡/醒”。
+ */
+export function inferOpeningClock(narrative: string, previous: unknown): WorldClock {
+  const prev = normalizeClock(previous);
+  const text = String(narrative || "");
+  if (!text) return prev;
+
+  // 只认叙事中的时间推进，不认对话里的约定（“改日再战/次日他会来”）。
+  const narration = text
+    .split(/\n+/)
+    .filter((line) => !/^\s*[“"「『]/.test(line))
+    .join("\n");
+  const laterDays = /(?:三日|3日|三天|3天)后/.test(narration) ? 3
+    : /(?:两日|二日|2日|两天|2天)后/.test(narration) ? 2
+      : /(?:数日|几日|数天|几天)后/.test(narration) ? 3
+        : /(?:次日|翌日|第二天|第二日)(?:清晨|早晨|一早|天明|天亮|醒来|抵达|来到|动身)/.test(narration) ? 1
+          : 0;
+  if (laterDays > 0) {
+    return { day: prev.day + laterDays, period: /(?:黄昏|日暮|傍晚|入夜|夜里)/.test(text) ? 3 : 0 };
+  }
+
+  const looksDawn = /(?:天光|天亮|天明|晨光|清晨|拂晓|破晓|日头要出来)/.test(text);
+  const mentionsSleepOrLastNight = /(?:昨夜|昨晚|一夜|睡|醒)/.test(text);
+  if (prev.period >= 2 && looksDawn && mentionsSleepOrLastNight) {
+    return { day: prev.day + 1, period: 0 };
+  }
+  return prev;
+}
+
+export interface NarrativeTimeShift {
+  /** 明确说出的整年跨度；“数年/许久”没有具体数字时为 null。 */
+  years: number | null;
+  /** 明确说出的日跨度。 */
+  days: number;
+  /** 是否检出“多年后/数年后”等无法量化的时间推进。 */
+  vagueYears: boolean;
+  /** 可展示的证据句，供年度大事记使用。 */
+  evidence: string;
+}
+
+const CN_DIGITS: Record<string, number> = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5,
+  六: 6, 七: 7, 八: 8, 九: 9,
+};
+
+/** 只解析时间短语里的整数，不把“第三章”“三十岁”误认成三年。 */
+export function parseDurationNumber(raw: string): number | null {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  if (/^\d{1,4}$/.test(text)) return Number(text);
+  if (/^十[一二三四五六七八九]?$/.test(text)) return text === "十" ? 10 : 10 + CN_DIGITS[text.slice(1)];
+  if (/^[一二两三四五六七八九]$/.test(text)) return CN_DIGITS[text];
+  if (/^二十[一二三四五六七八九]?$/.test(text)) return 20 + (text.length > 2 ? CN_DIGITS[text.slice(2)] : 0);
+  if (/^三十[一二三四五六七八九]?$/.test(text)) return 30 + (text.length > 2 ? CN_DIGITS[text.slice(2)] : 0);
+  if (/^[四五六七八九]十[一二三四五六七八九]?$/.test(text)) {
+    return CN_DIGITS[text[0]] * 10 + (text.length > 2 ? CN_DIGITS[text.slice(2)] : 0);
+  }
+  if (/^[一二三四五六七八九]?百(?:零[一二三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?)?$/.test(text)) {
+    const hundred = CN_DIGITS[text[0]] || 1;
+    const rest = text.slice(text.indexOf("百") + 1).replace(/^零/, "");
+    return hundred * 100 + (rest ? parseDurationNumber(rest) || 0 : 0);
+  }
+  if (/^[一二三四五六七八九]?千(?:零[一二三四五六七八九]|[一二三四五六七八九]?百[零一二三四五六七八九]*|[一二三四五六七八九]?十[一二三四五六七八九]?)?$/.test(text)) {
+    const thousand = CN_DIGITS[text[0]] || 1;
+    const rest = text.slice(text.indexOf("千") + 1).replace(/^零/, "");
+    return thousand * 1000 + (rest ? parseDurationNumber(rest) || 0 : 0);
+  }
+  return null;
+}
+
+/**
+ * 正文中的明确时间跳跃（2026-12-06）。
+ *
+ * 只看叙述行，不看引号里的约定；排除“三年前/当年”等回忆与“三年后再说”
+ * 这类尚未发生的承诺。调用方仍需保证同一段正文只结算一次。
+ */
+export function extractNarrativeTimeShift(narrative: string): NarrativeTimeShift {
+  const lines = String(narrative || "")
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^\s*[“"「『]/.test(line));
+  let years: number | null = null;
+  let days = 0;
+  let vagueYears = false;
+  let evidence = "";
+
+  for (const line of lines) {
+    if (/三年前|五年前|多年前|数年前|当年|回想|回忆|记忆中/.test(line)) continue;
+    const yearPattern = /([一二两三四五六七八九十百零\d]{1,6})\s*(?:年|载|春秋)(?:的)?(?:时间|光阴|岁月)?(?:之后|以后|后|过去|转瞬即逝|匆匆而过|一晃而过|弹指而过)/g;
+    let match: RegExpExecArray | null;
+    while ((match = yearPattern.exec(line))) {
+      const value = parseDurationNumber(match[1]);
+      if (value === null || value <= 0 || value > 10000) continue;
+      if (/(?:再说|再议|再来|报仇|复仇|登门|挑战|约定|相约)/.test(line.slice(Math.max(0, match.index - 8), match.index + match[0].length + 10))) continue;
+      if (!evidence) evidence = line.slice(0, 160);
+      years = Math.max(years || 0, value);
+    }
+    if (/(?:数年|数年之后|几年后|数年以后|数载之后|几载之后|多年以后|多年之后|不知过了多少年|岁月匆匆)/.test(line)
+      && !/(?:再说|再议|约定|相约)/.test(line)) {
+      vagueYears = true;
+      if (!evidence) evidence = line.slice(0, 160);
+    }
+    const dayPattern = /([一二两三四五六七八九十百零\d]{1,6})\s*(?:日|天)(?:之后|以后|后|过去)/g;
+    while ((match = dayPattern.exec(line))) {
+      const value = parseDurationNumber(match[1]);
+      if (value === null || value <= 0 || value > 3650) continue;
+      days = Math.max(days, value);
+      if (!evidence) evidence = line.slice(0, 160);
+    }
+    if (/(?:次日|翌日|第二天|第二日)/.test(line) && !/(?:再说|再议|约定|相约)/.test(line)) {
+      days = Math.max(days, 1);
+      if (!evidence) evidence = line.slice(0, 160);
+    }
+  }
+  return { years, days, vagueYears, evidence };
+}
+
+/** 把明确跨年落到时钟；只增不减，不把“数年”擅自换算成具体天数。 */
+export function applyNarrativeTimeShift(previous: WorldClock, shift: NarrativeTimeShift): WorldClock {
+  const prev = normalizeClock(previous);
+  const extraDays = shift.days + (shift.years || 0) * 360;
+  if (extraDays <= 0) return prev;
+  return { ...prev, day: Math.max(prev.day, prev.day + extraDays) };
+}
+
+/**
+ * 跨章开场的最终时钟：数字日跳跃由通用解析器统一加一次；
+ * 没有数字日时才使用“次日/天亮醒来”的专用推断，避免双重叠加。
+ */
+export function resolveOpeningClock(narrative: string, previous: unknown): WorldClock {
+  const prev = normalizeClock(previous);
+  const shift = extractNarrativeTimeShift(narrative);
+  const inferred = inferOpeningClock(narrative, prev);
+  const base = shift.days > 0 ? { ...prev, period: inferred.period } : inferred;
+  return applyNarrativeTimeShift(base, shift);
 }
 
 /** 玩家读的那一行：第三日 · 暮 */

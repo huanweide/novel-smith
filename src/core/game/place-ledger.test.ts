@@ -171,6 +171,16 @@ describe("detectTravelIntent：说得出口的地名就该走得到", () => {
     expect(detectTravelIntent("别去茶楼", names, "临江渡")).toBe("");
   });
 
+  it("未来计划不算已经抵达：等天黑再去矿洞时不能瞬移", () => {
+    expect(detectTravelIntent("等天黑后，我要去漕帮码头找师父", names, "临江渡")).toBe("");
+    expect(detectTravelIntent("打算明天去三更茶楼", names, "临江渡")).toBe("");
+    expect(detectTravelIntent("我准备前往漕帮码头", names, "临江渡")).toBe("");
+  });
+
+  it("明确已经出发的句子仍然算移动", () => {
+    expect(detectTravelIntent("我要去漕帮码头，现在就动身", names, "临江渡")).toBe("漕帮码头");
+  });
+
   it("没有移动动词不算（坐着说话不动地方）", () => {
     expect(detectTravelIntent("我在三更茶楼坐下，听旁边桌上的人说话", names, "临江渡")).toBe("");
   });
@@ -196,6 +206,13 @@ describe("书名 / 卷名不当地点", () => {
     expect(cleanPlaceName("镇武司值房")).toBe("镇武司值房");
     expect(cleanPlaceName("临江渡")).toBe("临江渡");
     expect(cleanPlaceName("北门城楼")).toBe("北门城楼");
+  });
+
+  it("动作宾语片段不是地名：山北废弃矿洞找师", () => {
+    expect(cleanPlaceName("山北废弃矿洞找师")).toBe("");
+    const p = normalizePlaces({ current: "山北废弃矿洞找师", known: ["山北废弃矿洞找师", "临江渡"] });
+    expect(p.current).toBe("");
+    expect(p.known).toEqual(["临江渡"]);
   });
 
   it("存量脏值在读入时就被丢掉，不会顶替当前所在地", () => {

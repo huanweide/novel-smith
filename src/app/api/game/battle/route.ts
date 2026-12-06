@@ -15,6 +15,9 @@ import { completeText } from "@/core/llm/client";
 import { looksLikePersonName } from "@/core/game/character-admission";
 import { readBattles, getBattle, saveBattle } from "@/core/game/battle-store";
 import type { BattleMove, BattleNewcomer, BattleRecord, BattleRound, BattleSide } from "@/core/game/battle-types";
+import { mergeBattleNarrative } from "@/core/game/battle-narrative";
+import { combatConstraint } from "@/core/game/combat";
+import { buildPostBattleOptions } from "@/core/game/fallback-options";
 
 export const maxDuration = 120;
 
@@ -39,10 +42,30 @@ function stripJson(raw: string): string {
   return a >= 0 && b > a ? body.slice(a, b + 1) : body;
 }
 
+function realmOf(name: string, sheets: Sheet): string {
+  const s = sheets?.[name] || {};
+  return String(s.realm || s.cultivation || s.level || "").trim();
+}
+
+/** 把双方境界差翻译成战斗裁决；判不出体系时返回空串，不瞎约束。 */
+function battleRealmRules(battle: BattleRecord, sheets: Sheet): string {
+  const lines: string[] = [];
+  for (const left of battle.left) {
+    for (const right of battle.right) {
+      const c = combatConstraint({ mine: realmOf(left, sheets), theirs: realmOf(right, sheets) });
+      if (!c?.line) continue;
+      // combatConstraint 的“你”是左方视角；战斗提示里必须替换成具体名字，避免模型把双方都当玩家。
+      lines.push(`${left} 对 ${right}：${c.line.replaceAll("你（", `${left}（`)}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 function sheetBrief(name: string, sheets: Sheet): string {
   const s = sheets?.[name] || {};
   const bits = [
     s.role ? `身份：${s.role}` : "",
+    s.realm ? `境界：${s.realm}` : "",
     s.title ? `称号：${s.title}` : "",
     Array.isArray(s.abilities) && s.abilities.length ? `本事：${s.abilities.slice(0, 12).join("、")}` : "",
     Array.isArray(s.weapons) && s.weapons.length ? `兵刃：${s.weapons.slice(0, 12).join("、")}` : "",
@@ -83,7 +106,9 @@ async function runStopNarration(
     synopsis = (proj?.synopsis || "").slice(0, 600);
   }
   const lastState = await prisma.gameState.findFirst({
-    where: { session: { sagaId } },
+    where: battle.sessionId
+      ? { sessionId: battle.sessionId }
+      : { session: { sagaId } },
     orderBy: { createdAt: "desc" },
     select: { narrative: true },
   }).catch(() => null);
@@ -130,6 +155,58 @@ ${sheetText}
 
 function sideAlive(battle: BattleRecord, side: BattleSide): boolean {
   return (side === "left" ? battle.left : battle.right).some((n) => (battle.hp[n] ?? 0) > 0);
+}
+
+/**
+ * 把第 2 轮起的战录写回触发回合。第 1 轮是原始正文，不重复拼接。
+ * 这样章末导出、digest、刷新恢复与正文复制都能读到战斗结局。
+ */
+async function syncBattleNarrative(battle: BattleRecord): Promise<number> {
+  if (!battle.triggerRound) return 0;
+  const state = await prisma.gameState.findFirst({
+    where: battle.sessionId
+      ? { sessionId: battle.sessionId, round: battle.triggerRound }
+      : { session: { sagaId: battle.sagaId }, round: battle.triggerRound },
+    orderBy: { createdAt: "desc" },
+  }).catch(() => null);
+  if (!state) return 0;
+  const transcript = battle.rounds
+    .filter((r) => r.index > 1 && r.narration?.trim())
+    .map((r) => r.narration.trim())
+    .join("\n\n");
+  if (!transcript) return 0;
+  const merged = mergeBattleNarrative(state.narrative || "", battle.id, transcript);
+  const settled = battle.status !== "active";
+  // 战斗结束后，开战前的选项（“抢先出手/接他三招”）已经作废。
+  // 用包含战录结局的正文重建一组战后选项，避免下一轮沿错误分支行动。
+  const nextOptions = settled
+    ? buildPostBattleOptions({
+        left: battle.left,
+        right: battle.right,
+        outcome: battle.outcome || "draw",
+      })
+    : null;
+  if (merged.narrative === (state.narrative || "") && !nextOptions) return 0;
+  await prisma.gameState.update({
+    where: { id: state.id },
+    data: {
+      ...(merged.narrative !== (state.narrative || "")
+        ? { narrative: merged.narrative, wordCount: merged.narrative.length }
+        : {}),
+      ...(nextOptions ? { options: nextOptions } : {}),
+    },
+  });
+  const session = await prisma.gameSession.findFirst({
+    where: { id: state.sessionId },
+    select: { totalWords: true },
+  });
+  if (session && merged.addedChars > 0) {
+    await prisma.gameSession.update({
+      where: { id: state.sessionId },
+      data: { totalWords: Math.max(0, (session.totalWords || 0) + merged.addedChars) },
+    });
+  }
+  return merged.addedChars;
 }
 
 export async function GET(req: Request) {
@@ -184,6 +261,7 @@ export async function POST(req: Request) {
         status: "active",
         // 战斗卡跟着触发它的正文轮次走，不再全堆在正文末尾
         ...(Number.isFinite(Number(body.triggerRound)) ? { triggerRound: Math.max(0, Math.round(Number(body.triggerRound))) } : {}),
+        ...(typeof body.sessionId === "string" && body.sessionId.trim() ? { sessionId: body.sessionId.trim() } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -215,8 +293,10 @@ export async function POST(req: Request) {
       }
       battle.status = "exited";
       battle.result = stopRound?.result || battle.result || String(body.result || "").trim() || "双方停手，未分胜负";
+      battle.outcome = "draw";
       battle.updatedAt = Date.now();
       await saveBattle(sagaId, battle);
+      await syncBattleNarrative(battle).catch(() => 0);
       return NextResponse.json({ ok: true, battle, warned });
     }
 
@@ -272,13 +352,21 @@ ${recent ? `【最近正文（只作处境参考）】\n${recent}\n` : ""}
 【角色档案】
 ${sheetText}
 
+【境界裁决（必须遵守；不得写成以弱胜强的五五开）】
+${battleRealmRules(battle, sheets) || "双方境界无法纳入同一体系，按角色档案与当前伤势合理推演，不凭空判定悬殊。"}
+
+【本场性质】
+${battle.mode === "spar"
+  ? "切磋/试招：点到为止。禁止写刺咽喉、废丹田、断肢、击杀等致命或永久伤残；招式命中写成衣角、手腕、肩头、小腿等非致命部位的受制、踉跄、认输或裁判叫停。体力代表“继续比试的能力”，归零只表示力竭/认输，不表示重伤濒死。"
+  : "生死交锋：可以写杀伤，但仍须遵守境界差距与当前伤势，禁止无视实力差反复让弱者压着强者打。"}
+
 【推演规则】
 1. 一轮里双方各自出手一次（可以是一个招式、一件物品或一次连击），招式必须优先从角色卡的「本事 / 兵刃 / 招式」里取材；档案没有的就写临场发挥/临时招式，不要凭空给绝世神功。
 2. 招式要有名字和来源感（功法/武器/物品/身法），写出动作过程与命中/格挡/闪避，再给体力变化。伤害 0-35；允许吸血、越战越勇、召唤领域、护体、毒、暗器等机制。
    每一招必须给 tier：critical_success（大成功/暴击，20-35 伤害）、success（成功，8-19）、partial（勉强命中/被卸力，1-7）、fail（未命中/被挡，0）、critical_fail（弄巧成拙/露出破绽，0，且对方可能因此得势）。
 3. 体力变化要讲因果；没打中就是 0。受伤、消耗、被压制都要在正文里看得见。
 4. 允许意外：环境变化、旁观者惊呼/劝和/被误伤、第三方突袭。突袭的新人放进 newParticipants（必须是有名字的人），不要写进 moves。
-5. 不要写死结局：多数轮次停在未分胜负；只有一方全部体力归零、或明确收手，status 才是 finished，并在 result 里写一句结果。
+5. 不要擅自写死结局：通常保持 active，由系统在数轮后按场面收束；只有一方全部体力归零、或玩家明确收手，才返回 status=finished。切磋中即使一方明显吃力，也不要写死亡、残废或失去意识。
 6. narration 是这一轮的小说正文，2-5 段，有画面感；不要把数值直接写进正文，不要让角色说出「体力」「HP」这种词。
 7. 不要让角色做玩家没有授权的大决定；这是推演，不是替玩家写结局。
 
@@ -345,13 +433,20 @@ ${sheetText}
     const hpPatch = parsed?.hp && typeof parsed.hp === "object" ? parsed.hp : {};
     for (const name of [...battle.left, ...battle.right]) {
       const max = battle.maxHp[name] ?? 100;
-      if (typeof hpPatch[name] === "number") battle.hp[name] = clampHp(hpPatch[name], max);
-      else {
+      if (typeof hpPatch[name] === "number") {
+        // 切磋的体力是“还能不能继续比试”，不是血肉生命值；最低保留 1，
+        // 由下面的回合数/明确认输收束，避免模型把归零写成重伤死亡。
+        const next = clampHp(hpPatch[name], max);
+        battle.hp[name] = battle.mode === "spar" && next <= 0 ? 1 : next;
+      } else {
         // 模型没给这一位的新体力：按对方命中的伤害反推，保证体力会动
         const incoming = moves
           .filter((m) => (m.side === "left" ? battle.right : battle.left).includes(name))
           .reduce((sum, m) => sum + (m.damage || 0), 0);
-        if (incoming > 0) battle.hp[name] = clampHp((battle.hp[name] ?? 0) - incoming, max);
+        if (incoming > 0) {
+          const next = clampHp((battle.hp[name] ?? 0) - incoming, max);
+          battle.hp[name] = battle.mode === "spar" && next <= 0 ? 1 : next;
+        }
       }
     }
 
@@ -367,6 +462,7 @@ ${sheetText}
     const rightAlive = sideAlive(battle, "right");
     if (!leftAlive || !rightAlive) {
       battle.status = "finished";
+      battle.outcome = !rightAlive && !leftAlive ? "draw" : !rightAlive ? "left" : "right";
       battle.result = !rightAlive && !leftAlive
         ? "两败俱伤，双方同时倒下"
         : !rightAlive
@@ -375,9 +471,31 @@ ${sheetText}
     } else if (parsed.status === "finished") {
       battle.status = "finished";
       battle.result = String(parsed.result || "").slice(0, 160) || "战斗结束";
+      // 模型只给一句结果，不能可靠解析胜方；没有系统优势证据时按言和处理，
+      // 至少不会把“周恒险胜沈砚”机械判成左方获胜。
+      battle.outcome = "draw";
+    } else if (battle.mode === "spar" && round.index >= 6) {
+      // 自动切磋不能无限烧 token，也不该把玩家拖进十几轮的重复缠斗。
+      // 6 轮（含开场）后按当前优势收束；这不是生死判决，只是比试结果。
+      const score = (side: BattleSide) => (side === "left" ? battle.left : battle.right)
+        .reduce((sum, n) => sum + (battle.hp[n] ?? 0), 0);
+      const leftScore = score("left");
+      const rightScore = score("right");
+      battle.status = "finished";
+      battle.outcome = leftScore === rightScore ? "draw" : leftScore > rightScore ? "left" : "right";
+      battle.result = leftScore === rightScore
+        ? "双方点到为止，握手言和"
+        : leftScore > rightScore
+          ? `${battle.left.join("、")}略占上风，切磋到此为止`
+          : `${battle.right.join("、")}略占上风，切磋到此为止`;
+      battle.rounds[battle.rounds.length - 1].events = [
+        ...(battle.rounds[battle.rounds.length - 1].events || []),
+        "六轮切磋已过，双方收势停手",
+      ];
     }
     battle.updatedAt = Date.now();
     await saveBattle(sagaId, battle);
+    await syncBattleNarrative(battle).catch(() => 0);
     return NextResponse.json({ ok: true, battle, round });
   } catch (e) {
     console.error("[game/battle] 推演失败:", e);

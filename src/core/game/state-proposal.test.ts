@@ -55,6 +55,13 @@ describe("R7 · 状态提案校验（模型只提案，应用层裁决）", () =
     expect(r.accepted.itemChanges.map((c) => c.operation)).toEqual(["consume", "consume", "discard"]);
   });
 
+  it("修掉模型把丹方写成“筑基丹丹方”的叠词，保证同名物品能合并", () => {
+    const r = validateStateProposal({
+      itemChanges: [{ operation: "gain", name: "筑基丹丹方", quantity: 1 }],
+    });
+    expect(r.accepted.itemChanges[0].name).toBe("筑基丹方");
+  });
+
   it("数量被夹到合理上限，防一次刷出百万道具", () => {
     const r = validateStateProposal({
       itemChanges: [{ operation: "gain", name: "铜钱", quantity: 99999999 }],

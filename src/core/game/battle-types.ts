@@ -53,11 +53,19 @@ export interface BattleRecord {
   rounds: BattleRound[];
   status: "active" | "finished" | "exited";
   result?: string;
+  /** 系统结算出的优势方；收手/言和为 draw。旧记录可能没有，展示时按 result 兼容推断。 */
+  outcome?: "left" | "right" | "draw";
   /**
    * 触发这一场的正文轮次（2026-12-05 用户令）：
    * 战斗卡必须跟在那一段正文后面，而不是全堆在正文末尾。
    */
   triggerRound?: number;
+  /**
+   * 触发时的会话（2026-12-06 QA）：章号每章从 1 重新计数。
+   * 战录回写正文时必须按 sessionId 定位，否则跨章后可能写进另一章的同轮次。
+   * 旧记录没有该字段，只能回退到“该游戏本最新的同轮状态”。
+   */
+  sessionId?: string;
   createdAt: number;
   updatedAt: number;
 }

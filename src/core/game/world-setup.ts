@@ -187,10 +187,13 @@ export function setupReadiness(adopted: AdoptedItem[]) {
   const geoChains = chainsFromMapCards(
     pick(list, ["map"]).map((a) => ({ title: a.title, content: a.content })),
   ).length;
+  const characters = list.filter((a) => inferCardStep(a) === "protagonist" || a.kind === "character");
   return {
     count: list.length,
     hasWorld,
     hasStory,
+    hasPlayer: characters.length > 0,
+    characterCount: characters.length,
     geoChains,
     ready: list.length >= 3 && hasWorld && hasStory,
   };
@@ -253,6 +256,65 @@ const ITEM_TITLE_RE = /武器|法宝|装备|兵刃|锤|剑|刀|弓|弩|甲|盾|�
  *   - 必须有明确的姓名 + 身份/背景字段，且名字像人名，才进人物册；
  *   - 故事/事件卡单独一类，不再混进世界规则。
  */
+/**
+ * 卡片实际属于哪一步（2026-12-06 QA）。
+ *
+ * 模型常把人物卡和旧事卡连同境界/战斗设定一起输出，而请求只带一个主意图；
+ * parseAdoptCards 会把所有卡先标成这个 step。若直接信它，沈砚卡会落在
+ * power_system，buildSagaPayload 就找不到主角，开局把旧事里的 NPC 当成“你”。
+ * 这里以更具体的 kind/category 为硬证据，再用标题/正文启发式兜底。
+ * 返回 undefined 表示没有足够证据改判，保留模型/请求原 step。
+ */
+export function isPlayerCharacterCard(card: { title?: string; role?: string; content?: string }): boolean {
+  const head = `${card.title || ""} ${card.role || ""}`;
+  return /玩家扮演|主角|主人公|我扮演|扮演玩家/.test(head)
+    || /^(?:主角|主人公)\s*[：:·]/.test(String(card.title || "").trim());
+}
+
+/** 从多张人物卡里挑扮演者：玩家手选 > 明确“主角/玩家扮演” > 主角步骤第一张。 */
+export function preferredPlayerCard<T extends AdoptedItem>(list: T[], cardId?: string): T | undefined {
+  if (cardId) {
+    const picked = list.find((a) => a.id === cardId);
+    if (picked) return picked;
+  }
+  const inPlayerStep = list.filter((a) => a.step === "protagonist");
+  return inPlayerStep.find(isPlayerCharacterCard)
+    || inPlayerStep[0]
+    || list.find((a) => a.kind === "character" && isPlayerCharacterCard(a));
+}
+
+export function inferCardStep(card: {
+  kind?: string;
+  category?: string;
+  title: string;
+  role?: string;
+  content: string;
+  step: ExploreStep;
+}): ExploreStep | undefined {
+  const kind = String(card.kind || "").toLowerCase();
+  const category = String(card.category || "").toLowerCase();
+  if (kind === "character") {
+    // 主角步骤里的候选都可供玩家选择；其他步骤的 NPC 不必全改成“你扮演谁”。
+    return card.step === "protagonist" || isPlayerCharacterCard(card) ? "protagonist" : undefined;
+  }
+  if (kind === "story" || category === "history") return "plot_thread";
+  if (category === "geography") return "map";
+  if (category === "faction" || category === "public_system" || category === "character_relationship") return "factions";
+  if (category === "item" || category === "technique" || category === "magic_system" || category === "fate_system") return "power_system";
+  if (["law", "culture", "creature", "physics", "currency"].includes(category)) return "worldview";
+  const detected = detectCardKind(card);
+  if (detected === "character" && looksLikePersonName(characterNameFrom(card.title, card.content))) return "protagonist";
+  if (detected === "story") return "plot_thread";
+  return undefined;
+}
+
+export function normalizeAdoptedSteps(list: AdoptedItem[]): AdoptedItem[] {
+  return (Array.isArray(list) ? list : []).map((a) => {
+    const step = inferCardStep(a);
+    return step && step !== a.step ? { ...a, step } : a;
+  });
+}
+
 export function detectCardKind(card: { kind?: string; title: string; content: string; step: ExploreStep }): "character" | "item" | "world" | "story" {
   const k = (card.kind || "").toLowerCase();
   if (k === "character" || k === "item" || k === "world" || k === "story") return k;
@@ -274,25 +336,24 @@ export function detectCardKind(card: { kind?: string; title: string; content: st
  */
 export function buildSagaPayload(
   adopted: AdoptedItem[],
-  opts: { title?: string; playAsName?: string; geoChain?: string } = {},
+  opts: { title?: string; playAsName?: string; geoChain?: string; playAsCardId?: string } = {},
 ): SagaCreatePayload {
-  const list = Array.isArray(adopted) ? adopted : [];
+  const list = normalizeAdoptedSteps(Array.isArray(adopted) ? adopted : []);
   const world = pick(list, ["opening", "worldview", "core_conflict", "golden_finger"]);
   const story = pick(list, ["plot_thread", "free_talk"]);
-  const rules = pick(list, ["worldview", "factions", "power_system", "map", "plot_thread", "free_talk"]);
-  const protagonist = pick(list, ["protagonist"])[0];
+  const rules = pick(list, ["opening", "worldview", "factions", "power_system", "map", "plot_thread", "free_talk"]);
+  // 不能直接取 protagonist 步骤第一张：AI 常把玩家与多个候选 NPC 一起输出，
+  // 苏晚晴排在沈砚前面时，旧逻辑会把 NPC 写成“你”。手选 > 明确主角标记 > 第一张。
+  const protagonist = preferredPlayerCard(list, opts.playAsCardId);
 
   // 卡片标题常写「主角·苏砚」「伙计·阿槐」——名字在后面，不是前面。
   // 泛称（主角/玩家/伙计）一律不算名字，否则会把"伙计"当成角色名送进引擎。
   const nameFromCard = protagonist
     ? ((protagonist.name || "").trim()
-      || protagonist.title
-        .split(/[·:：\-—\s（(]/)
-        .map((s) => s.trim())
-        .filter((s) => s && !/^(主角|主人公|玩家|我|你|某人|伙计|角色)$/.test(s))
-        .slice(-1)[0] || "")
+      || characterNameFrom(protagonist.title, protagonist.content))
     : "";
-  const playAsName = opts.playAsName?.trim() || nameFromCard || undefined;
+  const typedName = opts.playAsName?.trim() || "";
+  const playAsName = typedName || nameFromCard || undefined;
 
   /**
    * 聊出角色（2026-12-01）：
@@ -319,9 +380,14 @@ export function buildSagaPayload(
       background: card.content || "",
     });
   };
+  // 扮演者必须排第一：部分开场/角色池逻辑会把首张角色卡当主视角候选。
+  // 先入册并标记“玩家扮演”，后续循环再遇到同一张卡会按名字去重。
+  if (protagonist) pushCharacter(protagonist, true);
   // 闸门补丁：同人页把后期人物降级成 kind="world" 后，若这里只看 step 不看 kind，
   // 它们会借 protagonist 这个 step 绕回开场角色池（真机：导入的原作人物全员登场）。
-  for (const c of pick(list, ["protagonist"])) {
+  for (const c of list) {
+    // 主角步骤（以及被玩家明确选为扮演者的卡）全部入册；其余人物卡在下面补入。
+    if (c.step !== "protagonist" && c.id !== protagonist?.id) continue;
     // kind 缺省的旧卡片仍按原口径放行，只挡明确降成 world 的后期人物
     if (!c.kind || c.kind === "character") pushCharacter(c, c === protagonist);
   }
@@ -336,6 +402,17 @@ export function buildSagaPayload(
     if (!c.kind && detectCardKind({ title: c.title, content: c.content, step: c.step }) === "character") {
       pushCharacter(c, false);
     }
+  }
+
+  // 手动填写的扮演者也必须有角色卡：否则 saga.playAsName 有值、characters 里却查无此人，
+  // 开局 persona contract 仍然不会生成。
+  if (playAsName && !seenNames.has(playAsName) && looksLikePersonName(playAsName)) {
+    characters.unshift({
+      name: playAsName,
+      role: "玩家扮演",
+      background: protagonist?.content || "",
+    });
+    seenNames.add(playAsName);
   }
 
   /**

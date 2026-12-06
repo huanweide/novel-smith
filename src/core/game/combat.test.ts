@@ -8,6 +8,13 @@ describe("parseRealm：只认顺序没争议的境界词", () => {
     expect(parseRealm("金丹后期")).toMatchObject({ rank: 6 });
   });
 
+  it("炼气/練氣是练气的常见异写，不能因用字不同放弃约束", () => {
+    expect(parseRealm("炼气三层")).toMatchObject({ rank: 4, level: 3 });
+    expect(parseRealm("練氣七層")).toMatchObject({ rank: 4 });
+    expect(combatConstraint({ mine: "炼气三层", theirs: "筑基初期" })?.band).toBe("edge");
+    expect(combatConstraint({ mine: "炼气三层", theirs: "金丹一层" })?.band).toBe("crush");
+  });
+
   it("巅峰/圆满是标记，不改境界序号", () => {
     expect(parseRealm("筑基巅峰").peak).toBe(true);
   });

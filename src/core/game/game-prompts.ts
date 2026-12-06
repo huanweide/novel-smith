@@ -379,6 +379,11 @@ const GAME_SYSTEM_PROMPT = `你是一位资深互动小说大师，正在与用�
    只说这一轮**发生了什么**（「夜探北门城楼，撞见换防」「替苏问渠挡了一刀」），
    不写评价、不写「接下来要」，也不要在这里剧透还没发生的事。
    它是给故事线时间轴记账用的凭据，正文里不要复述这一行，也不要向玩家解释它。
+17. 若本轮确实写到成年道侣双方自愿完成双修，另写一行 FAMILY|dual|completed|对方名字；
+   若被拒绝、打断、尚未发生或一方不自愿，写 FAMILY|dual|blocked|对方名字。
+   没有亲密互动就完全不写这行。不要写怀孕、生产或孩子年龄等 FAMILY 结果，那些由系统按时间结算。
+18. 亲密边界高于剧情：任何亲密或性化内容只能发生在明确成年的角色之间；未成年人不得有任何亲密、性化或身体隐私描写。
+   亲密场景一律含蓄留白，不写露骨性行为或身体隐私细节。
 
 ## 输出顺序（照这个结构写）
 1) 叙事正文（**尝试的过程写在这儿**）
@@ -811,6 +816,10 @@ export function buildActionPrompt(input: GameActionInput): string {
    * 这里钉一句，让它照演：括号里是语气/动作/心理，不是指令、不许删。
    * 只加在 custom 上，别的动作类型不需要、也不该多花这几十字。
    */
+  if (input.actionType === "custom" && /独处双修|道侣.*双修/.test(customText)) {
+    prompt = "【亲密互动边界】双方均为成年人且已结为道侣。只写双方自愿、情感交流与修炼气息，使用含蓄、留白的文学表达；不描写露骨性行为、不描写身体隐私细节，不把本轮直接写成怀孕或生育。若未来剧情确认有孕，再由家庭账记录时间。\n" + prompt;
+  }
+
   if (input.actionType === "custom" && /[（(]/.test(customText)) {
     prompt =
       "（玩家输入是作者指令。括号里是他补的语气、动作或心理，属于本轮指令的一部分：在本轮正文里演一次，不要当系统备注删掉，也不要复述两次。）\n" +
@@ -888,6 +897,20 @@ export function cleanOwnerTag(raw: unknown): string | undefined {
 /**
  * 解析 AI 输出，提取结构化数据
  */
+/**
+ * 游戏正文最终清洗（2026-12-06 QA）。
+ * 推理模型偶尔只漏出一个孤立 </think>，或把分析草稿与正文重复输出。
+ * 整块 <think>/<thinking>/<analysis> 删除；孤立闭合标签也必须消失。
+ * 不做激进的“去重段落”：正常复叙与刻意重复仍可能是文学表达。
+ */
+export function sanitizeGameNarrative(input: string): string {
+  return String(input || "")
+    .replace(/<\s*(think|thinking|analysis|reasoning)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\s*\/?\s*(think|thinking|analysis|reasoning)\s*>/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function parseGameOutput(rawOutput: string): {
   narrative: string;
   options: Array<{ index: number; text: string }>;
@@ -907,6 +930,8 @@ export function parseGameOutput(rawOutput: string): {
    * 只给故事线时间轴记账用；写空就空着（不编、不拿玩家行动兜底）。
    */
   beat: string;
+  /** 家庭结算凭据：只报告双修是否自愿完成，不报告怀孕结果。 */
+  familyMarks: Array<{ kind: "dual"; outcome: "completed" | "blocked"; target: string }>;
   /** 尝试律：本轮结果档位（默认「未定」= 什么都不结算）。引擎只认这个，不认玩家输入 */
   attempt: AttemptResult;
 } {
@@ -918,6 +943,7 @@ export function parseGameOutput(rawOutput: string): {
   const newReveals: Array<{ name: string; owner: string }> = [];
   const causality: Array<{ type: string; subject: string; description: string }> = [];
   const causalityDone: Array<{ subject: string; type?: string }> = [];
+  const familyMarks: Array<{ kind: "dual"; outcome: "completed" | "blocked"; target: string }> = [];
   let plotProgress = -1;
   /** 这一拍（BEAT|）：只取第一条，多余的忽略——一轮只该有一拍 */
   let beat = "";
@@ -1076,6 +1102,10 @@ export function parseGameOutput(rawOutput: string): {
       if (parts.length >= 3 && parts[0] && parts[1] && parts[2]) {
         causality.push({ type: parts[0], subject: parts[1], description: parts[2] });
       }
+    } else if (/^FAMILY\s*\|\s*dual\s*\|/.test(line.trim())) {
+      const parts = line.trim().split("|").map((s) => s.trim());
+      const outcome = parts[2] === "completed" ? "completed" : parts[2] === "blocked" ? "blocked" : null;
+      if (outcome && parts[3]) familyMarks.push({ kind: "dual", outcome, target: parts[3].slice(0, 60) });
     } else if (!beat && line.includes("BEAT|")) {
       // 这一拍：与 CAUSE 同一条「模型只肯写在正文流里」的通道。
       // 用 indexOf 而不是 startsWith——实测它会把标记接在句子后面（「他抬头看了一眼。BEAT|…」），
@@ -1090,7 +1120,7 @@ export function parseGameOutput(rawOutput: string): {
     .split("\n")
     // 行内截断：RESULT| / CAUSE| / BEAT| 是记账凭据不是叙事，模型把它写在句子中间也从标记处截掉
     //（此前只滤行首，段中误写会整行残留进正文）
-    .map((l) => l.replace(/(RESULT|CAUSE_DONE|CAUSE|BEAT)\s*\|[\s\S]*$/, ""))
+    .map((l) => l.replace(/(RESULT|CAUSE_DONE|CAUSE|BEAT|FAMILY)\s*\|[\s\S]*$/, ""))
     .filter((l) => l.trim() && !/^===/.test(l))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -1104,12 +1134,12 @@ export function parseGameOutput(rawOutput: string): {
   }
 
   // 清理多余空行
-  narrative = narrative.replace(/\n{3,}/g, "\n\n").trim();
+  narrative = sanitizeGameNarrative(narrative);
 
   // 尝试律：结算证据只从正文里取。上帝档由引擎再覆盖（作者权例外）。
   const attempt = resolveAttempt(rawOutput, itemChanges, false);
 
-  return { narrative, options, newEntities, itemChanges, plotProgress, newTricks, newReveals, causality, causalityDone, beat, attempt };
+  return { narrative, options, newEntities, itemChanges, plotProgress, newTricks, newReveals, causality, causalityDone, beat, familyMarks, attempt };
 }
 
 /**

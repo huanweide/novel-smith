@@ -37,6 +37,7 @@ import { toastError, toastSubtle, confirmDialog } from "@/components/ui/toast";
 import { CharacterSheetView } from "./CharacterSheetView";
 import { Figure, NameGlyph } from "@/components/game/NameGlyph";
 import { looksLikePersonName } from "@/core/game/character-admission";
+import { isLocalPlayerItem } from "@/core/game/reconcile";
 
 export interface CharacterSheet {
   /**
@@ -48,6 +49,8 @@ export interface CharacterSheet {
   role?: string;
   title?: string;
   age?: string;
+  /** 性别由玩家明确填写；用于双修资格、孕育与亲属称谓，不按名字猜测。 */
+  gender?: string;
   appearance?: string;
   personality?: string;
   /** 说话方式：他开口时的语气/用词/习惯（如「短句、爱反问、从不叫全名」），聊天与正文共用 */
@@ -72,6 +75,8 @@ export interface CharacterSheet {
   /** 境界 / 修为 / 官阶（2026-11-27）：这个世界怎么衡量强弱 */
   realm?: string;
   relations?: Array<{ name: string; relation: string; level?: number; kind?: "kin" | "close" | "other" }>;
+  /** 家庭系统写入的只读关联与当前立绘阶段。 */
+  family?: { childId?: string; parents?: string[]; birthDay?: number; stage?: string; age?: number; avatarKey?: string; avatarVersion?: number };
   notes?: string;
   isPlayer?: boolean;
   /** 头像版本号（导入或 AI 生成后 +1，前端用它做图片缓存失效；图片本体在 data/avatars/） */
@@ -225,7 +230,12 @@ export function CharacterSheetPanel({
       (sheets[name]?.revealed?.inventory || []).map((x) => String(x?.name || "").trim()).filter(Boolean)
     );
     return items.filter((it) => {
-      if ((it.owner || playAsName || "主角") !== name) return false;
+      // 玩家自己的档案要接受“主角/玩家/你”这些历史占位 owner；
+      // 看 NPC 时仍按真实姓名过滤，不能把主角的东西算到 NPC 头上。
+      const owns = isSelf
+        ? isLocalPlayerItem(it, playAsName)
+        : !!it.owner && it.owner === name;
+      if (!owns) return false;
       if (isSelf) return true;
       return !it.hidden || revealedNames.has(it.name);
     });
@@ -400,6 +410,7 @@ export function CharacterSheetPanel({
     { key: "role", label: "身份" },
     { key: "title", label: "称谓" },
     { key: "age", label: "年龄" },
+    { key: "gender", label: "性别" },
     { key: "faction", label: "势力" },
     { key: "realm", label: "境界" },
     { key: "appearance", label: "外貌" },
@@ -715,9 +726,14 @@ export function CharacterSheetPanel({
                 disabled={avatarBusy || !name}
                 className="min-w-0 flex-1 rounded border border-[var(--nv-border-2)] px-1.5 py-0.5 text-[11.5px] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-creative)]/50 hover:text-[var(--nv-creative)] disabled:opacity-50"
               >
-                {avatarBusy ? "绘制中…" : sheet?.avatarVersion ? "重绘" : "绘立绘"}
+                {avatarBusy ? "绘制中…" : sheet?.family?.childId ? "绘当前年龄阶段" : sheet?.avatarVersion ? "重绘" : "绘立绘"}
               </button>
             </div>
+            {sheet?.family?.childId && (
+              <p className="mt-1 text-[10.5px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                {sheet.family.age ?? sheet.age} 岁 · {sheet.family.stage === "adult" ? "成年" : sheet.family.stage === "youth" ? "少年" : "幼年"}阶段。每个年龄阶段单独保存，长大不会覆盖旧立绘。
+              </p>
+            )}
             {promptOpen && (
               <div className="mt-1 flex items-center gap-1">
                 <input
@@ -1097,6 +1113,13 @@ function EditForm({ form, setForm, saving, onSave, onCancel }: {
           <input value={form.title || ""} onChange={(e) => set({ title: e.target.value })} className={inputCls} placeholder="如：青云宗外门弟子" /></label>
         <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">年龄</span>
           <input value={form.age || ""} onChange={(e) => set({ age: e.target.value })} className={inputCls} placeholder="如：19" /></label>
+        <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">性别（双修与孕育判断用）</span>
+          <select value={form.gender || ""} onChange={(e) => set({ gender: e.target.value })} className={inputCls}>
+            <option value="">未填写</option>
+            <option value="男">男</option>
+            <option value="女">女</option>
+            <option value="其他">其他</option>
+          </select></label>
         {/* 势力与境界（2026-11-27）：他是哪一边的人、这个世界怎么量他的强弱 */}
         <label className="block"><span className="mb-0.5 block text-[11.5px] text-[var(--nv-text-tertiary)]">势力 / 门派</span>
           <input value={form.faction || ""} onChange={(e) => set({ faction: e.target.value })} className={inputCls} placeholder="如：漕帮 / 青云宗 / 无门无派" /></label>

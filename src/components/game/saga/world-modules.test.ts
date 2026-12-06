@@ -82,8 +82,16 @@ describe("抽屉里不再有骗子页签", () => {
     expect(page).not.toContain("涉及势力");
   });
 
-  it("因果页只留统计与入口，不再重复画一遍种子列表", () => {
-    expect(page).toContain("打开因果与伏笔");
+  it("伏笔抽屉能直接记录、追查、生成线和销账，不再只是说明页", () => {
+    const causal = read("src/components/game/saga/CausalityDrawerPanel.tsx");
+    expect(page).toContain("<CausalityDrawerPanel");
+    expect(page).toContain("onPursue={(item)");
+    expect(causal).toContain("记录伏笔");
+    expect(causal).toContain("接着查");
+    expect(causal).toContain("生成故事线");
+    expect(causal).toContain("标记已了");
+    expect(causal).toContain('action: "addSeed"');
+    expect(causal).toContain('action: "closeSeed"');
     expect(page).not.toContain("已了 · 回响的果");
     expect(page).not.toContain("zm-cause-active");
   });

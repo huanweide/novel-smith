@@ -323,6 +323,7 @@ function labelOf(verb: SocialVerbId): string {
     dissolve: "断了名分", post: "贴了帖子", mail: "寄了信",
     spar: "邀了一手", fight: "动了手", kill: "下了杀手", gift: "送了东西", trade: "谈买卖",
     heal: "治了伤", escort: "护了一程", ally: "提结盟", warn: "示了警", teach: "过了手",
+    dual: "与道侣独处", family: "看了家室",
   };
   return map[verb] || verb;
 }

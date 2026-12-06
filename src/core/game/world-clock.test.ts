@@ -8,6 +8,10 @@ import {
   cnNumber,
   describeClock,
   describeCost,
+  extractNarrativeTimeShift,
+  applyNarrativeTimeShift,
+  inferOpeningClock,
+  resolveOpeningClock,
   normalizeClock,
 } from "./world-clock";
 
@@ -63,6 +67,30 @@ describe("advanceClock", () => {
   });
 });
 
+describe("跨章开场时间", () => {
+  it("深夜后写天亮醒来 → 次日晨", () => {
+    expect(inferOpeningClock("天光从云缝里漏下来时，你醒了。昨夜的血迹已经干了。", { day: 1, period: 3 }))
+      .toEqual({ day: 2, period: 0 });
+  });
+
+  it("明确写三日后 → 日期推进；普通对话里的明天不改变时间", () => {
+    expect(inferOpeningClock("三日后，你来到山脚药庐。", { day: 2, period: 1 }))
+      .toEqual({ day: 5, period: 0 });
+    expect(inferOpeningClock("她说明天再去药庐，此刻先休息。", { day: 2, period: 1 }))
+      .toEqual({ day: 2, period: 1 });
+  });
+
+  it("对话里的“改日再战/次日他会来”不跳天", () => {
+    const text = "“改日再战。”他收剑退后，“次日我会派人送来解药。”\n你站在原地没有动。";
+    expect(inferOpeningClock(text, { day: 2, period: 1 })).toEqual({ day: 2, period: 1 });
+  });
+
+  it("只是从下午继续行动，不凭“醒来/天亮”以外的词跳天", () => {
+    expect(inferOpeningClock("你沿着山路继续走，风从林间穿过。", { day: 2, period: 1 }))
+      .toEqual({ day: 2, period: 1 });
+  });
+});
+
 describe("容错与文案", () => {
   it("脏存档不炸：null / 字符串 / 越界都归一到合法值", () => {
     expect(normalizeClock(null)).toEqual(INITIAL_CLOCK);
@@ -85,5 +113,38 @@ describe("容错与文案", () => {
     expect(cnNumber(23)).toBe("二十三");
     expect(cnNumber(105)).toBe("一百零五");
     expect(PERIOD_NAMES).toHaveLength(4);
+  });
+});
+
+describe("正文明确时间跳跃", () => {
+  it("识别三年后/三日后与数年，不把一章或年龄当时间跨度", () => {
+    expect(extractNarrativeTimeShift("三年后，春草又长满了山门。").years).toBe(3);
+    expect(extractNarrativeTimeShift("三年之后，他再次回到这里。").years).toBe(3);
+    expect(extractNarrativeTimeShift("三年时间过去，孩子已经长高。").years).toBe(3);
+    expect(extractNarrativeTimeShift("百年后，山门依旧。").years).toBe(100);
+    expect(extractNarrativeTimeShift("三日后，雪停了。").days).toBe(3);
+    expect(extractNarrativeTimeShift("数年过去，孩子已经长高。").vagueYears).toBe(true);
+    expect(extractNarrativeTimeShift("第三章里，他十八岁。").years).toBeNull();
+  });
+
+  it("排除对话里的未来约定与三年前回忆", () => {
+    const dialogue = "“三年后再战，我会在山顶等你。”";
+    expect(extractNarrativeTimeShift(dialogue).years).toBeNull();
+    expect(extractNarrativeTimeShift("三年前，他曾来过这座城。").years).toBeNull();
+    expect(extractNarrativeTimeShift("他在心里说：三年后再说吧。").years).toBeNull();
+  });
+
+  it("开章任意日数只结算一次，次日与深夜天亮仍走专用推断", () => {
+    expect(resolveOpeningClock("三日后，他醒来。", { day: 1, period: 3 })).toEqual({ day: 4, period: 0 });
+    expect(resolveOpeningClock("五日后，他抵达山门。", { day: 1, period: 0 }).day).toBe(6);
+    expect(resolveOpeningClock("次日清晨，他醒来。", { day: 1, period: 3 }).day).toBe(2);
+    expect(resolveOpeningClock("天光漏下，他醒了，昨夜的火已经熄了。", { day: 1, period: 3 }).day).toBe(2);
+  });
+
+  it("明确跨年落到时钟，只增不减；数年不擅自换算天数", () => {
+    const shift = extractNarrativeTimeShift("三年后，春风再起。");
+    expect(applyNarrativeTimeShift({ day: 10, period: 2 }, shift).day).toBe(1090);
+    const vague = extractNarrativeTimeShift("数年过去，山门依旧。");
+    expect(applyNarrativeTimeShift({ day: 10, period: 2 }, vague).day).toBe(10);
   });
 });

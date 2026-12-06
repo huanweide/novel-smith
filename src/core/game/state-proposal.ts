@@ -129,6 +129,11 @@ export interface ValidatedProposal {
 
 const clean = (s: string) => String(s ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u001b]/g, "").trim();
 
+/** 物品名在进入校验前统一清洗（目前只修“筑基丹丹方”这类明确叠词）。 */
+export function normalizeProposalItemName(raw: unknown): string {
+  return clean(String(raw ?? "")).replace(/^(.+丹)丹方$/u, "$1方");
+}
+
 export function validateStateProposal(input: StateProposalInput): ValidatedProposal {
   const accepted: ValidatedProposal["accepted"] = { itemChanges: [], newEntities: [] };
   const rejected: RejectedProposal[] = [];
@@ -136,7 +141,7 @@ export function validateStateProposal(input: StateProposalInput): ValidatedPropo
   (input.itemChanges || []).forEach((c, i) => {
     const rawOp = String(c?.operation ?? "").trim();
     const op = OP_ALIASES[rawOp] || rawOp;
-    const name = clean(String(c?.name ?? ""));
+    const name = normalizeProposalItemName(c?.name);
     const qty = Number.isFinite(c?.quantity) ? Math.floor(Number(c?.quantity)) : 1;
     if (!ALLOWED_OPERATIONS.has(op)) {
       rejected.push({ kind: "itemChange", index: i, reason: `未知的物品操作「${op || "空"}」，已拒绝` });

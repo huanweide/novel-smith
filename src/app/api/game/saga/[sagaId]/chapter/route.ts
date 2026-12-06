@@ -23,20 +23,60 @@ export async function POST(req: Request, { params }: Params) {
     if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
 
     const body = await req.json().catch(() => ({}));
+    /**
+     * 收尾后的“备好下一章”必须幂等（2026-12-06 QA）：
+     * 引擎与前端都可能触发 ensure。调用方传 currentIndex/currentChapterId 时，
+     * 目标固定为“当前章 + 1”；已存在就直接复用，不能再按 max+1 建出第 3、4 章。
+     * 玩家手动“新章”不传这些字段，仍允许在末尾追加。
+     */
+    let fixedIndex: number | null = null;
+    if (typeof body.currentChapterId === "string" && body.currentChapterId.trim()) {
+      const current = await prisma.gameSagaChapter.findFirst({
+        where: { id: body.currentChapterId, sagaId },
+        select: { index: true },
+      });
+      if (!current) return NextResponse.json({ error: "当前章节不存在" }, { status: 404 });
+      fixedIndex = current.index + 1;
+    } else if (Number.isInteger(body.currentIndex) && body.currentIndex > 0) {
+      const current = await prisma.gameSagaChapter.findFirst({
+        where: { sagaId, index: body.currentIndex },
+        select: { id: true },
+      });
+      if (!current) return NextResponse.json({ error: "当前章节不存在" }, { status: 404 });
+      fixedIndex = body.currentIndex + 1;
+    }
+
+    if (fixedIndex != null) {
+      const existing = await prisma.gameSagaChapter.findFirst({
+        where: { sagaId, index: fixedIndex },
+      });
+      if (existing) return NextResponse.json({ ok: true, chapter: existing, reused: true });
+    }
+
     const max = await prisma.gameSagaChapter.aggregate({
       where: { sagaId },
       _max: { index: true },
     });
-    const index = (max._max.index ?? 0) + 1;
-    const chapter = await prisma.gameSagaChapter.create({
-      data: {
-        sagaId,
-        index,
-        title: (body.title || "").trim() || `第${index}章`,
-        outline: typeof body.outline === "string" && body.outline.trim() ? body.outline.trim() : null,
-      },
-    });
-    return NextResponse.json({ ok: true, chapter });
+    const index = fixedIndex ?? ((max._max.index ?? 0) + 1);
+    try {
+      const chapter = await prisma.gameSagaChapter.create({
+        data: {
+          sagaId,
+          index,
+          title: (body.title || "").trim() || `第${index}章`,
+          outline: typeof body.outline === "string" && body.outline.trim() ? body.outline.trim() : null,
+        },
+      });
+      return NextResponse.json({ ok: true, chapter, reused: false });
+    } catch (e: any) {
+      // 两个并发请求都查不到下一章时，(sagaId,index) 唯一约束只放一个进去。
+      // 另一个回查并复用它；不能把唯一冲突直接抛给玩家，更不能改成 max+1 再建一章。
+      if (e?.code === "P2002") {
+        const existing = await prisma.gameSagaChapter.findFirst({ where: { sagaId, index } });
+        if (existing) return NextResponse.json({ ok: true, chapter: existing, reused: true });
+      }
+      throw e;
+    }
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "新建章节失败" }, { status: 500 });
   }

@@ -87,10 +87,12 @@ describe("⑤ 列表页显示「玩到第几章」", () => {
   });
 });
 
-describe("⑥ 书口五格看得懂", () => {
-  it("教程里的面板速览改成五格逐条解释 + 下划线配色说明", () => {
+describe("⑥ 书口入口看得懂", () => {
+  it("教程按家室/墨灵/往来分组解释，并保留下划线配色说明", () => {
     const page = read("src/app/gamesaga/[sagaId]/page.tsx");
-    expect(page).toContain("右侧书口五格");
+    expect(page).toContain("右侧书口");
+    expect(page).toContain("<b>家室</b>");
+    expect(page).toContain("<b>墨灵</b>");
     expect(page).toContain("<b>传音</b> 找人说事");
     expect(page).toContain("朱红实线=人");
   });

@@ -26,12 +26,13 @@ describe("世界卡工作台（平移 WorldPanel）", () => {
   const css = read("src/app/globals.css");
   const api = read("src/app/api/game/saga/[sagaId]/narrative/route.ts");
 
-  it("开在整页模态里，目录顶部导航给入口", () => {
+  it("开在整页模态里，书脊「世」直接给入口", () => {
     expect(wb).toContain('panelClassName="nv-wb nv-wbw w-full max-w-[min(1760px,96vw)] h-[92vh] flex flex-col overflow-hidden"');
     expect(page).toContain("<WorldWorkbench");
     expect(page).toContain("setWorldOpen(true)");
-    expect(page).toContain('label: "世界"');
-    // 抽屉里不许再内嵌整块世界面板（392px 塞不下三栏）
+    expect(page).toContain('title="世 · 世界设定 / 世界卡工作台"');
+    // 目录「目」只放章目，不再重复内嵌世界摘要或整块世界面板。
+    expect(page).not.toContain("<WorldSummary");
     expect(page).not.toContain("<NarrativeLorePanel");
   });
 
@@ -112,14 +113,15 @@ describe("世界卡工作台（平移 WorldPanel）", () => {
     expect(css).toContain(".nv-wbw-body { flex-direction: column; }");
   });
 
-  it("世界卡入口独立于目录抽屉，点哪个板块都能带着进去", () => {
-    expect(wb).toContain("nv-wbw-dir");
-    expect(wb).toContain("onOpen(m.key)");
-    expect(css).toContain(".nv-wbw-dir {");
-    // 带板块进去要真的落在那栏，不是每次从地理开始
+  it("世界卡入口独立于目录，正文点名字仍带着板块和卡片进去", () => {
+    // 带板块进去要真的落在那栏，不是每次从地理开始。
     expect(wb).toContain("if (open && initialModule) setModule(initialModule);");
     expect(page).toContain("initialModule={worldFocus}");
-    expect(page).toContain("setWorldFocus(cat ?? null)");
+    expect(page).toContain("initialTitle={worldFocusName}");
+    expect(page).toContain("setWorldFocus(target.category)");
+    // 书脊直达时清空旧焦点，避免上一次从正文点进来的名字被再次打开。
+    expect(page).toContain("setWorldFocus(null)");
+    expect(page).toContain("setWorldFocusName(null)");
   });
 });
 

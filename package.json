@@ -1,6 +1,6 @@
 {
   "name": "storyloom",
-  "version": "3.3.0",
+  "version": "3.4.2",
   "private": true,
   "main": "src-electron/main.js",
   "scripts": {

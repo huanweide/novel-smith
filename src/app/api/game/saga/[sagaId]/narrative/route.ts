@@ -35,6 +35,8 @@ import type { CausalitySeed } from "@/core/game/types";
 import { addClue, completeLine, createLine, mergeLineDetail, switchLineType } from "@/core/game/narrative/storyline";
 import { draftLineDetail, draftStorylines } from "@/core/game/narrative/draft";
 import { stageOf } from "@/core/game/narrative/worldline";
+import { upsertHistoryEvent, buildRuleDirectorAdvice, ingestChapterHistory } from "@/core/game/world-history";
+import { generateDirectorAdvice } from "@/core/game/story-director";
 import { normalizeWorldSettings } from "@/core/game/npc-line";
 import { narrativeSummary } from "@/core/game/narrative/context";
 import { NARRATIVE_CAPS } from "@/core/game/narrative/types";
@@ -44,6 +46,7 @@ import { collectThreads } from "@/core/game/session-threads";
 import { parseExtensions } from "@/core/game/session-extensions";
 import { ensureImportedCards } from "@/lib/saga-card-pool";
 import { normalizeAppearance } from "@/core/game/item-cards";
+import { playerSafeLedger, playerSafeSeeds } from "@/core/game/narrative/visibility";
 import type { NarrativeLedger, SagaCommitmentStatus, SagaLineType, SagaWorldCard } from "@/core/game/narrative/types";
 
 type Params = { params: Promise<{ sagaId: string }> };
@@ -85,7 +88,7 @@ export async function GET(_req: Request, { params }: Params) {
     }
   }
   const totalChapters = Math.max(1, saga.chapters.length || 1);
-  const chapterIndex = Math.max(0, ...saga.chapters.map((c) => c.index || 0));
+  const chapterIndex = Math.max(0, ...saga.chapters.map((c) => Math.max(0, (c.index || 1) - 1)));
 
   /**
    * 本程线索（2026-11-27）：这一程到底留下了什么。
@@ -170,9 +173,8 @@ export async function GET(_req: Request, { params }: Params) {
    * 藏在前端等于把剧透发给玩家。
    */
   const isGod = (saga as any).narrativeMode === "god";
-  const viewLedger: NarrativeLedger = isGod
-    ? ledger
-    : { ...ledger, storylines: ledger.storylines.filter((s) => s.visibility !== "hidden") };
+  const viewLedger: NarrativeLedger = isGod ? ledger : playerSafeLedger(ledger, { chapterIndex });
+  const viewSeeds = isGod ? envelopeSeeds(saga.causality) as any[] : playerSafeSeeds(envelopeSeeds(saga.causality) as any[], ledger);
 
   return NextResponse.json({
     ok: true,
@@ -187,7 +189,7 @@ export async function GET(_req: Request, { params }: Params) {
     summary: narrativeSummary(viewLedger),
     // 因果种子与账本同住一个信封：界面要分「埋着的 / 已经回响」，就得拿到原始种子。
     // 只读不写——这里不合并、不改 triggered，交给消费方 splitCausality 分组。
-    causality: envelopeSeeds(saga.causality),
+    causality: viewSeeds,
     /** 本程线索：物品 / 关系 / 地方 / 大事（没有就是空的，界面不显示） */
     threads,
     /**
@@ -217,20 +219,24 @@ export async function PATCH(req: Request, { params }: Params) {
         sourceSnapshot: true,
         title: true,
         playAsName: true,
-        chapters: { select: { index: true } },
+        narrativeMode: true,
+        updatedAt: true,
+        chapters: { select: { index: true, title: true, digest: true, content: true } },
       },
     });
     if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
 
     const ledger = readNarrative(saga.causality);
+    // 这是「当前游戏回合」，不是账本修订号。每次整理编年史/改伏笔都 +1 会让导演
+    // 误以为主线停滞了好几轮；工作台操作不能推动故事时间。
+    const round = Math.max(1, ledger.updatedRound);
+    let next: NarrativeLedger = { ...ledger };
     /**
      * 因果种子与账本同住一个信封的两个键（2026-11-29）。
      * 以前这里只读账本、写回时原样塞回旧种子——所以「在工作台记一颗因」没法实现。
      * 现在把种子也提到局部变量里，改完一起写回。
      */
     let seeds = envelopeSeeds(saga.causality) as CausalitySeed[];
-    const round = Math.max(1, ledger.updatedRound + 1);
-    let next: NarrativeLedger = { ...ledger, updatedRound: round };
     /**
      * 这次操作自己攒的回执（2026-11-28）：某些动作光返回整本账本看不出"到底做了什么"——
      * 导入素材如果一条都没新增（全是补空白），界面上跟"点了个没反应的按钮"一样。
@@ -339,14 +345,17 @@ export async function PATCH(req: Request, { params }: Params) {
       case "draftLines": {
         let synopsis = "";
         try { synopsis = JSON.parse(saga.sourceSnapshot || "{}")?.synopsis || ""; } catch { /* 快照坏了就不给总纲 */ }
+        const draftLedger = saga.narrativeMode === "god"
+          ? next
+          : playerSafeLedger(next, { chapterIndex: Math.max(0, ...saga.chapters.map((c) => c.index - 1)) });
         const drafts = await draftStorylines({
           sagaTitle: saga.title,
           synopsis,
           playerName: saga.playAsName || "",
           chapterIndex: Math.max(0, ...saga.chapters.map((c) => c.index || 0)) - 1,
           round,
-          existing: next.storylines,
-          chronicle: next.chronicle,
+          existing: draftLedger.storylines,
+          chronicle: draftLedger.chronicle,
           worldTitles: next.worldCards.map((c) => c.title),
           brief: String(body.brief || ""),
           count: Number(body.count) || 3,
@@ -362,7 +371,10 @@ export async function PATCH(req: Request, { params }: Params) {
        */
       case "draftLineDetail": {
         const lineId = String(body.lineId || "");
-        const line = next.storylines.find((s) => s.id === lineId);
+        const draftLedger = saga.narrativeMode === "god"
+          ? next
+          : playerSafeLedger(next, { chapterIndex: Math.max(0, ...saga.chapters.map((c) => c.index - 1)) });
+        const line = draftLedger.storylines.find((s) => s.id === lineId);
         if (!line) return NextResponse.json({ error: "这条线不存在" }, { status: 404 });
         let synopsis = "";
         try { synopsis = JSON.parse(saga.sourceSnapshot || "{}")?.synopsis || ""; } catch { /* 坏快照当没有 */ }
@@ -372,7 +384,7 @@ export async function PATCH(req: Request, { params }: Params) {
           playerName: saga.playAsName || "",
           round,
           line,
-          chronicle: next.chronicle,
+          chronicle: draftLedger.chronicle,
           worldTitles: next.worldCards.map((c) => c.title),
           brief: String(body.brief || ""),
         });
@@ -610,19 +622,145 @@ export async function PATCH(req: Request, { params }: Params) {
         next = { ...next, worldCards: next.worldCards.filter((c) => c.id !== id) };
         break;
       }
+      case "upsertHistory": {
+        const title = typeof body.title === "string" ? body.title.trim() : "";
+        if (!title) return NextResponse.json({ error: "给这件大事写个标题" }, { status: 400 });
+        const oldEvent = typeof body.id === "string" ? (next.history || []).find((e) => e.id === body.id) : null;
+        const event = {
+          ...(oldEvent || {}),
+          ...(typeof body.id === "string" ? { id: body.id } : {}),
+          title,
+          detail: typeof body.detail === "string" ? body.detail : "",
+          agoYears: body.agoYears === null || body.agoYears === "" ? null : Number(body.agoYears),
+          era: typeof body.era === "string" ? body.era : "",
+          category: body.category,
+          importance: body.importance || oldEvent?.importance,
+          chapterIndex: oldEvent?.chapterIndex ?? (Number.isFinite(Number(body.chapterIndex)) ? Number(body.chapterIndex) : undefined),
+          day: oldEvent?.day,
+          lineId: typeof body.lineId === "string" ? body.lineId : undefined,
+          commitmentId: typeof body.commitmentId === "string" ? body.commitmentId : undefined,
+          participants: Array.isArray(body.participants) ? body.participants : [],
+          // 保留 chapter:<n> / family:<id> 同源键，否则编辑后下次导入会复制一条。
+          sourceRef: oldEvent?.sourceRef,
+          chapterSummary: oldEvent?.chapterSummary,
+          chapterBeats: oldEvent?.chapterBeats,
+          source: "player" as const,
+        };
+        next = { ...next, history: upsertHistoryEvent(next.history || [], event) };
+        break;
+      }
+      case "deleteHistory": {
+        const id = String(body.id || "");
+        if (!id) return NextResponse.json({ error: "缺少历史事件 id" }, { status: 400 });
+        next = { ...next, history: (next.history || []).filter((e) => e.id !== id) };
+        break;
+      }
+      case "importChronicle": {
+        let history = next.history || [];
+        let touched = 0;
+        for (const chapter of saga.chapters) {
+          const chapterIndex = Math.max(0, chapter.index - 1);
+          // 以数据库里的真实章号/章名/章纲为准。旧 narrative.chronicle 可能有
+          // 1 基错位，不能拿它的摘要覆盖真正属于这一章的内容。
+          const summary = chapter.digest
+            || chapter.content.replace(/\s+/g, " ").slice(-900);
+          const result = ingestChapterHistory(history, {
+            chapterIndex,
+            chapterTitle: chapter.title,
+            summary,
+          });
+          history = result.events;
+          if (result.changed) touched += 1;
+        }
+        next = { ...next, history };
+        receipt.imported = touched;
+        receipt.total = history.length;
+        break;
+      }
+      case "refreshDirector": {
+        const directorChapterIndex = Math.max(0, ...saga.chapters.map((c) => c.index - 1));
+        const directorInput = saga.narrativeMode === "god"
+          ? next
+          : playerSafeLedger(next, { chapterIndex: directorChapterIndex });
+        const fallback = buildRuleDirectorAdvice(directorInput, {
+          chapterIndex: directorChapterIndex,
+          round: next.updatedRound,
+        });
+        const advice = await generateDirectorAdvice({
+          ledger: directorInput,
+          chapterIndex: directorChapterIndex,
+          round: next.updatedRound,
+          playerName: saga.playAsName || "",
+          here: typeof body.here === "string" ? body.here : undefined,
+          fallback,
+        });
+        // 模型等待期间玩家可能刚好结束一回合并写入新故事线/家庭账。
+        // 不能拿请求开始时的旧快照整份覆盖：重读最新信封，只替换 director。
+        const freshSaga = await prisma.gameSaga.findUnique({
+          where: { id: sagaId },
+          select: { causality: true },
+        });
+        const freshLedger = readNarrative(freshSaga?.causality);
+        const freshSeeds = freshSaga ? envelopeSeeds(freshSaga.causality) as CausalitySeed[] : seeds;
+        next = { ...freshLedger, director: advice };
+        seeds = freshSeeds;
+        break;
+      }
       default:
         return NextResponse.json({ error: `未知操作：${action}` }, { status: 400 });
     }
 
-    const clean = normalizeLedger(next);
-    // 关键：读旧信封 → 保留因果种子 → 写回，绝不能整列覆盖
-    const envelope = writeEnvelope(saga.causality, seeds, clean);
-    await prisma.gameSaga.update({
-      where: { id: sagaId },
-      data: { causality: envelope as any },
-    });
+    let clean = normalizeLedger(next);
+    // 关键：读旧信封 → 保留因果种子 → 写回，绝不能整列覆盖。
+    // 导演模型可能等待几十秒；用 updatedAt 做乐观锁，若期间回合已落库，
+    // 以最新账本为底只合并 director，再试一次，避免整份旧快照覆盖新进度。
+    let writeRaw = saga.causality;
+    let writeSeeds = seeds;
+    if (action === "refreshDirector") {
+      let expectedUpdatedAt = saga.updatedAt;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const envelope = writeEnvelope(writeRaw, writeSeeds, clean);
+        const changed = await prisma.gameSaga.updateMany({
+          where: { id: sagaId, updatedAt: expectedUpdatedAt },
+          data: { causality: envelope as any },
+        });
+        if (changed.count > 0) break;
+        const latest = await prisma.gameSaga.findUnique({
+          where: { id: sagaId },
+          select: { causality: true, updatedAt: true },
+        });
+        if (!latest) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
+        writeRaw = latest.causality;
+        writeSeeds = envelopeSeeds(latest.causality) as CausalitySeed[];
+        expectedUpdatedAt = latest.updatedAt;
+        clean = { ...readNarrative(latest.causality), director: clean.director };
+        if (attempt === 2) {
+          return NextResponse.json({ error: "剧情刚被新回合更新，请再点一次重新研判", code: "DIRECTOR_CONFLICT" }, { status: 409 });
+        }
+      }
+    } else {
+      const envelope = writeEnvelope(writeRaw, writeSeeds, clean);
+      await prisma.gameSaga.update({
+        where: { id: sagaId },
+        data: { causality: envelope as any },
+      });
+    }
 
-    return NextResponse.json({ ok: true, ledger: clean, summary: narrativeSummary(clean), causality: seeds, ...receipt });
+    const responseLedger = saga.narrativeMode === "god"
+      ? clean
+      : playerSafeLedger(clean, {
+          chapterIndex: Math.max(0, ...saga.chapters.map((c) => c.index - 1)),
+        });
+    const responseSeeds = saga.narrativeMode === "god"
+      ? writeSeeds
+      : playerSafeSeeds(writeSeeds, clean);
+    return NextResponse.json({
+      ok: true,
+      ledger: responseLedger,
+      summary: narrativeSummary(responseLedger),
+      causality: responseSeeds,
+      ...receipt,
+    });
   } catch (e: any) {
     console.error("[game narrative] 更新失败:", e);
     return NextResponse.json({ error: e?.message || "更新叙事账本失败" }, { status: 500 });

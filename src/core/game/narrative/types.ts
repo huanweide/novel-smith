@@ -95,6 +95,8 @@ export interface SagaStoryline {
   events: SagaLineEvent[];
   createdRound: number;
   updatedRound: number;
+  /** 最近一次有实质推进的 0 基章序；旧档没有时由事件或当前章兜底。 */
+  lastAdvancedChapter?: number;
   /** 明线/暗线（可选：老存档归一化时补 open） */
   visibility?: SagaLineVisibility;
   /** 来源（可选）：auto 引擎自然生长 / player 玩家开 / ai 草稿确认 / npc 他过日子长出 */
@@ -210,6 +212,49 @@ export interface SagaWorldCard {
 
 // ─── 世界线（一本游戏本 = 一条世界线；跨章编年时间轴）───────────
 
+/**
+ * 世界编年史事件（2026-12-06）。
+ * agoYears=300 表示“距今约三百年”；agoYears=0 表示当前时间线。
+ * 与按章保存的 SagaChronicleEntry 分工：这里可记录开场前的古代史，也可收录当前大事。
+ */
+export interface SagaHistoryEvent {
+  id: string;
+  title: string;
+  detail: string;
+  /** 距当前故事时间的年数，0=现在；未知时用 null，并退回章号/游戏日排序。 */
+  agoYears: number | null;
+  /** 可选的绝对纪年，如“太初三年”；没有就不硬编。 */
+  era?: string;
+  category: "main" | "world" | "character" | "family" | "other";
+  importance: "major" | "normal";
+  chapterIndex?: number;
+  day?: number;
+  lineId?: string;
+  commitmentId?: string;
+  participants: string[];
+  source: "player" | "ai" | "chapter" | "family" | "world";
+  sourceRef?: string;
+  /** 章节自动索引的短摘要；完整章纲仍在章节表里。 */
+  chapterSummary?: string;
+  /** 本章分轮大事；同一轮重放更新同一条，不覆盖前几轮。 */
+  chapterBeats?: Array<{ round: number; text: string }>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 剧情推进 Agent 的当前判断；是建议，不是已经发生的事实。 */
+export interface StoryDirectorAdvice {
+  summary: string;
+  pace: "slow" | "steady" | "push";
+  mainLineId?: string;
+  nextMove: string;
+  /** 建议在本轮/近两章回应的伏笔，不自动销账。 */
+  focusCommitmentIds: string[];
+  avoid: string[];
+  generatedAt: number;
+  source: "rules" | "ai";
+}
+
 export interface SagaChronicleEntry {
   id: string;
   /** 0-based 章序 */
@@ -223,6 +268,105 @@ export interface SagaChronicleEntry {
   createdRound: number;
 }
 
+// ─── 家室与子嗣（2026-12-06）──────────────────────────────────
+
+export type FamilyStage = "child" | "youth" | "adult";
+
+export interface FamilyAttempt {
+  id: string;
+  parents: [string, string];
+  mother: string;
+  round: number;
+  day: number;
+  checkAfterRound: number;
+  status: "pending" | "conceived" | "none";
+}
+
+export interface Pregnancy {
+  id: string;
+  mother: string;
+  parents: [string, string];
+  conceivedDay: number;
+  dueDay: number;
+  status: "active" | "born";
+}
+
+export interface FamilyChild {
+  id: string;
+  /** 出生后、起名前为空；确认名字后才创建人物卡。 */
+  name: string | null;
+  parents: [string, string];
+  mother: string;
+  sex: "男" | "女";
+  birthDay: number;
+  birthChapter: number;
+  birthRound: number;
+  age: number;
+  stage: FamilyStage;
+  named: boolean;
+  cardCreated: boolean;
+  omen?: boolean;
+  /** 三章停滞保底额外加的岁；与游戏日折算分开，避免重复计算。 */
+  bonusYears?: number;
+}
+
+export interface FamilyEvent {
+  id: string;
+  type: "attempt" | "pregnancy" | "birth" | "naming" | "stage" | "year" | "companion";
+  day: number;
+  chapter: number;
+  round: number;
+  text: string;
+  childId?: string;
+  /** 架空纪年/年份；无法从正文确认时留空，不拿游戏日硬套。 */
+  year?: number;
+  /** 年度大事的标题；与 text 分工：标题短，正文是具体发生的事。 */
+  title?: string;
+}
+
+/**
+ * 年龄时钟：真实游戏日、明确跨年与“三章无时间变化”保底共用一份进度。
+ * 所有字段都只增不减，防止回合重放、章节重开或手动刷新重复长岁。
+ */
+export interface FamilyTimeState {
+  /** 已结算到的游戏日。 */
+  day: number;
+  /** 已由正文明确结算的年份跨度（不是当前架空年号）。 */
+  elapsedYears: number;
+  /** 最近一次检测到时间变化的章序（1-based）。 */
+  lastChangeChapter: number;
+  /** 最近一次保底长岁的章序；同一章只结算一次。 */
+  lastFallbackChapter: number;
+  /** 已执行过保底的连续章数锚点，避免重放同一章重复计数。 */
+  lastObservedChapter: number;
+  /** 上一次观察时的游戏日，用来判断本章是否真的没有时间推进。 */
+  observedDay: number;
+  /** 已记录的最大章序；旧档首次接入时从当前章开始，不追溯补发年龄。 */
+  initialized: boolean;
+  /** 每个正文结算点已入账的年数；重放只补差额，键如 turn:3:8。 */
+  yearJumps: Record<string, number>;
+}
+
+export interface FamilySettings {
+  pregnancyDays: number;
+  conceptionChance: number;
+  conceptionCheckRounds: number;
+  autoAgeEnabled: boolean;
+  autoBirthEnabled: boolean;
+  autoAvatarEnabled: boolean;
+}
+
+export interface FamilyLedger {
+  version: 1;
+  attempts: FamilyAttempt[];
+  pregnancies: Pregnancy[];
+  children: FamilyChild[];
+  events: FamilyEvent[];
+  settings: FamilySettings;
+  /** 年龄与章节停滞保底的进度；旧档读取时补默认值。 */
+  time: FamilyTimeState;
+}
+
 // ─── 账本 ──────────────────────────────────────────────────────
 
 export interface NarrativeLedger {
@@ -231,9 +375,15 @@ export interface NarrativeLedger {
   commitments: SagaCommitment[];
   worldCards: SagaWorldCard[];
   chronicle: SagaChronicleEntry[];
+  /** 跨时代世界编年史；旧账本没有时为空。 */
+  history?: SagaHistoryEvent[];
+  /** 剧情推进 Agent 最近一次建议。 */
+  director?: StoryDirectorAdvice;
   updatedRound: number;
   /** 上一轮算出的 6 阶段 key，用来判断「是否跨阶段」才弹浮体（不额外建列） */
   stageKey?: string;
+  /** 家室/孕育/年龄；旧账本没有这个键，按需创建。 */
+  family?: FamilyLedger;
 }
 
 /**

@@ -176,8 +176,8 @@ describe("⑦ 广域聊与大纲导入导出流程", () => {
     expect(setup).toContain("continueIntent");
   });
 
-  it("写作必需清单可见", () => {
-    expect(setup).toContain("写小说必须聊到的");
+  it("开局设定清单可见（游戏口径，不再写“写小说”）", () => {
+    expect(setup).toContain("开局设定清单");
   });
 });
 

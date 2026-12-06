@@ -15,6 +15,14 @@
 const RANKS = [
   "凡", "后天", "先天", "练气", "筑基", "金丹", "元婴", "化神", "炼虚", "合体", "大乘", "渡劫",
 ];
+/** 同一境界的常见异写；真机卡片写“炼气”，旧表只认“练气”导致实力约束完全失效。 */
+const REALM_ALIASES: Record<string, string> = {
+  "炼气": "练气",
+  "練氣": "练气",
+  "築基": "筑基",
+  "金丹期": "金丹",
+  "元婴期": "元婴",
+};
 
 const NUM: Record<string, number> = {
   一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
@@ -49,7 +57,10 @@ export interface RealmScore {
  *     「域界巅峰」→ { rank: null, level: 1, peak: true } —— 不认识，交给调用方放弃约束
  */
 export function parseRealm(realm?: string | null): RealmScore {
-  const s = String(realm || "");
+  const original = String(realm || "");
+  const s = Object.entries(REALM_ALIASES)
+    .sort((a, b) => b[0].length - a[0].length)
+    .reduce((text, [from, to]) => text.split(from).join(to), original);
   const hit = RANKS.findIndex((r) => r && s.includes(r));
   return {
     rank: hit >= 0 ? hit + 1 : null,

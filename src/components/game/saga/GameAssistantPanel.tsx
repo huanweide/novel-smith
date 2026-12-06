@@ -238,7 +238,7 @@ export function GameAssistantPanel({
               <p className="truncate text-[13px] font-bold text-[var(--nv-text-primary)]">墨灵 · 游戏本管家</p>
               <p className="text-[10px] text-[var(--nv-text-muted)]">只给提案，你点采纳才动手</p>
             </div>
-            <button onClick={onClose} className="rounded p-1 text-[var(--nv-text-muted)] hover:text-[var(--nv-text-primary)]">
+            <button onClick={onClose} aria-label="关闭墨灵" title="关闭" className="rounded p-1 text-[var(--nv-text-muted)] hover:text-[var(--nv-text-primary)]">
               <Icon name="x" size={15} />
             </button>
           </div>
@@ -264,11 +264,14 @@ export function GameAssistantPanel({
               <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
                 {messages.length === 0 && (
                   <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)]/60 p-3">
-                    <p className="text-[12px] font-medium text-[var(--nv-text-primary)]">我能改什么</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                      角色卡改名 / 删除误建人物 / 改档案；世界卡增删改；故事卡；背包物品；世界名。
-                      每次只给提案，你点「采纳」才执行。
-                    </p>
+                    <p className="text-[12px] font-medium text-[var(--nv-text-primary)]">墨灵可以替你打理这些事</p>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 text-[10.5px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                      <span className="rounded bg-[var(--nv-surface-2)]/70 px-2 py-1">角色卡改名与档案</span>
+                      <span className="rounded bg-[var(--nv-surface-2)]/70 px-2 py-1">清理误建人物</span>
+                      <span className="rounded bg-[var(--nv-surface-2)]/70 px-2 py-1">世界卡与故事卡</span>
+                      <span className="rounded bg-[var(--nv-surface-2)]/70 px-2 py-1">背包物品与世界名</span>
+                    </div>
+                    <p className="mt-2 text-[10px] leading-relaxed text-[var(--nv-text-muted)]">每次先给具体提案，你点「采纳」才会改动存档。</p>
                   </div>
                 )}
                 {messages.map((m) => (

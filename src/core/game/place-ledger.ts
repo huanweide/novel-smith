@@ -79,6 +79,12 @@ export const EMPTY_PLACES: PlaceState = { current: "", known: [], visits: {}, pa
  * 只堵一个入口，下一轮模型再吐一次就复发。
  */
 export const BOOKISH_PLACE_NAME = /(地理|方志|志|图|考|略|录|谱|史|传|记|纪要|通鉴|考据)$/;
+/**
+ * 被硬截出来的“动作宾语”不是地名（2026-12-06 真机）。
+ * 例：「去山北废弃矿洞找师父」曾被切成「山北废弃矿洞找师」。
+ * 只拦明确的“找/救/送/夺 + 人/物”结尾，避免误伤普通地名。
+ */
+const ACTION_FRAGMENT_PLACE = /(?:找师|找师父|找师傅|找师尊|救师父|救母亲|找仇人|寻仇人|送丹药|夺筑基丹|取筑基丹)$/;
 
 /** 地名清洗：去掉「前往/来到/到了」这类动作词和标点，只留名字 */
 export function cleanPlaceName(raw: unknown, max = 24): string {
@@ -89,7 +95,7 @@ export function cleanPlaceName(raw: unknown, max = 24): string {
     .trim()
     .slice(0, max);
   // 书名不当地点：直接返回空，调用方会把空值丢掉
-  if (name && BOOKISH_PLACE_NAME.test(name)) return "";
+  if (name && (BOOKISH_PLACE_NAME.test(name) || ACTION_FRAGMENT_PLACE.test(name))) return "";
   return name;
 }
 
@@ -232,6 +238,13 @@ export interface TravelResult {
 const TRAVEL_VERB = /(去|往|到|回|赶|进|赴|返|走进|进了|回到|赶往|动身|启程)/;
 /** 否定在先：「我不去茶楼」不是移动。宁可漏判，不许把拒绝当成出发 */
 const NEGATED_TRAVEL = /(不|别|没|未|无需|不必)(用|要|想|必|打算)?(去|往|到|回|赶|进|赴|返)/;
+/**
+ * 计划/意愿不等于已经出发（2026-12-06 QA）。
+ * 「等天黑后我要去矿洞」「打算明天回城」只是目标；若直接 travelTo，
+ * 玩家还在原地，地图却已经瞬移。只排除明确的未来/意愿语气；
+ * 「我往门口走」「动身去码头」仍算出发。
+ */
+const PLANNED_TRAVEL = /(?:等(?:天黑|天亮|明日|明天|稍后|一会|一会儿)|待会(?:儿)?|稍后|明天|明日|日后|以后|将来|最终|准备|打算|计划|想要)/;
 
 /**
  * 「玩家这句话是不是在往某处去」——是就返回那个地名，否则空串。
@@ -250,6 +263,7 @@ export function detectTravelIntent(text: string, placeNames: unknown[], current 
   const raw = String(text ?? "");
   if (!raw) return "";
   if (NEGATED_TRAVEL.test(raw)) return "";
+  if (PLANNED_TRAVEL.test(raw)) return "";
   if (!TRAVEL_VERB.test(raw)) return "";
   const here = cleanPlaceName(current);
   const cands = (placeNames || [])

@@ -36,6 +36,8 @@ import type {
   SagaWorldCard,
 } from "./types";
 import { NARRATIVE_CAPS } from "./types";
+import { normalizeFamily } from "../family-life";
+import { normalizeHistory } from "../world-history";
 
 export function emptyLedger(): NarrativeLedger {
   return { version: 1, storylines: [], commitments: [], worldCards: [], chronicle: [], updatedRound: 0 };
@@ -139,6 +141,9 @@ export function normalizeStoryline(raw: unknown): SagaStoryline | null {
     events,
     createdRound: Math.trunc(num(raw.createdRound, 0)),
     updatedRound: Math.trunc(num(raw.updatedRound, 0)),
+    ...(raw.lastAdvancedChapter !== undefined && Number.isFinite(Number(raw.lastAdvancedChapter))
+      ? { lastAdvancedChapter: Math.max(0, Math.trunc(num(raw.lastAdvancedChapter, 0))) }
+      : {}),
     // 明暗与来源（2026-11-29）：老存档没有这两个字段，按"明线 / 引擎自己长"补
     visibility: oneOf(raw.visibility, LINE_VISIBILITIES, "open"),
     origin: oneOf(raw.origin, LINE_ORIGINS, "auto"),
@@ -335,8 +340,23 @@ export function normalizeLedger(raw: unknown): NarrativeLedger {
     commitments,
     worldCards,
     chronicle,
+    ...(Array.isArray(raw.history) ? { history: normalizeHistory(raw.history) } : {}),
+    ...(isObj(raw.director) ? {
+      director: {
+        summary: str(raw.director.summary, 500),
+        pace: oneOf(raw.director.pace, ["slow", "steady", "push"] as const, "steady"),
+        ...(str(raw.director.mainLineId, 100) ? { mainLineId: str(raw.director.mainLineId, 100) } : {}),
+        nextMove: str(raw.director.nextMove, 800),
+        focusCommitmentIds: arr(raw.director.focusCommitmentIds).map((id) => str(id, 100)).filter(Boolean).slice(0, 6),
+        avoid: arr(raw.director.avoid).map((x) => str(x, 200)).filter(Boolean).slice(0, 6),
+        generatedAt: Math.max(0, num(raw.director.generatedAt, 0)),
+        source: raw.director.source === "ai" ? "ai" as const : "rules" as const,
+      },
+    } : {}),
     updatedRound: Math.trunc(num(raw.updatedRound, 0)),
     ...(str(raw.stageKey, 30) ? { stageKey: str(raw.stageKey, 30) } : {}),
+    // 家庭账独立归一化；没有该键的旧账本仍保持 undefined，不额外占空间。
+    ...(isObj(raw.family) ? { family: normalizeFamily(raw.family) } : {}),
   };
 }
 

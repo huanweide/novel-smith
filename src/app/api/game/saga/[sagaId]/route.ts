@@ -182,6 +182,21 @@ export async function GET(_req: Request, { params }: Params) {
         : [],
       // 是否已有可编辑角色卡档案（前端据此在首次进入时弹一次「确认你的角色」）
       hasCharacterSheets: !!saga.characterSheets && Object.keys(saga.characterSheets as object).length > 0,
+      // 右栏体力/精神读当前扮演者的档案；没有档案或没有数值时为 null，
+      // 前端显示“—”，不再用写死的 82/64 假装实时状态。
+      myVitals: (() => {
+        try {
+          const viewer = playAsName || "";
+          const status = viewer ? (saga.characterSheets as any)?.[viewer]?.status : null;
+          return {
+            hp: typeof status?.hp === "number" ? status.hp : null,
+            spirit: typeof status?.spirit === "number" ? status.spirit : null,
+            injury: typeof status?.injury === "string" ? status.injury : "",
+          };
+        } catch {
+          return { hp: null, spirit: null, injury: "" };
+        }
+      })(),
       // 别名定向索引（2026-11-26）：正文点到「老黄」时，只有卡上显式写了 aliases
       // 或「人称老黄」才定向到黄老九；没有证据就原样返回走语义降级，绝不靠字猜。
       // 只吐定向需要的四个字段，不把整张档案塞进详情响应。

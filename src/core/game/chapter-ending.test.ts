@@ -121,6 +121,8 @@ describe("章是停顿，不是全书结束（2026-11-29 用户第 4 条）", ()
     expect(engine).toContain("const nextIndex = (session.sagaChapter?.index ?? 0) + 1;");
     expect(engine).toContain("await prisma.gameSagaChapter.create({");
     expect(engine).toContain("data: { sagaId: session.sagaChapter!.sagaId, index: nextIndex, title: `第${nextIndex}章` },");
+    // 并发 ensure 撞唯一约束时复用已有下一章，不能让收尾失败或另建一章
+    expect(engine).toContain('if (e?.code !== "P2002") throw e;');
     // 收尾里绝不许调开局：那会多烧一次模型，还把玩家从收尾上撬到空白新章
     const start = engine.indexOf("自动备好下一章");
     expect(start).toBeGreaterThan(-1);

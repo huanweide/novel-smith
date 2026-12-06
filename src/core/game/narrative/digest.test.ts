@@ -161,7 +161,8 @@ describe("接线：写完要用上", () => {
 
   it("生成新一章时把往期章纲读出来", () => {
     expect(engine).toContain('status: "archived", digest: { not: "" }');
-    expect(engine).toContain("digestMemorySection(pastDigests, {");
+    // 2026-12-06：往期摘要变量已更名为 digests（含上一章缺纪要时的当场补写兜底）
+    expect(engine).toMatch(/digestMemorySection\((?:pastDigests|digests), \{/);
     // 检索键：脚下这地方 + 在场实体 + 身上物品（不给全量世界卡）
     expect(engine).toContain("...Array.from(entityMap.keys()),");
   });

@@ -244,6 +244,7 @@ export async function GET(req: NextRequest) {
           coLocated, known: ctx.known.includes(withName),
           relation: relationLevel, hasItem: ctx.hasItem, byPlayer: true,
           friends: friendList(ctx.links, me).map((f) => f.name),
+          sheets: ctx.sheets as Record<string, { age?: string | number; gender?: string; sex?: string } | undefined>,
         })
       : [];
 
@@ -355,6 +356,7 @@ export async function POST(req: NextRequest) {
         relation: Number(C.relMap[target]?.level ?? 0),
         hasItem: C.hasItem,
         friends: friendList(links, me).map((f) => f.name),
+        sheets: C.sheets,
       });
     const stateOf = () =>
       targetFor({
@@ -423,6 +425,7 @@ export async function POST(req: NextRequest) {
           byPlayer: true,
           genre: C.skin.genre,
           place: C.places.current || "",
+          sheets: C.sheets as Record<string, { age?: string | number; gender?: string; sex?: string } | undefined>,
         },
       });
 
@@ -823,6 +826,7 @@ export async function POST(req: NextRequest) {
                 relation: act.target === me ? Number(C.relMap[act.npc]?.level ?? 0) : undefined,
                 hasItem: C.hasItem,
                 byPlayer: false,
+                sheets: C.sheets as Record<string, { age?: string | number; gender?: string; sex?: string } | undefined>,
                 place: String((C.sheets[act.npc] as SheetLike | undefined)?.status?.location || C.places.current || ""),
               },
             });
@@ -1051,12 +1055,14 @@ function verbsFor(input: {
   relation: number;
   hasItem: boolean;
   friends: string[];
+  sheets?: Record<string, unknown>;
 }) {
   return listVerbs({
     me: input.me, target: input.target, round: input.round, links: input.links,
     coLocated: input.coLocated, known: input.known,
     relation: input.relation, hasItem: input.hasItem, byPlayer: true,
     friends: input.friends,
+    sheets: input.sheets as Record<string, { age?: string | number; gender?: string; sex?: string } | undefined>,
   }).map((v) => ({
     id: v.verb.id, label: v.verb.label, group: v.verb.group, where: v.verb.where,
     hint: v.verb.hint, allowed: v.allowed, reason: v.reason,

@@ -219,6 +219,20 @@ export function syncRound(previous: NarrativeLedger | null | undefined, sig: Rou
     keyEvents: adopted.added.map((e) => e.title),
     round,
   });
+  // 只有这一轮真的新增主线事件/补全要素，才把“最近推进章”移到本章。
+  // 切换章节、整理面板本身不会让主线看起来前进了。
+  const storylinesWithChapter = storylines.map((line) => {
+    const beforeIds = new Set(base.storylines.find((s) => s.id === line.id)?.events.map((e) => e.id) || []);
+    const hasNewEvent = line.events.some((e) => !beforeIds.has(e.id));
+    const wasEnriched = grow.enriched.includes(line.id);
+    if (!hasNewEvent && !wasEnriched && line.lastAdvancedChapter !== undefined) return line;
+    return {
+      ...line,
+      // 旧线没有章位时从当前章开始观察，不臆测它已经停滞了多少章。
+      lastAdvancedChapter: sig.chapterIndex,
+    };
+  });
+  storylines = storylinesWithChapter;
   const stage = stageOf(sig.chapterIndex, sig.totalChapters);
   // 上轮阶段从账本自取（状态闭环，不要求调用方重复传）；显式传入时以传入为准
   const prevStageKey = sig.prevStageKey || base.stageKey;
@@ -247,6 +261,10 @@ export function syncRound(previous: NarrativeLedger | null | undefined, sig: Rou
       updatedRound: round,
       // 阶段 key 存在账本里（不额外建列），下一轮用来判断是否跨阶段
       stageKey: stage.key,
+      // 家庭账、编年史与导演建议不参与故事线推演，但必须原样带到下一拍，否则会被整份账本覆盖。
+      ...(base.family ? { family: base.family } : {}),
+      ...(base.history ? { history: base.history } : {}),
+      ...(base.director ? { director: base.director } : {}),
     },
     discoveries,
     changed,

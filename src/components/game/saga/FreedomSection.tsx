@@ -37,7 +37,7 @@ interface Props {
   /** 轮次变化时重新拉取（回合结算后处境会变） */
   round: number;
   disabled?: boolean;
-  onAct: (card: ActInput) => void;
+  onAct: (card: ActInput) => void | Promise<boolean>;
   /** 被拦下：原因 + 可点的替代做法 */
   blocked?: { reason: string; alternatives: string[] } | null;
   onDismissBlocked?: () => void;
@@ -104,9 +104,16 @@ export function FreedomSection({
     load();
   }, [load, round]);
 
-  const send = (card: ActInput) => {
+  const send = (card: ActInput, draft?: string) => {
     if (disabled) return;
-    onAct(card);
+    if (draft) setText("");
+    const result = onAct(card);
+    if (draft && result && typeof result.then === "function") {
+      void result.then((accepted) => {
+        // 行动在受理前被拒：恢复刚才那句；玩家已另写内容时不覆盖。
+        if (accepted === false) setText((prev) => (prev.trim() ? prev : draft));
+      });
+    }
   };
 
   if (!sessionId) {
@@ -126,6 +133,7 @@ export function FreedomSection({
       <section className="rounded-xl bg-[var(--nv-surface-2)] px-3 py-2.5">
         <div className="flex items-center gap-1.5">
           <Icon name="mapPin" size={11} className="shrink-0 text-[var(--nv-creative)]" />
+          <span className="shrink-0 text-[9px] tracking-[0.16em] text-[var(--nv-text-tertiary)]">此处</span>
           <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--nv-text-primary)]">
             {where || (scene.present.length > 0 ? `与${scene.present[0]}同处` : "所在不详")}
           </span>
@@ -235,9 +243,9 @@ export function FreedomSection({
             // 组合态的 Enter 是上屏，不是"发送"（否则打括号就把半句甩出去）
             if (shouldSendOnKey(e, composingRef.current) !== "send") return;
             e.preventDefault();
-            if (!text.trim()) return;
-            send({ actionType: "custom", actionText: text.trim() });
-            setText("");
+            if (disabled || !text.trim()) return;
+            const draft = text.trim();
+            send({ actionType: "custom", actionText: draft }, draft);
           }}
           maxLength={300}
           placeholder="或者，你自己写一句…"
@@ -245,9 +253,9 @@ export function FreedomSection({
         />
         <button
           onClick={() => {
-            if (!text.trim()) return;
-            send({ actionType: "custom", actionText: text.trim() });
-            setText("");
+            if (disabled || !text.trim()) return;
+            const draft = text.trim();
+            send({ actionType: "custom", actionText: draft }, draft);
           }}
           disabled={disabled || !text.trim()}
           className="btn-ghost shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] disabled:opacity-40"

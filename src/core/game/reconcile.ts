@@ -1,6 +1,7 @@
 // 游戏模式 —— 前后端对账（纯函数，无服务端依赖，可被客户端组件安全引用）
 
 import type { GameItem, GameEntity, GameOption } from "./types";
+import { isUniqueItem } from "./item-gate";
 
 // 后端 GET /api/game/state 返回的权威摘要（字段子集，兼容性宽松）
 export interface BackendGameSummary {
@@ -32,9 +33,24 @@ export interface ReconciledGameState {
  * 与后端 applyItemChanges 语义一致，但作为纯函数独立存在，避免把服务端 prisma 依赖带入客户端组件。
  * 关键点：绝不原地改写入参（prevItems 或其内部对象），始终返回新数组/新对象，保证 React 不可变更新。
  */
+/**
+ * “主角 / 玩家 / 你”是模型常用的玩家占位符，不是 NPC 名字。
+ * 扮演名为“沈砚”时，旧逻辑把 owner=主角 的物品与沈砚精确比较，导致背包被过滤成 0。
+ * 所有“这是不是我的东西”的前端判断统一走这里；NPC 仍按真实名字隔离。
+ */
+export function isLocalPlayerItem(
+  item: { owner?: string | null },
+  playerName?: string | null,
+): boolean {
+  const owner = String(item?.owner || "").trim();
+  const me = String(playerName || "").trim();
+  if (!owner || owner === "主角" || owner === "玩家" || owner === "你") return true;
+  return !!me && owner === me;
+}
+
 export function applyFrontendItemChanges(
   prevItems: GameItem[],
-  changes: Array<{ operation: string; name: string; quantity?: number; owner?: string }>,
+  changes: Array<{ operation: string; name: string; quantity?: number; owner?: string; category?: string }>,
   newRound: number
 ): GameItem[] {
   const DEFAULT_OWNER = "主角";
@@ -47,11 +63,18 @@ export function applyFrontendItemChanges(
     if (change.operation === "gain") {
       const idx = items.findIndex(match);
       if (idx >= 0) {
-        items = items.map((i, k) =>
-          k === idx
-            ? { ...i, quantity: i.quantity + (change.quantity || 1), owner: i.owner || owner }
-            : i
-        );
+        items = items.map((i, k) => {
+          if (k !== idx) return i;
+          const category = i.category || change.category;
+          return {
+            ...i,
+            // 与后端一致：信物/装备重复获得不叠加，消耗品和货币照常累加。
+            quantity: isUniqueItem(i.name, category)
+              ? Math.max(1, i.quantity)
+              : i.quantity + (change.quantity || 1),
+            owner: i.owner || owner,
+          };
+        });
       } else {
         items = [
           ...items,

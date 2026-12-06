@@ -39,6 +39,63 @@ describe("detectAutoBattle —— 正文里谁打起来就接谁", () => {
     })).toBeNull();
   });
 
+  it("只是远处听到周恒、灰狼并未交战：不能把两个被提及的人拼成战斗", () => {
+    const narrative = "东边传来周恒的嗓音。灰狼在溪边停下，回头看了一眼，转身钻进密林。";
+    expect(detectAutoBattle({
+      narrative,
+      actionType: "custom",
+      actionText: "它若扑上来，我就迎着它的咽喉刺过去；它若带路，我就跟着它。",
+      knownNames: ["周恒", "灰狼"],
+    })).toBeNull();
+  });
+
+  it("没有主角名时，明确写了两人交手仍可接战", () => {
+    expect(detectAutoBattle({
+      narrative: "沈重与谢孤鸣在巷口交手，刀气纵横。",
+      knownNames: ["沈重", "谢孤鸣"],
+    })).toEqual({ left: "沈重", right: "谢孤鸣" });
+  });
+
+  it("否定出手 + 仅观察身边 NPC：不能随便拼出玩家 vs 苏晚晴", () => {
+    expect(detectAutoBattle({
+      narrative: "你按住短匕，贴着树干观察苏晚晴。远处传来脚步声，两个追兵正往这边搜。",
+      actionType: "custom",
+      actionText: "我示意苏晚晴躲到树后，自己按住腰间短匕，先看清来人是谁；对方不靠近，我就不主动出手。",
+      playAsName: "沈砚",
+      knownNames: ["沈砚", "苏晚晴", "周恒"],
+    })).toBeNull();
+  });
+
+  it("“若周恒动手，我就刺向周恒”整句是预案，不能删一半后当成已攻击", () => {
+    expect(detectAutoBattle({
+      narrative: "周恒站在前方，没有再靠近。你按住短匕，等待时机。",
+      actionType: "custom",
+      actionText: "若周恒敢动手，我就刺向周恒，然后带苏晚晴离开。",
+      playAsName: "沈砚",
+      knownNames: ["沈砚", "周恒", "苏晚晴"],
+    })).toBeNull();
+  });
+
+  it("自定义攻击文本里点名周恒：正文只用“你”也能推断玩家 vs 周恒", () => {
+    expect(detectAutoBattle({
+      narrative: "你握紧枯枝冲出去，刺向周恒。他反手扣住你的手腕。",
+      actionType: "custom",
+      actionText: "我握紧枯枝冲出去，刺向周恒握剑的手腕。",
+      playAsName: "沈砚",
+      knownNames: ["沈砚", "周恒", "苏晚晴"],
+    })).toEqual({ left: "沈砚", right: "周恒" });
+  });
+
+  it("点“切磋”也算明确交手意图，目标从行动文本补齐", () => {
+    expect(detectAutoBattle({
+      narrative: "你抱拳示意，周恒拔剑应战。",
+      actionType: "custom",
+      actionText: "想与周恒切磋，点到为止",
+      playAsName: "沈砚",
+      knownNames: ["沈砚", "周恒"],
+    })).toEqual({ left: "沈砚", right: "周恒" });
+  });
+
   it("玩家写了攻击动作但正文没写战斗词：仍按玩家 vs 目标接", () => {
     expect(detectAutoBattle({
       narrative: "沈重侧身避开，顺手扣住他的腕子。",

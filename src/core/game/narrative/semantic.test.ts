@@ -58,6 +58,22 @@ describe("解析：该收的收", () => {
 });
 
 describe("解析：该丢的必须丢（防幻觉）", () => {
+  it("新物品第一次出现且正文有原句证据时放行，但仍须过证据闸", () => {
+    const text = "你把筑基丹方收进怀里，又把储物袋系好。";
+    const raw = "CHANGE|item|筑基丹方|持有者|苏晚晴|沈砚|你把筑基丹方收进怀里";
+    const { changes, rejected } = parseSemanticChanges(raw, { ...scope, items: [] }, text);
+    expect(rejected).toHaveLength(0);
+    expect(changes).toHaveLength(1);
+    expect(changes[0].who).toBe("筑基丹方");
+
+    const fabricated = parseSemanticChanges(
+      "CHANGE|item|轩辕神剑|持有者|苏晚晴|沈砚|你把轩辕神剑收进怀里",
+      { ...scope, items: [] },
+      text,
+    );
+    expect(fabricated.changes).toHaveLength(0);
+  });
+
   it("名字不在清单里 → 丢（模型爱编「某城」「那位大人」）", () => {
     const raw = "CHANGE|place|某城|状态|完好|烧成焦土|火光烧了整夜，天亮时渡口只剩焦木";
     const { changes, rejected } = parseSemanticChanges(raw, scope, narrative);
@@ -272,11 +288,12 @@ describe("注入下一轮：没变过就一个字也不加", () => {
 });
 
 describe("提示词：只读不写，且点明三条判据", () => {
-  it("已知实体分类列出，禁造新名字", () => {
+  it("已知实体分类列出，同时允许有原文证据的新物品", () => {
     const p = buildSemanticPrompt(scope);
     expect(p).toContain("临江渡");
     expect(p).toContain("沈观澜");
-    expect(p).toContain("别造新的");
+    expect(p).toContain("别造正文里没有的");
+    expect(p).toContain("物品例外");
   });
 
   it("点明「明确写了结果」+「整句复制」（措辞从「原样抄一句」改过，测的是同一件事）", () => {

@@ -158,9 +158,13 @@ function SagaGateInner() {
    * 门厅第一眼该给的是"这里怎么进去"，不是"你过去开过多少本"。
    */
   const [showAllSagas, setShowAllSagas] = useState(false);
+  const [sagaQuery, setSagaQuery] = useState("");
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [deriving, setDeriving] = useState(false);
   const [pickedProject, setPickedProject] = useState("");
+  const filteredSagas = sagaQuery.trim()
+    ? (sagas || []).filter((s) => `${s.title} ${s.playAsName || ""}`.toLowerCase().includes(sagaQuery.trim().toLowerCase()))
+    : (sagas || []);
 
   const load = useCallback(async () => {
     try {
@@ -419,9 +423,18 @@ function SagaGateInner() {
           <div className="mb-2.5 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold">你的世界线</h2>
             {sagas && sagas.length > 0 && (
-              <span className="text-[11px] text-[var(--nv-text-muted)]">{sagas.length} 条</span>
+              <span className="text-[11px] text-[var(--nv-text-muted)]">{sagaQuery.trim() ? `${filteredSagas.length} / ${sagas.length}` : sagas.length} 条</span>
             )}
           </div>
+          {(sagas?.length || 0) > 5 && (
+            <input
+              value={sagaQuery}
+              onChange={(e) => setSagaQuery(e.target.value)}
+              placeholder="搜索世界名或扮演者…"
+              aria-label="搜索世界线"
+              className="mb-2 w-full rounded-lg border border-[var(--nv-border-2)] bg-transparent px-3 py-1.5 text-[11px] outline-none placeholder:text-[var(--nv-text-muted)] focus:border-[var(--nv-creative)]/50"
+            />
+          )}
           {sagas === null ? (
             <div className="py-6"><LoadingDots label="读取世界线" /></div>
           ) : sagas.length === 0 ? (
@@ -431,7 +444,7 @@ function SagaGateInner() {
           ) : (
             <>
             <ul className="space-y-2">
-              {(showAllSagas ? sagas : sagas.slice(0, 5)).map((s) => {
+              {(sagaQuery.trim() ? filteredSagas : (showAllSagas ? (sagas || []) : (sagas || []).slice(0, 5))).map((s) => {
                 const played = !!s.playedChapterIndex;
                 return (
                   <li
@@ -476,7 +489,7 @@ function SagaGateInner() {
                 );
               })}
             </ul>
-            {sagas.length > 5 && !showAllSagas && (
+            {sagas.length > 5 && !showAllSagas && !sagaQuery.trim() && (
               <button
                 onClick={() => setShowAllSagas(true)}
                 className="mt-2 w-full rounded-lg border border-dashed border-[var(--nv-border-2)] py-2 text-[11px] text-[var(--nv-text-tertiary)] hover:border-[var(--nv-creative)]/50 hover:text-[var(--nv-text-secondary)]"

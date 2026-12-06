@@ -22,6 +22,8 @@ export type CausalStatus = "planted" | "detected" | "partial" | "done" | "void";
 export interface CausalItem {
   /** 种子 id（有种子时）或伏笔 id（手埋的伏笔没有种子） */
   id: string;
+  /** 对应的五状态伏笔账 id；导演建议/界面反查必须用这个，不能拿种子 id 冒充。 */
+  commitmentId?: string;
   /** 这颗因涉及谁——列表标题用它 */
   subject: string;
   description: string;
@@ -96,6 +98,7 @@ export function collectCausalItems(
     const lineId = s.lineId || c?.lineId;
     items.push({
       id: s.id,
+      ...(c?.id ? { commitmentId: c.id } : {}),
       subject: s.subject,
       description: s.description,
       type: s.type,
@@ -114,6 +117,7 @@ export function collectCausalItems(
     if (!c.description) continue;
     items.push({
       id: c.id,
+      commitmentId: c.id,
       subject: subjectOf(c.description),
       description: stripSeedPrefix(c.description),
       type: "伏笔",

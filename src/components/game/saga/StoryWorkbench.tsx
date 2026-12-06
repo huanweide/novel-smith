@@ -29,6 +29,7 @@ import {
   LINE_STYLE_LABEL,
   LINE_TYPE_LABEL,
   type SagaLineEvent,
+  type SagaStoryline,
   type SagaLineStyle,
 } from "@/core/game/narrative/types";
 import { computeStorylineProgress } from "@/core/game/narrative/storyline";
@@ -40,6 +41,7 @@ import {
   type CausalItem,
 } from "@/core/game/narrative/causal-view";
 import { Empty, LineRow, Sect, useLedger } from "./NarrativePanels";
+import { WorldHistoryPanel } from "./WorldHistoryPanel";
 
 interface Props {
   sagaId: string;
@@ -53,15 +55,25 @@ interface Props {
    * 而不是先落到总纲再让人自己找。
    */
   initialTab?: Tab;
+  /** 把当前故事线变成下一步行动，由主页面统一进入回合/掷骰链路。 */
+  onPursueLine?: (line: SagaStoryline) => void;
+  /** 导演建议只填进行动框，不自动发送；玩家可改写后自己决定。 */
+  onDraftAction?: (text: string) => void;
+  /** 已收束/生成中不能再发行动；按钮必须明确禁用，不能点了没反应。 */
+  pursueDisabled?: boolean;
 }
 
-type Tab = "elements" | "timeline" | "clues" | "causal";
+type Tab = "elements" | "timeline" | "history" | "clues" | "causal";
+// 历史与推进只有一个界面。页签在未选中故事线时也要出现，
+// 否则玩家从书脊「线」进来，会被强制先选一条线才能记古代史。
 const TABS: Array<[Tab, string]> = [
   ["elements", "总纲"],
-  ["timeline", "时间轴"],
+  ["timeline", "主线时间轴"],
+  ["history", "编年史与推进"],
   ["clues", "线索"],
   ["causal", "因果"],
 ];
+const GLOBAL_TABS: Tab[] = ["history", "causal"];
 
 const ELEMENT_LABELS: Record<string, string> = {
   origin: "起因", process: "经过", result: "结果",
@@ -80,7 +92,7 @@ interface Draft {
   beats?: Array<{ title: string; content?: string }>;
 }
 
-export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }: Props) {
+export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab, onPursueLine, onDraftAction, pursueDisabled }: Props) {
   const { data, loading, error, patch } = useLedger(sagaId, refreshKey);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab || "elements");
@@ -146,13 +158,15 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
     }
   };
 
-  const act = async (body: Record<string, unknown>, key: string) => {
+  const act = async (body: Record<string, unknown>, key: string): Promise<boolean> => {
     setBusy(key);
     setErr(null);
     try {
       await patch(body);
+      return true;
     } catch (e: any) {
       setErr(e?.message || "操作失败");
+      return false;
     } finally {
       setBusy(null);
     }
@@ -307,11 +321,15 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
               归入本条线
             </button>
           )}
-          {it.hasSeed && (
-            <button disabled={busy !== null} onClick={() => void closeSeed(it)}>
-              标记已了
-            </button>
-          )}
+          <button
+            disabled={busy !== null}
+            onClick={() => {
+              if (it.hasSeed) void closeSeed(it);
+              else void act({ action: "setCommitment", id: it.id, status: "fulfilled", reason: "玩家在故事线工作台手动标已了" }, `close-${it.id}`);
+            }}
+          >
+            标记已了
+          </button>
         </div>
       )}
     </div>
@@ -397,7 +415,16 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
 
   useEffect(() => {
     if (open && initialTab) setTab(initialTab);
+    if (!open) setSelectedId(null);
   }, [open, initialTab]);
+
+  // 打开就有内容：自动选第一条活跃线，而不是让玩家再点一次左栏。
+  // 从“因果/伏笔”进入时仍落在因果页，因果页本身不依赖选中线。
+  useEffect(() => {
+    if (!open || selectedId || GLOBAL_TABS.includes(tab)) return;
+    const first = sortedOpen.find((line) => line.status === "active") || sortedOpen[0];
+    if (first) setSelectedId(first.id);
+  }, [open, selectedId, tab, sortedOpen]);
 
   useEffect(() => {
     // 换了选中的线就把上一条的填充预览丢掉——否则会把 A 的要素写到 B 上
@@ -494,6 +521,9 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
         <div className="nv-wb-body">
           {/* 左栏：树 + 建线。空态文案照小说工作台 */}
           <aside className="nv-wb-left">
+            <p className="nv-hint" style={{ marginTop: 0 }}>
+              已发生的事会自动归入故事线，续写时作为前情参考。它不是必须完成的任务，也不规定结局。
+            </p>
             {/* 线的走法（2026-11-29）：只决定引擎开新线的门槛，不影响正文 */}
             <div className="nv-wb-style">
               <p className="nv-wb-style-h">线的走法</p>
@@ -621,7 +651,7 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
                       <button
                         disabled={busy !== null}
                         onClick={async () => {
-                          await act({
+                          const ok = await act({
                             action: "createLine",
                             title: d.title,
                             type: d.type,
@@ -632,7 +662,8 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
                             cast: d.cast || [],
                             beats: d.beats || [],
                           }, `d${i}`);
-                          setDrafts((prev) => prev.filter((_, k) => k !== i));
+                          // 写库失败必须保留草稿，否则玩家点「留下」后内容直接消失。
+                          if (ok) setDrafts((prev) => prev.filter((_, k) => k !== i));
                         }}
                       >
                         留下
@@ -647,17 +678,60 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
             )}
           </aside>
 
-          {/* 右栏：未选一句提示；选中后四页签。因果例外——它不依赖选中（见 causalPane） */}
+          {/* 右栏：页签常驻，避免进入全局编年史后找不到返回故事线的路。 */}
           <section className="nv-wb-right">
-            {!selected && tab !== "causal" ? (
-              <div className="nv-wb-pick">请选择左侧故事线以查看详情</div>
-            ) : !selected ? (
+            <div className="nv-wb-tabs">
+              {TABS.map(([k, label]) => (
+                <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
+              ))}
+            </div>
+            {!selected && !GLOBAL_TABS.includes(tab) && (
+              <div className="nv-wb-detail-head">
+                <div className="min-w-0">
+                  <p className="nv-wb-detail-t">剧情工作台</p>
+                  <p className="nv-wb-detail-m">先选一条线看细节，或直接打开世界编年史与因果总账。</p>
+                </div>
+              </div>
+            )}
+            {tab === "history" ? (
+              ledger ? (
+                <WorldHistoryPanel
+                  ledger={ledger}
+                  busy={busy}
+                  pursueDisabled={pursueDisabled}
+                  onSave={act}
+                  onPursue={(text) => {
+                    // 只填草稿，不调用 act / 不发送。主线信息已包含在 text 里，
+                    // 因此没有主线时也能用，不需要伪造一条故事线。
+                    if (onDraftAction) {
+                      onDraftAction(text);
+                      onClose();
+                    }
+                  }}
+                />
+              ) : <Empty text="账本读取中…" />
+            ) : !selected && tab === "causal" ? (
               causalPane
+            ) : !selected && tab === "timeline" ? (
+              <Sect title="主线时间轴" extra="从左侧选择一条线查看细节">
+                <div className="nv-line-overview">
+                  {mains.concat(sides).map((line) => (
+                    <button key={line.id} type="button" onClick={() => { setSelectedId(line.id); setTab("timeline"); }}>
+                      <b>{line.title}</b><em>{LINE_TYPE_LABEL[line.type]} · {line.events.length} 条记录</em>
+                      <p>{line.description || "暂无简述"}</p>
+                    </button>
+                  ))}
+                  {!mains.length && !sides.length && <Empty text="还没有活跃故事线；先从本章行动中自然生长，或在左侧新建一条。" />}
+                </div>
+              </Sect>
+            ) : !selected ? (
+              <div className="nv-wb-pick">请选择左侧故事线以查看详情</div>
             ) : (
               <>
                 <div className="nv-wb-detail-head">
                   <div className="min-w-0">
                     <p className="nv-wb-detail-t">
+                      <button type="button" className="nv-wb-back" onClick={() => { setSelectedId(null); setTab("timeline"); }}>全部主线</button>
                       {selected.title}
                       {selected.visibility === "hidden" && <em>暗</em>}
                     </p>
@@ -666,12 +740,6 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
                       {selected.description ? ` · ${selected.description}` : ""}
                     </p>
                   </div>
-                </div>
-
-                <div className="nv-wb-tabs">
-                  {TABS.map(([k, label]) => (
-                    <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label}</button>
-                  ))}
                 </div>
 
                 {err && <p className="nv-err">{err}</p>}
@@ -703,6 +771,16 @@ export function StoryWorkbench({ sagaId, open, onClose, refreshKey, initialTab }
                       </div>
                     )}
                     <div className="nv-wb-acts">
+                      <button onClick={() => setTab("history")}>编年史与推进节奏</button>
+                      {selected.status === "active" && onPursueLine && (
+                        <button
+                          disabled={busy !== null || pursueDisabled}
+                          onClick={() => onPursueLine(selected)}
+                          title={pursueDisabled ? "本章已收束或正在生成，暂时不能继续行动；请回到可游玩章节" : "从当前处境推进这条线；只给方向，不强迫角色按大纲走"}
+                        >
+                          顺着这条线走一步
+                        </button>
+                      )}
                       {selected.status === "active" && (
                         <button disabled={fillBusy || busy !== null} onClick={() => void genFill()}>
                           {fillBusy ? "正在补…" : "AI 补全本条线"}

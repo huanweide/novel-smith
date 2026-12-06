@@ -11,7 +11,8 @@
 import { prisma } from "@/lib/prisma";
 import { buildScene, isGenericName, namesOf, type SceneBundle, type SceneThread } from "@/core/game/scene";
 import { buildSagaMap, type SagaMap } from "@/core/game/saga-map";
-import { parseExtensions } from "@/core/game/session-extensions";
+import { causalityOnly, parseExtensions } from "@/core/game/session-extensions";
+import { mergeSeeds } from "@/core/game/causality-ledger";
 import type { NarrativeMode } from "@/core/game/jev";
 /**
  * 书名 / 卷名不是地方——判据的正本在 core/game/place-ledger（所有地名写入都要过那道闸），
@@ -79,6 +80,8 @@ export async function loadScene(sessionId: string, opts: { focus?: string } = {}
             gameTime: true,
             knownLocations: true,
             characterSheets: true,
+            // 玩家在「伏」里手记的因写在游戏本总账，不在本章 extensions。
+            causality: true,
             sourceSnapshot: true,
             relations: true,
           },
@@ -171,10 +174,12 @@ export async function loadScene(sessionId: string, opts: { focus?: string } = {}
         : [];
     const snapNames: string[] = namesOf(snap?.characters);
 
-    const threads: SceneThread[] = [
-      ...ext.causality.filter((s) => !s.triggered).map((s) => ({ text: s.description || s.subject, subject: s.subject, risk: true })),
-      ...ext.goals.filter((g) => !g.done).map((g) => ({ text: g.text, risk: false })),
-    ];
+    // 只把未了因果放进「可追的事」。自由目标在下方「想去的方向」单独管理，
+    // 两处都出一张牌会重复占位置，而且目标的完成/删除只能在目标区操作。
+    // 必须与提示词同口径合并 saga 总账和本章种子，否则手记的因在「自」里没有追查牌。
+    const threads: SceneThread[] = mergeSeeds(causalityOnly(saga?.causality), ext.causality)
+      .filter((s) => !s.triggered)
+      .map((s) => ({ text: s.description || s.subject, subject: s.subject, risk: true }));
 
     /**
      * 书名 / 卷名不是地方（2026-11-28 真机）：世界书里写着「九域三十六州地理」，

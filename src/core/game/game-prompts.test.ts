@@ -10,6 +10,7 @@ import {
   rollTier,
   buildRollDirective,
   cleanOwnerTag,
+  sanitizeGameNarrative,
 } from "./game-prompts";
 import { syncRound } from "./narrative/sync";
 import { buildNarrativeContext } from "./narrative/context";
@@ -19,6 +20,30 @@ import { causalityOnly } from "./session-extensions";
 import type { GameActionInput, GameSessionContext } from "./types";
 
 // 验证游戏模式「背包物品归属」解析：CI| 格式带归属者字段。
+describe("游戏正文清洗", () => {
+  it("删除孤立 think 闭合标签与完整思考块", () => {
+    expect(sanitizeGameNarrative("前段。</think>后段。")).toBe("前段。后段。");
+    expect(sanitizeGameNarrative("前段。<think>草稿</think>后段。")).toBe("前段。后段。");
+  });
+  it("parseGameOutput 落库正文不含 think 标签", () => {
+    const out = parseGameOutput("你站起来。</think>你走向洞口。");
+    expect(out.narrative).not.toContain("think");
+    expect(out.narrative).toContain("你走向洞口");
+  });
+  it("FAMILY 双修标记被解析且从正文清除，不报告怀孕结果", () => {
+    const out = parseGameOutput([
+      "灯下两人相对而坐。",
+      "FAMILY|dual|completed|苏晚晴",
+      "【情节进度：8%】",
+      "RESULT|未定|这一步还在继续",
+      "BEAT|两人独处调息",
+    ].join("\n"));
+    expect(out.familyMarks).toEqual([{ kind: "dual", outcome: "completed", target: "苏晚晴" }]);
+    expect(out.narrative).toContain("灯下两人相对而坐");
+    expect(out.narrative).not.toContain("FAMILY|");
+  });
+});
+
 describe("parseGameOutput —— 背包物品归属", () => {
   const raw = `huanweide握紧龙髓石，目光扫过潮痕尽头。
 ===角色物品变动===

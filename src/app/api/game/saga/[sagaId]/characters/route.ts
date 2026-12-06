@@ -19,6 +19,8 @@ import { getApprovedCharacters } from "@/lib/approved-cards";
 import { admissionReason, looksLikePersonName, shouldAdmitCard, sortRoster } from "@/core/game/character-admission";
 import { dedupeRoster } from "@/core/game/semantic-identity";
 import { normalizeWorldSettings } from "@/core/game/npc-line";
+import { readNarrative, writeEnvelope, envelopeSeeds } from "@/core/game/narrative/ledger";
+import { normalizeFamily } from "@/core/game/family-life";
 
 type Params = { params: Promise<{ sagaId: string }> };
 
@@ -32,6 +34,10 @@ export interface CharacterSheet {
   role?: string;          // 身份 / 职业
   title?: string;         // 头衔 / 称号
   age?: string;
+  /** 性别由玩家明确填写；用于双修资格、孕育与亲属称谓。 */
+  gender?: string;
+  /** 家庭系统写入的只读关联：孩子 id、双亲、出生日与成长阶段。 */
+  family?: { childId?: string; parents?: string[]; birthDay?: number; stage?: string; age?: number; avatarKey?: string; avatarVersion?: number };
   /**
    * 势力 / 门派 / 阵营（2026-11-27）：他在哪一边。
    * 不是"职业"——铁匠是职业，漕帮是他跟谁一伙。
@@ -251,7 +257,7 @@ export async function PATCH(req: Request, { params }: Params) {
     const renameTo = typeof body.renameTo === "string" ? body.renameTo.trim() : "";
     const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
 
-    const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { characterSheets: true, playAsName: true, sourceSnapshot: true } });
+    const saga = await prisma.gameSaga.findUnique({ where: { id: sagaId }, select: { characterSheets: true, playAsName: true, sourceSnapshot: true, causality: true } });
     if (!saga) return NextResponse.json({ error: "游戏本不存在" }, { status: 404 });
 
     const all: Record<string, any> =
@@ -296,11 +302,56 @@ export async function PATCH(req: Request, { params }: Params) {
     const prev = all[nextName] || { name: nextName };
     // 深合并 status / relations 之外的浅字段；abilities 整体替换（表单提交数组）
     const next: any = { ...prev, ...patch, name: nextName };
+    // 孩子改名后同步家庭账；信封与角色卡在下面同一次 update 写入，避免两次写同一行互相覆盖。
+    let nextCausality: unknown;
+    if (nextName !== name) {
+      try {
+        const ledger = readNarrative(saga.causality);
+        const family = normalizeFamily(ledger.family);
+        let familyChanged = false;
+        if (next.family?.childId) {
+          const child = family.children.find((c) => c.id === next.family.childId);
+          if (child) {
+            child.name = nextName;
+            child.named = true;
+            familyChanged = true;
+          }
+        }
+        // 父母/道侣改名后，家庭账不能继续显示旧名；只改结构化姓名与亲属事件，
+        // 不重写玩家/AI 保存的整段章节摘要。
+        for (const child of family.children) {
+          if (child.mother === name) { child.mother = nextName; familyChanged = true; }
+          if (child.parents.includes(name)) {
+            child.parents = child.parents.map((p) => p === name ? nextName : p) as [string, string];
+            familyChanged = true;
+          }
+        }
+        for (const pregnancy of family.pregnancies) {
+          if (pregnancy.mother === name) { pregnancy.mother = nextName; familyChanged = true; }
+          if (pregnancy.parents.includes(name)) {
+            pregnancy.parents = pregnancy.parents.map((p) => p === name ? nextName : p) as [string, string];
+            familyChanged = true;
+          }
+        }
+        for (const attempt of family.attempts) {
+          if (attempt.mother === name) { attempt.mother = nextName; familyChanged = true; }
+          if (attempt.parents.includes(name)) {
+            attempt.parents = attempt.parents.map((p) => p === name ? nextName : p) as [string, string];
+            familyChanged = true;
+          }
+        }
+        if (familyChanged) {
+          nextCausality = writeEnvelope(saga.causality, envelopeSeeds(saga.causality), { ...ledger, family });
+        }
+      } catch {
+        // 家庭账损坏时不阻塞角色卡改名。
+      }
+    }
     if (patch.status && typeof patch.status === "object") {
       next.status = { ...(prev.status || {}), ...patch.status };
     }
     // 只允许白名单字段，避免前端误传覆盖内部字段
-    const allowed = ["role", "title", "age", "faction", "realm", "appearance", "personality", "speech", "background",
+    const allowed = ["role", "title", "age", "gender", "faction", "realm", "appearance", "personality", "speech", "background",
       "abilities", "status", "relations", "notes", "isPlayer",
       // 三行人格锚与长期记忆（2026-11-23）：决定"他是不是他本人"
       "core", "memory", "memoryRound",
@@ -313,6 +364,8 @@ export async function PATCH(req: Request, { params }: Params) {
       // 他这一世（2026-11-27）：引擎写，正文与章节名
       "chapters",
       "dead", "exitRound", "revealed", "avatarVersion", "marked", "relationNote", "aliases",
+      // 家庭关联由家庭账维护；普通编辑必须原样保留，否则头像会退化为普通角色名存储。
+      "family",
       // 换视角时旧好感账归档到这张卡（2026-11-26）：{ [viewer]: RelationMap }
       "viewRelations"];
     const cleaned: any = { name: nextName, updatedAt: new Date().toISOString() };
@@ -327,6 +380,7 @@ export async function PATCH(req: Request, { params }: Params) {
         ...(nextName !== name ? { sourceSnapshot: JSON.stringify(snapshot) } : {}),
         // 改名时若改的正是当前扮演者，扮演视角跟着搬——否则下一轮还在找旧名字
         ...(nextName !== name && saga.playAsName === name ? { playAsName: nextName } : {}),
+        ...(nextCausality ? { causality: nextCausality as any } : {}),
       },
       select: { characterSheets: true, playAsName: true },
     });

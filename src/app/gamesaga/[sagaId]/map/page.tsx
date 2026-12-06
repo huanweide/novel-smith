@@ -22,7 +22,10 @@ import { SagaMapFull } from "@/components/game/saga/SagaMapFull";
 interface ChapterLite {
   index: number;
   status: string;
-  sessions: Array<{ id: string; status: string; updatedAt: string }>;
+  sessions?: Array<{ id: string; status: string; updatedAt: string }>;
+  sessionId?: string | null;
+  sessionStatus?: string | null;
+  sessionUpdatedAt?: string | null;
 }
 
 export default function SagaMapPage() {
@@ -51,9 +54,18 @@ export default function SagaMapPage() {
         const saga = d?.saga || d;
         setSagaTitle(String(saga?.title || ""));
         const chapters: ChapterLite[] = Array.isArray(saga?.chapters) ? saga.chapters : [];
-        const rows = chapters.flatMap((c) =>
-          (c.sessions || []).map((s) => ({ ...s, chapterStatus: c.status }))
-        );
+        // 详情接口把最近一局拍平成 sessionId/sessionStatus/...，不再返回 sessions 数组；
+        // 这里兼容新旧两种结构，否则无 ?session= 的地图入口永远误判“没开过局”。
+        const rows = chapters.flatMap((c) => {
+          const list = Array.isArray(c.sessions) ? c.sessions : [];
+          if (list.length) return list.map((s) => ({ ...s, chapterStatus: c.status }));
+          return c.sessionId ? [{
+            id: c.sessionId,
+            status: c.sessionStatus || "active",
+            updatedAt: c.sessionUpdatedAt || "",
+            chapterStatus: c.status,
+          }] : [];
+        });
         const live = rows.filter((s) => s.chapterStatus !== "archived" && s.status !== "archived");
         const pick =
           live.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))[0] ||

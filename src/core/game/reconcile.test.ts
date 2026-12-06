@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyFrontendItemChanges,
+  isLocalPlayerItem,
   reconcileFromSummary,
   type BackendGameSummary,
 } from "./reconcile";
@@ -29,6 +30,24 @@ describe("applyFrontendItemChanges —— 背包变动对账", () => {
     expect(out).toHaveLength(1);
     expect(out[0].quantity).toBe(3);
     expect(out[0].owner).toBe("主角");
+  });
+
+  it("任务信物重复获得/归还不叠加，消耗品仍可累加", () => {
+    const prev = [item({ name: "青岚宗内门令牌", quantity: 1, category: "quest", owner: "主角" })];
+    const out = applyFrontendItemChanges(prev, [{ operation: "gain", name: "青岚宗内门令牌", quantity: 1, owner: "主角" }], 4);
+    expect(out[0].quantity).toBe(1);
+    const pills = applyFrontendItemChanges(
+      [item({ name: "疗伤丹", quantity: 1, category: "consumable", owner: "主角" })],
+      [{ operation: "gain", name: "疗伤丹", quantity: 1, owner: "主角" }],
+      4,
+    );
+    expect(pills[0].quantity).toBe(2);
+    const talismans = applyFrontendItemChanges(
+      [item({ name: "符箓", quantity: 1, category: "quest", owner: "主角" })],
+      [{ operation: "gain", name: "符箓", quantity: 2, owner: "主角" }],
+      4,
+    );
+    expect(talismans[0].quantity).toBe(3);
   });
 
   it("consume：数量递减，归零即从背包移除", () => {
@@ -83,6 +102,15 @@ describe("applyFrontendItemChanges —— 背包变动对账", () => {
     const mate = out.find((i) => i.owner === "队友A");
     expect(hero?.quantity).toBe(1);
     expect(mate?.quantity).toBe(1);
+  });
+
+  it("扮演者有真实姓名时，主角/玩家/你仍是玩家物品的历史占位 owner", () => {
+    expect(isLocalPlayerItem({ owner: "主角" }, "沈砚")).toBe(true);
+    expect(isLocalPlayerItem({ owner: "玩家" }, "沈砚")).toBe(true);
+    expect(isLocalPlayerItem({ owner: "你" }, "沈砚")).toBe(true);
+    expect(isLocalPlayerItem({ owner: undefined }, "沈砚")).toBe(true);
+    expect(isLocalPlayerItem({ owner: "沈砚" }, "沈砚")).toBe(true);
+    expect(isLocalPlayerItem({ owner: "苏晚晴" }, "沈砚")).toBe(false);
   });
 
   it("不可变：不原地改写入参数组与内部对象", () => {

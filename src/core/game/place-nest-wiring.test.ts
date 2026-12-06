@@ -182,7 +182,8 @@ describe("前置地理骨架的接线", () => {
 
   it("建本页能填，也能从「地理据点」卡里认出来", () => {
     expect(setup).toContain("const [geoChain, setGeoChain] = useState(\"\");");
-    expect(setup).toContain("buildSagaPayload(adopted, { title, geoChain })");
+    expect(setup).toContain("buildSagaPayload(adopted, {");
+    expect(setup).toContain("geoChain,");
     expect(worldSetup).toContain("const typedChain = String(opts.geoChain || \"\").trim();");
     expect(worldSetup).toContain("...(geoChain ? { geoChain } : {})");
   });

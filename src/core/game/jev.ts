@@ -93,11 +93,15 @@ function norm(s: string): string {
  *   · "去去去去"这类重复字：不是地名，是玩家在乱敲；
  *   · 抽出来的词里还含着动词（"到去"）：说明断句不可信。
  */
-export function extractDestination(text: string, known: string[]): string {
+export function extractDestination(text: string, known: string[], knownOnly = false): string {
   const t = norm(text);
   if (!t) return "";
   const hit = known.find((k) => k && t.includes(k));
   if (hit) return hit;
+  // 地点账登记只接受已知地名（knownOnly=true）：不能把“去山北矿洞找师父”
+  // 硬截成“山北废弃矿洞找师”。JEV 的可达性拦截仍沿用下面的未知地名猜测，
+  // 否则老调用方会因为抽不出目的地而失去“不认识的地方不许去”的闸门。
+  if (knownOnly) return "";
   const m = t.match(/(?:去|前往|赶往|返回|回到|动身去|启程去)([\u4e00-\u9fa5]{2,8})/);
   if (!m) return "";
   const dest = m[1];

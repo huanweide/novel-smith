@@ -43,6 +43,7 @@ import { canDissolve, dissolveEffect } from "./bond-law";
 import { canMail, sendLetter, type Letter } from "./world-mail";
 import { openThread, pushOutgoing, type RemoteThread, type ThreadIntent } from "./world-inbox";
 import { appendEvents, type EventImportance, type EventScope, type WorldEvent } from "./world-events";
+import { gateDualCultivation } from "./family-life";
 
 // ── 一、关系性质（亲疏）：与「能不能传音」分开 ──────────────────────────────
 
@@ -206,6 +207,10 @@ export type SocialVerbId =
   | "ally"
   /** 示警（远程可递） */
   | "warn"
+  /** 双修 / 道侣亲密（当面、成年、自愿；含蓄留白，结果交给正文与家庭账） */
+  | "dual"
+  /** 家庭：查看孕期、孩子与年龄（不发起社交行为） */
+  | "family"
   /** 授业 / 请教（当面，师徒或高好感） */
   | "teach";
 
@@ -338,6 +343,16 @@ export const SOCIAL_VERBS: Record<SocialVerbId, SocialVerb> = {
     relation: [4, 10],
     hint: "教他一手，或者向他请教。师徒与高好感才谈得上",
   },
+  dual: {
+    id: "dual", label: "双修", group: "关系", where: "here",
+    relation: [3, 8],
+    hint: "仅限成年、自愿的道侣；亲密场景含蓄留白，是否有孕由后续剧情与家庭账确认",
+  },
+  family: {
+    id: "family", label: "家室", group: "关系", where: "either",
+    relation: [0, 0],
+    hint: "查看道侣、孕期、孩子年龄与成长阶段",
+  },
 };
 
 export const SOCIAL_VERB_LIST: SocialVerb[] = Object.values(SOCIAL_VERBS);
@@ -370,6 +385,8 @@ export interface SocialContext {
   genre?: string;
   /** 此刻所在地（行动账要记「在哪儿动的手」） */
   place?: string;
+  /** 双方人物卡摘要：双修必须核对成年与性别，不能只凭名字或外观猜测。 */
+  sheets?: Record<string, { age?: string | number; gender?: string; sex?: string } | undefined>;
   /**
    * NPC 自己的门路（2026-11-28）。
    *
@@ -465,6 +482,18 @@ export function gateSocial(id: SocialVerbId, ctx: SocialContext): VerbAvailabili
     const okBond = bond === "master" || bond === "disciple" || bond === "peer";
     if (!okBond) return fail("交情还不到能教/能请教的地步（好感 20 以上或师徒同门）");
   }
+  if (id === "dual") {
+    const bond = findLink(ctx.links, me, target)?.bond;
+    if (bond !== "lover") return fail("只有已结为道侣的成年双方才能双修");
+    const a = ctx.sheets?.[me];
+    const b = ctx.sheets?.[target];
+    const g = gateDualCultivation(
+      { name: me, age: a?.age, gender: a?.gender || a?.sex },
+      { name: target, age: b?.age, gender: b?.gender || b?.sex },
+    );
+    if (!g.ok) return fail(g.reason);
+  }
+  if (id === "family") return { verb, allowed: true, reason: "" };
   return { verb, allowed: true, reason: "" };
 }
 
@@ -505,6 +534,8 @@ export interface SocialCallState {
   place?: string;
   /** NPC 自有门路（见 `SocialContext.npcBond`）：只由引擎在两边都不是玩家时给 */
   npcBond?: boolean;
+  /** 双方人物卡摘要：双修核对成年与性别。 */
+  sheets?: Record<string, { age?: string | number; gender?: string; sex?: string } | undefined>;
 }
 
 export interface SocialCallInput {
@@ -638,6 +669,7 @@ export function runSocialCall(input: SocialCallInput): SocialCallResult {
     friends: st.friends,
     genre: st.genre,
     ...(st.npcBond ? { npcBond: true } : {}),
+    sheets: st.sheets,
   });
   if (!gate.allowed) {
     return {

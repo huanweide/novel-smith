@@ -16,6 +16,7 @@
  */
 
 import type { CausalitySeed, CausalityType, DeclaredFact, PlayerGoal } from "./types";
+import type { FamilyLedger } from "./narrative/types";
 import { CAUSALITY_TYPES } from "./causality-ledger";
 import { normalizeClock, type WorldClock } from "./world-clock";
 import { normalizeAssets, type PlaceAsset } from "./world-places";
@@ -75,7 +76,7 @@ export interface GameExtensions {
    * 没有它的话，删掉 gameState 只能回滚正文与背包，时钟/地点却停在未来——
    * 玩家撤回一轮，书口还显示「第三日 · 暮」，就是记忆里挂账的那条假撤销。
    */
-  worldHistory?: Record<string, { clock?: WorldClock; places?: PlaceState }>;
+  worldHistory?: Record<string, { clock?: WorldClock; places?: PlaceState; family?: FamilyLedger }>;
   /**
    * 世界事件簿：推演出来、**已经成真**的世界事实（notable 及以上）。
    * 2026-11-17 用户定调：推演的不是预言。宗门被屠光了，玩家走到那儿，正文必须知道。
@@ -487,15 +488,16 @@ function normalizeSim(raw: unknown): WorldSimState {
   return { tick: Math.max(0, toInt(o.tick, 0)), factions, consequences, relations };
 }
 
-function normalizeWorldHistory(raw: unknown): Record<string, { clock?: WorldClock; places?: PlaceState }> {
+function normalizeWorldHistory(raw: unknown): Record<string, { clock?: WorldClock; places?: PlaceState; family?: FamilyLedger }> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out: Record<string, { clock?: WorldClock; places?: PlaceState }> = {};
+  const out: Record<string, { clock?: WorldClock; places?: PlaceState; family?: FamilyLedger }> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(-200)) {
     if (!/^\d{1,5}$/.test(k) || !v || typeof v !== "object" || Array.isArray(v)) continue;
     const o = v as Record<string, unknown>;
     out[k] = {
       ...(o.clock !== undefined ? { clock: normalizeClock(o.clock) } : {}),
       ...(o.places !== undefined ? { places: normalizePlaces(o.places) } : {}),
+      ...(o.family !== undefined ? { family: o.family as FamilyLedger } : {}),
     };
   }
   return out;
@@ -591,8 +593,9 @@ export function mergeExtensions(latestRaw: unknown, patch: Partial<GameExtension
  * 说话方式」全存在 GameSession.extensions 里——换章就清零。玩家上一章跟老黄出生入死，
  * 下一章他像刚认识你；说好的话不算数；加过的传音也没了。
  *
- * 这里只搬「属于人、属于关系」的那部分；**不搬**地点账 / 世界推演态 / 本章因果种子
- * （那些是章节内的事，跨章搬会把上一章的位置和局势带歪）。
+ * 这里搬「属于人、属于关系」的部分、玩家目标/既定事实，以及时钟 / 地点等连续世界事实；
+ * **不搬**世界推演态 / 本章因果种子 / 按回合的 worldHistory（那些是章节内的事）。
+ * 因果种子走 GameSaga 总账继承，不能在这里再复制一份，否则下一章会重复注入。
  * 只从上一个会话读一次，之后两边各走各的。
  */
 export function inheritCrossChapterMemory(raw: unknown): Partial<GameExtensions> {
@@ -610,10 +613,21 @@ export function inheritCrossChapterMemory(raw: unknown): Partial<GameExtensions>
     threads: tail(ext.threads, 20),
     // 传音关系是"人"的资产，不是本章的：不加回去，下一章连话都递不出去
     links: ext.links || [],
+    // 玩家亲自立下的目标与世界事实属于「这个人、这本书」，不是本章临时状态。
+    // 旧版漏带，导致换章后目标从界面和提示词里同时消失。
+    goals: ext.goals || [],
+    declaredFacts: ext.declaredFacts || [],
     // 玩家写的说话方式/叙事语气是全局偏好，必须跟着走
     ...(ext.voicePrompt ? { voicePrompt: ext.voicePrompt } : {}),
     // 世界发生过的事（宗门被屠这种）跨章仍该被角色记得
     worldEvents: tail(ext.worldEvents, 60),
+    /**
+     * 时钟与地点是世界事实，不是“本章局势”（2026-12-06 QA-20）。
+     * 旧实现刻意不搬，导致第 2 章从第 1 日晨重新开始、地图只剩新开场的一棵树。
+     * 这里只搬当前值与长期地点档案；worldHistory 不搬——每章回退快照必须从自己的第 1 轮记。
+     */
+    ...(ext.clock ? { clock: normalizeClock(ext.clock) } : {}),
+    ...(ext.places ? { places: normalizePlaces(ext.places) } : {}),
   };
 }
 

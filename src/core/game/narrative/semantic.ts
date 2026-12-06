@@ -18,6 +18,7 @@
 
 import { MAX_PLACE_STATES, type PlaceMood, type PlaceState } from "../place-ledger";
 import { normalizeAppearance, type ItemAppearance } from "../item-cards";
+import { classifyLoot } from "../item-gate";
 
 export type SemanticKind = "place" | "person" | "item" | "faction";
 
@@ -99,11 +100,15 @@ export function buildSemanticPrompt(scope: SemanticScope): string {
 
 只读，不写。不评价文笔，不补写正文里没有的事，不推测后文。
 
-## 已知实体（只认这些名字，别造新的）
+## 已知实体（优先认这些名字，别造正文里没有的）
 人：${list(scope.people)}
 地：${list(scope.places)}
 物：${list(scope.items)}
 势：${list(scope.factions)}
+
+物品例外：如果某件物品在本轮正文里第一次出现，且明确发生了易手、被玩家收下/收入怀中，
+即使它不在上面的“物”清单里，也必须写一条 item 变更；名字必须从正文原样复制。
+只是被提到、看见、对话中说起，没有明确归属变化的，不要写。
 
 ## 输出格式（行首顶格，一行一条；没有变化就只写 NONE）
 CHANGE|类别|谁|哪个方面|之前|之后|正文原句
@@ -262,7 +267,19 @@ export function parseSemanticChanges(
         who.length >= 2 &&
         who.length <= 12 &&
         stripMarks(narrative).includes(stripMarks(who));
-      if (!freshFaction) {
+      /**
+       * 新物品放行（2026-12-06 QA-19）：丹方、令牌往往在这一轮才第一次出现，
+       * 若只认旧物品清单，模型即使抄了原句，也会因 unknown 被丢弃。
+       * 仍要求名字短、不是枯枝杂草、且字面出现在正文；是否入背包由后续
+       * “持有者明确转为玩家”规则决定，不会把提到的所有东西都塞进包里。
+       */
+      const freshItem =
+        kind === "item" &&
+        who.length >= 2 &&
+        who.length <= 20 &&
+        classifyLoot(who) === "item" &&
+        stripMarks(narrative).includes(stripMarks(who));
+      if (!freshFaction && !freshItem) {
         // 名字不在清单里，正文里也没有 = 大概率是模型顺手编的（"某城""那位大人"）
         rejected.push({ line: t, reason: "unknown" });
         continue;

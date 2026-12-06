@@ -5,6 +5,8 @@ import { classifyError } from "@/lib/api-error";
 import { normalizeClock } from "@/core/game/world-clock";
 import { normalizePlaces } from "@/core/game/place-ledger";
 import { mergeExtensions, type GameExtensions } from "@/core/game/session-extensions";
+import { readNarrative, writeEnvelope, envelopeSeeds } from "@/core/game/narrative/ledger";
+import { normalizeFamily } from "@/core/game/family-life";
 
 // PATCH /api/game/state —— 正文编辑（游戏本内直接修改某一轮叙事）
 // 入参：{ sessionId, round, narrative }
@@ -51,6 +53,9 @@ export async function PATCH(req: NextRequest) {
         currentRound: summary.currentRound,
         totalWords: summary.totalWords,
         plotProgress: summary.plotProgress,
+        // 刷新/重进章节时前端靠这两个字段恢复世界层；漏传会把已抵达的位置重置成“所在未详”。
+        clock: summary.clock,
+        places: summary.places,
         items: summary.items,
         entities: summary.entities,
         narrative: summary.allNarrative,
@@ -145,6 +150,39 @@ export async function DELETE(req: NextRequest) {
       where: { id: sessionId },
       data: { currentRound, totalWords, plotProgress, extensions: rolledExt as any },
     });
+
+    // 家庭账随正文一起回退：恢复到目标轮次的 worldHistory 快照。
+    // 旧快照没有 family 字段时不猜、不清，避免误删老存档的家庭记录。
+    const familySnapshot = snap?.family ? normalizeFamily(snap.family) : null;
+    if (familySnapshot && session.sagaId) {
+      const saga = await prisma.gameSaga.findUnique({
+        where: { id: session.sagaId },
+        select: { causality: true, characterSheets: true },
+      });
+      if (saga) {
+        const ledger = readNarrative(saga.causality);
+        const envelope = writeEnvelope(saga.causality, envelopeSeeds(saga.causality), {
+          ...ledger,
+          family: familySnapshot,
+        });
+        const sheets = saga.characterSheets && typeof saga.characterSheets === "object" && !Array.isArray(saga.characterSheets)
+          ? { ...(saga.characterSheets as Record<string, any>) }
+          : {};
+        // 只把仍存在的孩子卡恢复到快照年龄/阶段；不删除撤回轮之后由玩家创建或编辑的人物。
+        for (const child of familySnapshot.children) {
+          if (!child.name || !sheets[child.name]) continue;
+          sheets[child.name] = {
+            ...sheets[child.name],
+            age: String(child.age),
+            family: { ...(sheets[child.name].family || {}), stage: child.stage, age: child.age },
+          };
+        }
+        await prisma.gameSaga.update({
+          where: { id: session.sagaId },
+          data: { causality: envelope as any, characterSheets: sheets },
+        });
+      }
+    }
     // P1：返回重算后的全量会话摘要，供前端整体 setState 覆盖（与 rollback 后权威态一致）
     const summary = {
       currentRound,
@@ -224,6 +262,9 @@ export async function GET(req: NextRequest) {
         currentRound: summary.currentRound,
         totalWords: summary.totalWords,
         plotProgress: summary.plotProgress,
+        // 刷新/重进章节时前端靠这两个字段恢复世界层；漏传会把已抵达的位置重置成“所在未详”。
+        clock: summary.clock,
+        places: summary.places,
         items: summary.items,
         entities: summary.entities,
         narrative: summary.allNarrative,

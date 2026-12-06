@@ -283,6 +283,7 @@ export interface GameSessionContext {
   playerExpSection?: string;
   /** 章序元数据，供结算时的 syncRound 记编年 / 算阶段（避免重复查库） */
   sagaMeta?: {
+    /** 叙事内部统一使用 0 基章序：数据库第 1 章在这里是 0。 */
     chapterIndex: number;
     chapterTitle: string;
     totalChapters: number;

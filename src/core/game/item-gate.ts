@@ -16,6 +16,27 @@
  * 保守原则：拿不准的一律**放行**。宁可多收一件，不可把剧情关键道具吞掉。
  */
 
+/**
+ * 物品名归一：模型常把“筑基丹方”写成“筑基丹丹方”（把“丹”和“丹方”叠在一起）。
+ * 只处理这一种明确重复，不做近义词合并，避免把两种丹药强行并成一件。
+ */
+export function normalizeItemName(raw: unknown): string {
+  const name = String(raw ?? "").trim();
+  return name.replace(/^(.+丹)丹方$/u, "$1方");
+}
+
+/** 任务信物与装备默认按“件”持有，同一件归还/重复上报不能把数量刷成 2。 */
+export function isUniqueItemCategory(category?: string): boolean {
+  // 任务类里也有可消耗的符纸、符箓、丹药；不能只因归到 quest 就禁止叠加。
+  return category === "equipment";
+}
+
+/** 任务信物即使被归到 quest，也按唯一物品处理；符纸/令牌之外的任务消耗品仍可堆叠。 */
+export function isUniqueItem(name: string, category?: string): boolean {
+  if (isUniqueItemCategory(category)) return true;
+  return category === "quest" && /(?:令牌|腰牌|玉牌|铜牌|印|玺|钥|残页|手札|密信|书信|名册|契约|地图)$/u.test(String(name || "").trim());
+}
+
 export type LootKind = "item" | "title" | "trinket";
 
 /** 无价值杂物（精确匹配，不做模糊，避免误杀"桃木枝"这类法器） */

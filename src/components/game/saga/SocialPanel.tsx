@@ -108,7 +108,7 @@ interface ExpandedProcess {
  * 所以点一下等于替玩家写下这一句，结果（见不到、被拒、被暴打）全在正文里。
  */
 const NARRATED_VERBS = new Set([
-  "spar", "fight", "kill", "gift", "escort", "dissolve", "post", "mail",
+  "spar", "fight", "kill", "gift", "escort", "dissolve", "post", "mail", "dual",
 ]);
 
 /**
@@ -130,6 +130,8 @@ function actedLine(verbId: string, target: string, subject: string): string {
       return s ? `把「${s}」送给${target}` : `要送${target}一件东西`;
     case "escort":
       return `护送${target}一程`;
+    case "dual":
+      return `与道侣${target}独处双修，彼此自愿、克制亲密，场景含蓄留白；是否有后续身孕由正文与家庭账确认`;
     case "dissolve":
       return `当面与${target}把名分断掉——从今往后只是相识`;
     case "post":
@@ -157,6 +159,8 @@ interface Props {
    * 点一下 = 替玩家写下一句行动，成没成看正文。没有这个 prop 时退回旧路（兼容）。
    */
   onAct?: (text: string) => void;
+  /** 打开家庭/孕育/子嗣面板。 */
+  onOpenFamily?: () => void;
 }
 
 /** 头像：有立绘用立绘，没有就用姓氏首字（不编造长相） */
@@ -219,7 +223,7 @@ interface BondProc {
   note?: string;
 }
 
-export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onOpenChat, onAct }: Props) {
+export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onOpenChat, onAct, onOpenFamily }: Props) {
   const [data, setData] = useState<Payload | null>(null);
   const [active, setActive] = useState(initialWith || "");
   const [subject, setSubject] = useState("");
@@ -251,7 +255,17 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
     const q = withName ? `&with=${encodeURIComponent(withName)}` : "";
     const res = await fetch(`/api/game/world/social?sessionId=${encodeURIComponent(sessionId)}${q}`);
     const d = await res.json().catch(() => null);
-    if (d?.ok) setData(d as Payload);
+    if (d?.ok) {
+      setData(d as Payload);
+      // 首次打开没有指定人物时，默认选名录里的第一人，避免右半屏整块空白。
+      if (!withName) {
+        const first = d?.target?.name || d?.known?.[0];
+        if (first) {
+          setActive(first);
+          await load(first);
+        }
+      }
+    }
   };
 
   useEffect(() => {
@@ -623,6 +637,13 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
                 )}
 
                 <div className="zc-scroll" style={{ gap: 12 }}>
+                  {onOpenFamily && (
+                    <button type="button" className="zs-family-entry" onClick={onOpenFamily}>
+                      <span><b>家室与子嗣</b><em>道侣 · 孕期 · 取名 · 年龄成长</em></span>
+                      <i>查看 ›</i>
+                    </button>
+                  )}
+
                   <div className="zs-sec">说一句 / 写下来（传音 · 结盟 · 示警 · 帖子 · 信）</div>
                   <input
                     className="zc-field"
