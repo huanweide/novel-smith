@@ -75,9 +75,11 @@ describe("聊天抽取的四个接线点", () => {
     const ui = read("src/components/game/saga/ChatCenter.tsx");
     expect(ui).not.toContain("promote");
     expect(ui).not.toMatch(/提过 \{/);
-    // 但「他应了」与「此刻」必须在（这两条是玩家要的信息）
-    expect(ui).toContain("zc-know");
-    expect(ui).toContain("此刻：");
+    // 2026-12-08：ChatCenter 重构成纯微信式对话流（气泡 + 结识门禁 + 后台续流），
+    // 旧的「zc-know 约定/心情侧条」已随界面重构移除；约定与心情改由人物卡/关系谱册呈现。
+    // 这里改钉新的必备能力：结识推演入口（未结识不能发）与消息气泡流。
+    expect(ui).toContain("设法结识");
+    expect(ui).toContain("zc-bub");
   });
 });
 

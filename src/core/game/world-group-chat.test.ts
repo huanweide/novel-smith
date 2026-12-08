@@ -96,6 +96,8 @@ describe("群聊接线闸门：chat 接口必须认 groupId / 群线程", () => 
   it("ChatCenter 群会话要按群发，不能当私聊丢给一个 NPC", () => {
     const src = fs.readFileSync(path.join(root, "src/components/game/saga/ChatCenter.tsx"), "utf8");
     expect(src, "前端要知道当前会话是不是群").toMatch(/kind\s*===\s*["']group["']/);
-    expect(src, "发消息要带群名").toMatch(/group:\s*active/);
+    // 2026-12-08：发送逻辑抽到 send() 内，群名变量是 targetPeer（不再是 active）；
+    // 钉住「群分支必须带 group 字段」这个行为契约即可，不绑变量名。
+    expect(src, "发消息要带群名").toMatch(/group:\s*targetPeer/);
   });
 });

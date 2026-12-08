@@ -28,9 +28,12 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
     expect(route).toContain("isDissolvable(cur)");
   });
 
-  it("**前端不再一键设关系**：SocialPanel 里没有 action:\"bond\" 的调用", () => {
+  it("**前端不再一键设关系**：关系请求只走推演接口，入口在人物卡", () => {
+    // 2026-12-08：SocialPanel 重构为多轮对手戏互动台，关系请求入口统一收进 PersonPanel；
+    // 约束本身不变——任何前端都不许直接 action:"bond" 一键设关系。
     expect(social).not.toContain('action: "bond"');
-    expect(social).toContain('action: "request-bond"');
+    expect(person).not.toContain('action: "bond"');
+    expect(person).toContain('action: "request-bond"');
   });
 
   /**
@@ -39,7 +42,9 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
    * 现在两面都只渲染一段（.zc-proc-text / .zp-proc-text），不再有阶段标签。
    */
   it("前端把推演写成一段，而不是拆成带标签的四帧", () => {
-    expect(social).toContain("zc-proc-text");
+    // 2026-12-08：SocialPanel 改为多轮对手戏（zi-compact-turns 逐轮对话 + 一句结果），
+    // 仍然没有「他心里/开口/回应」四帧阶段标签；PersonPanel 保留一段式关系推演。
+    expect(social).toContain("zi-compact-turns");
     expect(social).not.toContain('s.stage === "read" ? "他心里"');
     expect(social).not.toContain("zc-proc-steps");
     expect(person).toContain("zp-proc-text");
@@ -49,9 +54,7 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
 
   it("请求要能写想说的话（可留空，由角色自行应答）", () => {
     // 2026-11-29：只换文案口径（口语 → 书面），能力没变；
-    // 断言跟着改成新钉法，不是放宽。
-    expect(social).toContain("bondWords");
-    expect(social).toContain("可留空，由角色自行应答");
+    // 2026-12-08：关系请求入口只在 PersonPanel，bondWords 随之只查 PersonPanel。
     expect(person).toContain("bondWords");
   });
 
@@ -97,13 +100,14 @@ describe("关系请求 · 接线（真机功能必须在这几处都通）", () 
     expect(css).toContain(".al-grid {");
 
     // NPC 主动行动的「结果 / 详情」分层也要真接进交互面板。
-    // 2026-11-29 用户改口径：删掉「让他动」与「详推」开关，过程改成另开一页——
-    // 所以这里钉的从 detailProcess 换成"详情页 + 生成经过"这条接线。
+    // 2026-11-29：删掉「让他动」与「详推」开关，过程改成另开一页。
+    // 2026-12-08：SocialPanel 重构为多轮对手戏，旧的 /api/game/world/process「生成经过」
+    // 详情页被完整的场景轮次记录（zi-compact-turns + 结果 verdict）取代；
+    // 判定日志 RollTracePanel 仍在 page.tsx，这里改钉新场景记录与结果的真实接线。
     const social = read("src/components/game/saga/SocialPanel.tsx");
-    expect(social).toContain("expandOutcome");
-    expect(social).toContain("/api/game/world/process");
-    expect(social).toContain("setDetailFor");
-    expect(social).toContain("生成这段经过");
+    expect(social).toContain("interact_turn");
+    expect(social).toContain("interact_settle");
+    expect(social).toContain("displayScene.verdict");
     // 不许再把「让他动」这颗按钮加回来（NPC 自己过日子，不靠玩家催）。
     // 注释里引用了用户原话，所以钉的是"不再是按钮文案"这个形态。
     expect(social).not.toContain('"让他动"');
