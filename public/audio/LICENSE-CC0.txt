@@ -1,0 +1,11 @@
+All audio files in this directory are CC0 1.0 Universal (Public Domain):
+
+1. BGM tracks (`public/audio/bgm/*.mp3`):
+   - `wuxia-moon.mp3`, `wuxia-dawn.mp3`, `wuxia-rain.mp3`, `pop-golden.mp3`, `pop-ink.mp3`, `battle-strike.mp3`
+   - Source: `SoundSafari/CC0-1.0-Music` (CC0 1.0 Universal, sourced from Pixabay / Chosic / FreePD public domain archives)
+
+2. SFX tracks (`public/audio/sfx/*.wav`):
+   - `ui-modal.wav`, `ui-click.wav`, `story-turn.wav`, `chat-recv.wav`, `verdict-seal.wav`
+   - Source: `Calinou/kenney-ui-audio` (Kenney UI Audio, CC0 1.0 Universal)
+   - `dice-throw-1.wav`, `dice-throw-2.wav`
+   - Source: Kenney Casino Audio (CC0 1.0 Universal)

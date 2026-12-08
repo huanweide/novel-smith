@@ -25,6 +25,7 @@ import type { SocialVerbId, VerbGroup } from "./world-social";
 import { SOCIAL_VERBS, BOND_LABEL, isPlayerAlias } from "./world-social";
 import { normalizeBudget, type AgentBudget } from "./world-agents";
 import { isGenericName } from "./character-admission";
+import type { NpcEvent } from "./world-memory";
 
 /** 动机：不是情绪词，是「哪条事实推得出来」 */
 export type MotiveKind =
@@ -173,6 +174,8 @@ export interface DeriveDriveInput {
   links?: ContactLink[];
   /** 已发生的世界大事 */
   events?: Array<{ text: string; place: string; round: number }>;
+  /** 经历流/传闻流（用于派生「听说的恩怨」） */
+  npcEvents?: NpcEvent[];
   /** 当前所在地（事件的"此处"判定） */
   here?: string;
   round: number;
@@ -250,9 +253,29 @@ export function deriveDrives(input: DeriveDriveInput): SocialDrive[] {
       }
     }
 
-    // ③ 事件：听说了一件事
+    // ③ 听说的恩怨（第 4 期：读 rumor 中涉及玩家的负面传闻）
+    if (!picked && player && (input.npcEvents || []).length) {
+      const rumor = [...(input.npcEvents || [])]
+        .reverse()
+        .find((e) =>
+          e.kind === "rumor"
+          && e.knownBy.includes(npc)
+          && /(羞辱|杀|伤|怒|抢|骗|翻脸|恩怨|欺负)/.test(e.line)
+        );
+      if (rumor) {
+        picked = {
+          motive: "curiosity",
+          target: player,
+          why: `听说「${rumor.line.slice(0, 24)}」，心里起了提防与问责之心`,
+        };
+      }
+    }
+
+    // ③b 事件：听说了一件事（不听自己本人的事，避免「周捕头听说周捕头闭门不出」）
     if (!picked && (input.events || []).length) {
-      const ev = [...(input.events || [])].sort((a, b) => b.round - a.round)[0];
+      const ev = [...(input.events || [])]
+        .sort((a, b) => b.round - a.round)
+        .find((e) => e?.text && !e.text.includes(npc));
       if (ev?.text) {
         picked = {
           motive: "curiosity",

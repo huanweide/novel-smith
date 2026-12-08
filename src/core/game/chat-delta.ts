@@ -28,6 +28,10 @@ import {
   makePromise, normalizePromises, MAX_PROMISES, PROMISE_DEFAULT_ROUNDS, type ChatPromise,
 } from "./world-promise";
 import { normalizeHeard, noteMention, type HeardEntry } from "./world-heard";
+import { isItemCandidate } from "./item-cards";
+import type { GameItem } from "./types";
+import { makeOffer, normalizeOffers, MAX_OFFERS, type PendingOffer } from "./world-offer";
+import { noteRumor, normalizeRumors, type ItemRumor, type RumorCredence } from "./world-rumor";
 
 export const DELTA_MARKER = "<<DELTA>>";
 
@@ -63,10 +67,13 @@ export interface MoodState {
   mood: string;
   /** 这个心情从第几轮开始 */
   round: number;
+  /** 怒气热度（0-10）：>=6 时衰减放宽到 8 轮，并触发意图伏笔 */
+  heat?: number;
 }
 
 /** 心情过几轮自动淡掉（不淡就会"十轮前的气到现在还在"） */
 export const MOOD_DECAY_ROUNDS = 3;
+export const HEAT_DECAY_ROUNDS = 8;
 const MAX_MOODS = 24;
 const MAX_MOOD_ROUNDS = 30;
 
@@ -81,32 +88,53 @@ export function normalizeMoods(raw: unknown): MoodState[] {
     const mood = String(o.mood ?? "").trim().slice(0, 12);
     if (!name || !mood || seen.has(name)) continue;
     seen.add(name);
-    out.push({ name, mood, round: Math.max(0, Math.trunc(Number(o.round) || 0)) });
+    const rawHeat = o.heat !== undefined ? Number(o.heat) : NaN;
+    const heat = Number.isFinite(rawHeat) ? Math.max(0, Math.min(10, Math.trunc(rawHeat))) : undefined;
+    out.push({
+      name,
+      mood,
+      round: Math.max(0, Math.trunc(Number(o.round) || 0)),
+      ...(heat !== undefined && heat > 0 ? { heat } : {}),
+    });
   }
   return out.slice(-MAX_MOODS);
 }
 
 /** 写/覆盖某人的心情（同一人只留一条，旧的自然被替换） */
-export function setMood(list: MoodState[] | undefined, input: { name: string; mood: string; round: number }): MoodState[] {
+export function setMood(list: MoodState[] | undefined, input: { name: string; mood: string; round: number; heat?: number }): MoodState[] {
   const name = String(input.name || "").trim().slice(0, 20);
   const mood = String(input.mood || "").trim().slice(0, 12);
   if (!name || !mood) return list || [];
   const round = Math.max(0, Math.trunc(input.round) || 0);
+  const heat = typeof input.heat === "number" && Number.isFinite(input.heat)
+    ? Math.max(0, Math.min(10, Math.trunc(input.heat)))
+    : undefined;
   const rest = (list || []).filter((m) => m.name !== name && round - m.round <= MAX_MOOD_ROUNDS);
-  return [...rest, { name, mood, round }].slice(-MAX_MOODS);
+  return [...rest, { name, mood, round, ...(heat !== undefined && heat > 0 ? { heat } : {}) }].slice(-MAX_MOODS);
 }
 
 /**
- * 此刻的心情。过期（> `MOOD_DECAY_ROUNDS` 轮）就当没有——
- * 面板上不能挂着三天前的气，那会让人以为 NPC 在记仇，其实只是没清缓存。
+ * 此刻的心情。过期（> `MOOD_DECAY_ROUNDS` 轮；heat>=6 时放宽到 `HEAT_DECAY_ROUNDS` 轮）就当没有。
  */
 export function activeMood(list: MoodState[] | undefined, name: string, round: number, decay = MOOD_DECAY_ROUNDS): string {
   const n = String(name || "").trim();
   if (!n) return "";
   const hit = (list || []).find((m) => m.name === n);
   if (!hit) return "";
-  if (Math.max(0, Math.trunc(round) || 0) - hit.round > decay) return "";
+  const effectiveDecay = (hit.heat ?? 0) >= 6 ? Math.max(decay, HEAT_DECAY_ROUNDS) : decay;
+  if (Math.max(0, Math.trunc(round) || 0) - hit.round > effectiveDecay) return "";
   return hit.mood;
+}
+
+/** 此刻的怒气值（0-10，过期归 0） */
+export function activeHeat(list: MoodState[] | undefined, name: string, round: number, decay = MOOD_DECAY_ROUNDS): number {
+  const n = String(name || "").trim();
+  if (!n) return 0;
+  const hit = (list || []).find((m) => m.name === n);
+  if (!hit || !hit.heat) return 0;
+  const effectiveDecay = hit.heat >= 6 ? Math.max(decay, HEAT_DECAY_ROUNDS) : decay;
+  if (Math.max(0, Math.trunc(round) || 0) - hit.round > effectiveDecay) return 0;
+  return hit.heat;
 }
 
 // ── 流式切尾巴 ───────────────────────────────────────────────────────────
@@ -305,7 +333,7 @@ export function buildDeltaExtractPrompt(input: {
   return {
     system: [
       "你是对话分析器，只输出一个 JSON 对象，不要任何解释、不要代码围栏。",
-      "字段只允许：mood（八个字内的情绪）、toward（整数 -10~10）、promise、share、mention。",
+      "字段只允许：mood（八个字内的情绪）、toward（整数 -10~10）、anger（0~10 怒气）、silent（true/false 冷暴力不回）、promise、resolve_promise、share、mention、confide、offer、rumor。",
       "mood 与 toward 必填；其余没有就省略。",
       "promise 形如 {\"what\":\"一句话\",\"dueRound\":轮次} 或 {\"what\":\"…\",\"place\":\"某地\"}；说不出可核验条件的不要给。",
       "share 形如 {\"line\":\"他讲的一件自己的事\",\"weight\":\"notable\"}。",
@@ -340,7 +368,13 @@ export function buildDeltaInstruction(): string {
     "promise / share / mention 三项，有就写，没有就省略。不要写空对象 {}。",
     "· mood：你此刻的情绪，八个字以内（烦躁 / 提防但有点指望 / 心里松了）",
     "· toward：这次说话之后，你对她的态度变化，整数 -10 到 10。闲聊 ±1~2，真动了心才给 ±5 以上",
+    "· anger：0 到 10 的怒气值（被羞辱、彻底翻脸时给 6 以上；不生气就省）",
+    "· silent：若你决定冷暴力不回这句话，直接输出 <<DELTA>>{\"mood\":\"冷漠\",\"toward\":-3,\"silent\":true}，前面不要写任何台词",
+    "· confide：按你的人设和处境，如果你会把刚才的事告诉某位熟人/亲友/靠山就写 {\"name\":\"他爹\",\"what\":\"跟他说了这事\"}；独行不想说就省",
+    "· offer：你想送出或讨要某件具体物品的意愿 {\"item\":\"青锋剑\",\"dir\":\"give\"或\"want\",\"note\":\"一句话\"}（仅记意图，不直接给）",
+    "· rumor：你提到某件传闻中的宝物/奇物 {\"item\":\"玄铁令\",\"what\":\"一句话传闻\",\"credence\":\"high\"|\"mid\"|\"low\"}",
     "· promise：你答应她的事。what 一句话；必须带一个能核验的条件——dueRound（第几轮前）、place（在哪）、social（哪类事成了算兑现）",
+    '· resolve_promise：若对话中因局势变化或彼此改口，明确取消/反悔/完成了某件旧约定，写 {"what":"旧约定关键词","status":"cancelled"或"kept"或"updated","nextWhat":"新内容(可选)"}',
     '· share：你讲了一件自己的遭遇。{"line":"一句客观的话","weight":"notable"}（值得她长期记住才用 notable）',
     '· mention：你提到一个有名有姓的人。{"name":"向庚","role":"断岭散修，剑修","desc":"前年一个人挑了三个哨"}',
     "不要写「她觉得你很特别」这类没有后果的总结——写了也会被丢掉。",
@@ -350,7 +384,7 @@ export function buildDeltaInstruction(): string {
 
 // ── 落地（白名单） ────────────────────────────────────────────────────────
 
-const ALLOWED_KEYS = new Set(["mood", "toward", "promise", "share", "mention"]);
+const ALLOWED_KEYS = new Set(["mood", "toward", "anger", "silent", "promise", "resolve_promise", "share", "mention", "confide", "offer", "rumor"]);
 const MAX_TOWARD = 10;
 
 export interface ApplyChatDeltaInput {
@@ -366,6 +400,9 @@ export interface ApplyChatDeltaInput {
   moods?: MoodState[];
   heard?: HeardEntry[];
   events?: NpcEvent[];
+  offers?: PendingOffer[];
+  items?: GameItem[];
+  itemRumors?: ItemRumor[];
 }
 
 export interface ApplyChatDeltaResult {
@@ -379,6 +416,18 @@ export interface ApplyChatDeltaResult {
   events: NpcEvent[];
   /** 已夹到 ±10 的好感变化（调用方负责写入好感账） */
   toward: number;
+  /** 怒气热度（0-10） */
+  anger?: number;
+  /** 是否冷处理不回 */
+  silent?: boolean;
+  /** 冷处理理由 */
+  silentReason?: string;
+  /** 第 4 期：向关系网倾诉/递话 */
+  confides?: Array<{ to: string; what: string }>;
+  /** 第 5 期：赠送意图账 */
+  offers: PendingOffer[];
+  /** 第 6 期：物品传闻账 */
+  itemRumors: ItemRumor[];
   /** 给玩家看的一两句（"他应下：三日后渡口见"） */
   notes: string[];
 }
@@ -453,6 +502,8 @@ export function applyChatDelta(input: ApplyChatDeltaInput): ApplyChatDeltaResult
     promises: input.promises || [],
     heard: input.heard || [],
     events: normalizeNpcEvents(input.events),
+    offers: normalizeOffers(input.offers),
+    itemRumors: normalizeRumors(input.itemRumors),
     toward: 0,
     notes: [],
   };
@@ -466,20 +517,49 @@ export function applyChatDelta(input: ApplyChatDeltaInput): ApplyChatDeltaResult
     if (!ALLOWED_KEYS.has(key)) {
       out.rejected.push({
         item: key,
-        reason: "只认 mood / toward / promise / share / mention（身份、修为、生死、物品归属都不走这条路）",
+        reason: "只认 mood / toward / anger / silent / promise / share / mention / confide / offer / rumor（身份、修为、生死、直接改背包都不走这条路）",
       });
     }
   }
 
-  // ① mood —— 主观态，能改
+  // ① mood + anger —— 主观态，能改
+  let parsedHeat: number | undefined;
+  if (d.anger !== undefined) {
+    const rawAnger = numOrUndef(d.anger);
+    if (rawAnger === undefined) {
+      out.rejected.push({ item: "anger", reason: "不是数字" });
+    } else {
+      parsedHeat = Math.max(0, Math.min(10, rawAnger));
+      out.anger = parsedHeat;
+      if (parsedHeat > 0) {
+        out.applied.push(`anger:${parsedHeat}`);
+        out.notes.push(`他怒气翻涌（${parsedHeat}/10）`);
+      }
+    }
+  }
+
   if (d.mood !== undefined) {
     const mood = str(d.mood, 12);
     if (!mood) out.rejected.push({ item: "mood", reason: "空的情绪" });
     else if (/[。！？!?，,；;]/.test(mood)) out.rejected.push({ item: "mood", reason: "情绪要一个词，不要一句话" });
     else {
-      out.moods = setMood(out.moods, { name: speaker, mood, round });
+      out.moods = setMood(out.moods, { name: speaker, mood, round, ...(parsedHeat !== undefined ? { heat: parsedHeat } : {}) });
       out.applied.push(`mood:${mood}`);
     }
+  } else if (parsedHeat !== undefined && parsedHeat > 0) {
+    const fallbackMood = parsedHeat >= 8 ? "暴怒" : parsedHeat >= 6 ? "怒火中烧" : "动怒";
+    out.moods = setMood(out.moods, { name: speaker, mood: fallbackMood, round, heat: parsedHeat });
+  }
+
+  // ①b silent —— 冷暴力不回
+  if (d.silent !== undefined && d.silent !== false && d.silent !== 0 && d.silent !== "") {
+    const reason = typeof d.silent === "string" && d.silent.trim()
+      ? str(d.silent, 60)
+      : "他冷着脸，没有回复";
+    out.silent = true;
+    out.silentReason = reason;
+    out.applied.push("silent");
+    out.notes.push(reason);
   }
 
   // ② toward —— 数值，面板可见，单次 ±10
@@ -527,7 +607,17 @@ export function applyChatDelta(input: ApplyChatDeltaInput): ApplyChatDeltaResult
         });
         if (!created) out.rejected.push({ item: "promise", reason: "记不下来（缺人或缺事）" });
         else {
-          out.promises = [...out.promises, created].slice(-MAX_PROMISES);
+          const dupIdx = out.promises.findIndex((p) => {
+            if (p.status !== "open" || p.by !== created.by || p.to !== created.to) return false;
+            if (p.what === created.what || p.what.includes(created.what) || created.what.includes(p.what)) return true;
+            return p.what.length >= 4 && created.what.length >= 4 && p.what.slice(0, 4) === created.what.slice(0, 4);
+          });
+          if (dupIdx >= 0) {
+            const updated = { ...out.promises[dupIdx], what: created.what, dueRound: created.dueRound, condition: created.condition };
+            out.promises = out.promises.map((p, idx) => (idx === dupIdx ? updated : p));
+          } else {
+            out.promises = [...out.promises, created].slice(-MAX_PROMISES);
+          }
           out.events = appendEvent(out.events, {
             line: `${by}应下：${what}`,
             kind: "promise",
@@ -592,6 +682,105 @@ export function applyChatDelta(input: ApplyChatDeltaInput): ApplyChatDeltaResult
       out.heard = noted.list;
       out.applied.push(`mention:${name}`);
       out.notes.push(`${speaker}提到：${name}${noted.entry.role ? `（${noted.entry.role}）` : ""}`);
+    }
+  }
+
+  // ⑥ confide —— 信息裂变：NPC 决定把这事告诉关系网里的谁
+  if (d.confide !== undefined) {
+    const list = Array.isArray(d.confide) ? d.confide.slice(0, 2) : (isObj(d.confide) ? [d.confide] : []);
+    if (!list.length) out.rejected.push({ item: "confide", reason: "不是对象也不是数组" });
+    const confides: Array<{ to: string; what: string }> = [];
+    for (const c of list) {
+      if (!isObj(c)) continue;
+      const to = str(c.name ?? c.to, 20);
+      const what = str(c.what, 100);
+      const why = validPersonName(to, speaker, viewer);
+      if (why) {
+        out.rejected.push({ item: `confide:${to || "?"}`, reason: why });
+        continue;
+      }
+      if (!what) {
+        out.rejected.push({ item: `confide:${to}`, reason: "没写告诉了他什么" });
+        continue;
+      }
+      confides.push({ to, what });
+      out.applied.push(`confide:${to}`);
+      out.notes.push(`${speaker}把这事告诉了${to}`);
+    }
+    if (confides.length) out.confides = confides;
+  }
+
+  // ⑥b resolve_promise —— 对话中自然反悔/改口/搁置旧约定
+  if (d.resolve_promise !== undefined) {
+    const rp = isObj(d.resolve_promise) ? d.resolve_promise : null;
+    const kw = rp ? str(rp.what, 40) : "";
+    const status = rp?.status === "kept" || rp?.status === "cancelled" || rp?.status === "updated" ? rp.status : undefined;
+    if (!rp || !kw || !status) {
+      out.rejected.push({ item: "resolve_promise", reason: "缺少旧约定关键词或状态" });
+    } else {
+      const idx = out.promises.findIndex((p) => (p.status === "open" || p.status === "due") && (p.what.includes(kw) || kw.includes(p.what)));
+      if (idx >= 0) {
+        const hit = out.promises[idx];
+        const nextStatus = status === "cancelled" ? "broken" : status === "kept" ? "kept" : hit.status;
+        const nextWhat = status === "updated" && str(rp.nextWhat, 40) ? str(rp.nextWhat, 40) : hit.what;
+        out.promises = out.promises.map((p, i) => (i === idx ? { ...p, status: nextStatus, what: nextWhat } : p));
+        out.applied.push(`resolve_promise:${status}`);
+      }
+    }
+  }
+
+  // ⑦ offer —— 赠送意图账（绝不直接改背包，交付只在正文发生）
+  if (d.offer !== undefined) {
+    const o = isObj(d.offer) ? d.offer : null;
+    if (!o) out.rejected.push({ item: "offer", reason: "不是对象" });
+    else {
+      const item = str(o.item, 30);
+      const dir = o.dir === "want" ? "want" : "give";
+      const chk = isItemCandidate(item);
+      if (!chk.ok) {
+        out.rejected.push({ item: `offer:${item || "?"}`, reason: "物品名不合规（太短/泛称/消耗品）" });
+      } else {
+        const made = makeOffer({
+          npc: speaker,
+          dir,
+          item,
+          note: str(o.note, 60),
+          round,
+          seed: input.seed,
+          items: input.items,
+          playerName: viewer,
+        });
+        if (!made.offer) {
+          out.rejected.push({ item: `offer:${item}`, reason: made.reason || "无法立下赠送意图" });
+        } else {
+          out.offers = [...out.offers, made.offer].slice(-MAX_OFFERS);
+          out.applied.push(`offer:${dir}:${item}`);
+          out.notes.push(
+            dir === "give" ? `他似乎想把「${item}」送给你` : `他似乎想要你的「${item}」`
+          );
+        }
+      }
+    }
+  }
+
+  // ⑧ rumor —— 传闻宝物（进入 itemRumors，由推进一拍软判断+安全阀升格）
+  if (d.rumor !== undefined) {
+    const list = Array.isArray(d.rumor) ? d.rumor.slice(0, 2) : (isObj(d.rumor) ? [d.rumor] : []);
+    if (!list.length) out.rejected.push({ item: "rumor", reason: "不是对象也不是数组" });
+    for (const rm of list) {
+      if (!isObj(rm)) continue;
+      const item = str(rm.item ?? rm.name, 24);
+      const what = str(rm.what ?? rm.desc, 80);
+      const credence: RumorCredence | undefined =
+        rm.credence === "high" || rm.credence === "mid" || rm.credence === "low" ? rm.credence : undefined;
+      const noted = noteRumor(out.itemRumors, { item, what, from: speaker, round, credence });
+      if (!noted.entry) {
+        out.rejected.push({ item: `rumor:${item || "?"}`, reason: noted.rejectedReason || "物品名不合规" });
+      } else {
+        out.itemRumors = noted.list;
+        out.applied.push(`rumor:${item}`);
+        out.notes.push(`他提起：${item}`);
+      }
     }
   }
 

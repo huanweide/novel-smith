@@ -74,6 +74,8 @@ export interface ContactLink {
   severedBy?: string;
   severedRound?: number;
   severReason?: string;
+  /** 结识被拒后的冷却截止轮次（round < cooldownUntil 时拦下） */
+  cooldownUntil?: number;
 }
 
 /** 销毁传音符后的冷期（回合）：刚翻脸就往回递，只会更糟。 */
@@ -289,7 +291,15 @@ export function requestGuard(
     }
     return { allowed: true, reason: "", link };
   }
-  // refused：人可以在之后改变主意，允许再递
+  // refused：若仍在冷却期内则拦下，冷却过后允许再递
+  if (link.cooldownUntil && (input.round || 0) < link.cooldownUntil) {
+    const wait = link.cooldownUntil - (input.round || 0);
+    return {
+      allowed: false,
+      reason: `刚被${to}拒过（还差 ${wait} 轮冷却），过几轮再设法结识`,
+      link,
+    };
+  }
   return { allowed: true, reason: "", link };
 }
 
@@ -412,6 +422,40 @@ export function bondOf(links: ContactLink[] | undefined, a: string, b: string): 
   return findLink(links, a, b)?.bond || "acquaintance";
 }
 
+/**
+ * 结识推演落账（第 3 期）：
+ *   accept=true  -> accepted (origin: "story")
+ *   accept=false -> refused  (cooldownUntil = round + cooldownRounds)
+ */
+export function recordAcquaintResult(
+  links: ContactLink[] | undefined,
+  input: { from: string; to: string; accept: boolean; round: number; cooldownRounds?: number; ticket?: string }
+): { links: ContactLink[]; link: ContactLink } {
+  const from = (input.from || "").trim();
+  const to = (input.to || "").trim();
+  const round = Math.max(0, Math.trunc(input.round) || 0);
+  const cooldown = Math.max(1, Math.trunc(input.cooldownRounds ?? 3));
+  const id = linkKey(from, to);
+  const ticket = input.ticket || ticketFor();
+  const list = [...(links || [])];
+  const idx = list.findIndex((l) => l.id === id);
+
+  const link: ContactLink = {
+    id,
+    a: from <= to ? from : to,
+    b: from <= to ? to : from,
+    status: input.accept ? "accepted" : "refused",
+    requestedBy: from,
+    round,
+    ticket,
+    origin: "story",
+    ...(!input.accept ? { cooldownUntil: round + cooldown } : {}),
+  };
+  if (idx >= 0) list[idx] = { ...list[idx], ...link, ...(!input.accept ? { cooldownUntil: round + cooldown } : { cooldownUntil: undefined }) };
+  else list.push(link);
+  return { links: list, link };
+}
+
 /** 我的联系人（已通的）。 */export function acceptedPartners(links: ContactLink[] | undefined, me: string): string[] {
   const m = (me || "").trim();
   return (links || [])
@@ -473,6 +517,9 @@ export function normalizeLinks(raw: unknown): ContactLink[] {
       ...(typeof o.severedBy === "string" && o.severedBy ? { severedBy: o.severedBy.slice(0, 40) } : {}),
       ...(Number.isFinite(Number(o.severedRound)) ? { severedRound: Math.max(0, Number(o.severedRound)) } : {}),
       ...(typeof o.severReason === "string" && o.severReason ? { severReason: o.severReason.slice(0, 80) } : {}),
+      ...(Number.isFinite(Number(o.cooldownUntil)) && Number(o.cooldownUntil) > 0
+        ? { cooldownUntil: Math.trunc(Number(o.cooldownUntil)) }
+        : {}),
     });
   }
   return out;

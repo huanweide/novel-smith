@@ -10,8 +10,8 @@
 
 <h1>Storyloom</h1>
 
-<p><strong>You tell it; it tells it back — one chapter at a time, all the way to a million words.</strong><br>
-A local-first AI workshop for long-form fiction: characters stay consistent past chapter 100, plot threads don't get lost, and when the book is done you can step inside the world you wrote.</p>
+<p><strong>Write a million-word novel without breaking character — then step inside the world you built.</strong><br>
+A local-first, open-source AI fiction workshop on a single SQLite file: tiered memory keeps chapter 100 faithful to chapter 3, while Gamebook Mode lets you talk to NPCs via WeChat-style messaging and multi-turn LLM roleplay.</p>
 
 <p>
   <a href="https://huanweide.github.io/novel-smith/site/"><b>Website</b></a>
@@ -67,6 +67,22 @@ Places / characters / items in three columns with select-all, one-click generate
 
 Turn a finished book into a first-person interactive world: a grid map shows who is where, character cards in the style of *Legend of Neverland / Ghost Valley* expose info and let you act (talk, gift, steal, observe, threaten, plus six custom signature moves), foreshadowing is tracked across five states, and storylines and a cross-chapter chronicle grow on their own. **Choosing an action only means you *try* it** — the process is written into the prose and the outcome is decided by what the text actually says; nothing is settled until it lands, and you can still change course next turn. Investigation has four layers (observe / ask around / sense / dig deeper): most of the time you only get subjective impressions like appearance and aura, cultivation is only readable when yours is higher, and background has to be earned through conversation. Minor NPCs don't get cards; dead characters leave the stage but their cards always remain openable.
 
+### 💬 WeChat-style Messaging & 6-Phase Social Ripple
+
+Messaging isn't a free-for-all inbox: strangers require an LLM-judged acquaintance attempt, replies stream concurrently in the background (switching contacts or closing the window never aborts generation), and finished chats flow directly into the main story recall. Behind the scenes, NPCs relay news, split grudges along relationship graphs by personality, and turn rumors into real items.
+
+### 🎭 Multi-turn LLM Interactive Roleplay (No Rigid Stat Buttons)
+
+Sparring, gifting, proposing mentorship/alliance/companionship, or settling grudges are no longer one-click button checks. Every interaction opens a multi-turn in-character dialogue with the NPC; the final verdict is jointly decided by **what happened in the conversation** and **objective conditions**, with three settlement paths (NPC conclusion, player confirmation, or automatic background settlement when you exit early).
+
+### 📜 Pure Relationship & Genealogy Ledger
+
+A clean four-tab archive (**Genealogy by Generation / Intimate Ties / Personal Relations / Children & Growth**) with zero cluttered action buttons — click any portrait or name to inspect their character sheet.
+
+### 🎵 App-wide CC0 Offline BGM & Independent SFX
+
+A unified sticky music bar across Novel, Explore, Reader, Settings, and Gamebook modes keeps playing seamlessly across pages. Includes 6 bundled CC0 tracks (**Wuxia / Chill Pop / Battle**), category or single-track looping, independent BGM/SFX mute & volume sliders, and restrained UI/story/chat/seal sound effects.
+
 ### 📚 Fanfic — keep the original world, add yourself
 
 Import an original work (or start from the built-in example preset). Only characters and world cards are extracted — profiles, locations, factions, power systems, and butterfly-effect rules; **the original plot text is left untouched**. Then say who you play and where you step in, and continue as a novel or start a gamebook session in the same world from one entry point.
@@ -100,7 +116,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 - You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) to explore the UI and workflow (create projects, import settings, run local checks); **AI generation needs your own API key in Settings**, and the shared demo instance does not guarantee data persistence — to keep private drafts, run locally or deploy your own instance (below);
 - You only write one-off short copy, social posts, or similar throwaway text.
 
-**Current version: v3.3.0** · zero-config local SQLite · 17 built-in starter presets · 4826 tests · 5 themes · MIT licensed
+**Current version: v3.4.3** · zero-config local SQLite · 17 built-in starter presets · 4935 tests · 5 themes · MIT licensed
 
 ---
 

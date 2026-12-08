@@ -83,6 +83,10 @@ export interface GameItem {
   fromRound?: number;
   /** 最后一次转手给了谁 */
   to?: string;
+  /** 第 6 期：机械战力/防御加成（读自 equipped 物品） */
+  effect?: { atk?: number; def?: number };
+  /** 第 6 期：气运禁忌标记（如 "不可丢弃"） */
+  bound?: string;
 }
 
 // ─── 物品变动记录 ─────────────────────────────────────────────
@@ -246,6 +250,10 @@ export interface GameSessionContext {
     items: string[];
     factions: string[];
   };
+  /** 主剧情召回：近期传音/聊天记忆（<=400字） */
+  chatRecall?: string;
+  /** 世界暗流：未了意图/赶路/赠送意愿（<=200字，可选演出素材） */
+  undercurrents?: string;
   /** 此刻：时间 / 位置 / 刚被确定性用掉的物品。三件都是逻辑事，不是世界常识 */
   worldNow?: {    clock: string;
     place: string;

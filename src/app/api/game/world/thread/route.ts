@@ -30,14 +30,17 @@ import { parseExtensions, serializeExtensions, mergeExtensions } from "@/core/ga
 import { normalizePlaces } from "@/core/game/place-ledger";
 import { resolveSkin } from "@/core/game/world-simulation";
 import {
-  advanceThreads, describeThread, inboundThread, normalizeThreads,
+  advanceThreads, appendNpcReply, describeThread, inboundThread, normalizePendingInbound, normalizeThreads,
   openThread, pushOutgoing, skipReply, speakingAvailability,
-  type RemoteThread, type ThreadIntent,
+  type PendingInboundMsg, type RemoteThread, type ThreadIntent,
 } from "@/core/game/world-inbox";
 import {
   canChat, incomingRequests, acceptedPartners, otherSide, requestGuard, requestLink,
-  respondLink, ticketFor, type ContactLink,
+  recordAcquaintResult, respondLink, ticketFor, type ContactLink,
 } from "@/core/game/world-contacts";
+import { appendEvent, normalizeNpcEvents, type NpcEvent } from "@/core/game/world-memory";
+import { normalizeOffers, offersWith } from "@/core/game/world-offer";
+import { completeText } from "@/core/llm/client";
 import { buildChatList, mergeMemos, threadToMemos, type ChatMemo } from "@/core/game/world-chat";
 import {
   deriveAgendas, isInboundToPlayer, normalizeBudget, planAgentRound,
@@ -69,7 +72,7 @@ const INTENTS: ThreadIntent[] = ["ask", "ally", "warn", "meet", "gift", "scheme"
 
 type Body = {
   sessionId?: string;
-  action?: "request" | "respond" | "send" | "advance" | "skip" | "read" | "budget";
+  action?: "request" | "respond" | "acquaint" | "open_inbound" | "send" | "advance" | "skip" | "read" | "budget";
   kind?: "dm" | "group";
   with?: string;
   members?: string[];
@@ -78,6 +81,7 @@ type Body = {
   intent?: ThreadIntent;
   threadId?: string;
   accept?: boolean;
+  reason?: string;
   budget?: { perNpcPerRound?: number; globalPerRound?: number; perKindPerRound?: number };
 };
 
@@ -112,11 +116,13 @@ async function loadSession(sessionId: string) {
   for (const key of Object.keys(sheets)) if (key) names.add(key);
 
   let player = saga?.playAsName || "";
+  let present: string[] = [];
   // 人名池的权威来源是场景层：在场 + 认识但不在场 + 地图上的人。
   // 只查实体表会在「开局 entities 为空」时全军覆没（真机踩过）。
   try {
     const { scene, map, playerName } = await loadScene(sessionId);
-    for (const n of scene.present || []) if (n) names.add(n);
+    present = (scene.present || []).filter(Boolean);
+    for (const n of present) if (n) names.add(n);
     for (const n of scene.knownElsewhere || []) if (n) names.add(n);
     for (const cell of map?.cells || []) for (const p of cell?.people || []) if (p?.name) names.add(p.name);
     for (const p of map?.unplaced || []) if (p?.name) names.add(p.name);
@@ -135,7 +141,7 @@ async function loadSession(sessionId: string) {
     if (k && Number.isFinite(n)) relations[k] = n;
   }
 
-  return { session, ext, places, known: Array.from(names), player, relations };
+  return { session, ext, places, known: Array.from(names), present, player, relations, sheets };
 }
 
 export async function GET(req: NextRequest) {
@@ -178,6 +184,12 @@ export async function GET(req: NextRequest) {
       round,
       me,
       known: loaded.known,
+      present: loaded.present,
+      cooldowns: Object.fromEntries(
+        links
+          .filter((l) => l.status === "refused" && l.cooldownUntil && l.cooldownUntil > round && (l.a === me || l.b === me))
+          .map((l) => [otherSide(l, me), l.cooldownUntil as number])
+      ),
       labels: {
         dm: skin.privateLabel,
         group: skin.groupLabel,
@@ -210,6 +222,9 @@ export async function GET(req: NextRequest) {
         id: a.id, actor: a.actor, note: a.note, dueRound: a.dueRound,
       })),
       held: plan.hold.length,
+      pendingFrom: Array.from(
+        new Set(normalizePendingInbound(ext.pendingInbound).filter((x) => !x.delivered).map((x) => x.from))
+      ),
     });
   } catch (e) {
     const { error, status } = classifyError(e);
@@ -242,6 +257,8 @@ export async function POST(req: NextRequest) {
     const persist = async (next: {
       threads?: RemoteThread[]; links?: ContactLink[]; memos?: ChatMemo[];
       agendas?: NpcAgenda[]; budget?: typeof budget; read?: Record<string, number>;
+      npcEvents?: NpcEvent[];
+      pendingInbound?: PendingInboundMsg[];
       worldEvents?: WorldEvent[];
       /** NPC 图谋兑现后落到世界上的标记（通缉/禁入/挂账） */
       worldMarks?: WorldMark[];
@@ -261,6 +278,8 @@ export async function POST(req: NextRequest) {
         ...(next.budget ? { agentBudget: next.budget } : {}),
         ...(next.read ? { chatRead: next.read } : {}),
         ...(next.worldEvents ? { worldEvents: next.worldEvents } : {}),
+        ...(next.npcEvents ? { npcEvents: next.npcEvents } : {}),
+        ...(next.pendingInbound ? { pendingInbound: next.pendingInbound } : {}),
         ...(next.worldMarks ? { worldMarks: next.worldMarks } : {}),
         ...(next.actions ? { actions: next.actions } : {}),
       });
@@ -296,17 +315,183 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // ── 结识推演（第 3 期：陌生人门禁 → 剧情+人设软判断） ─────────────────
+    if (action === "acquaint") {
+      const to = String(body.with || "").trim();
+      const reasonInput = String(body.reason || body.text || "").trim().slice(0, 120);
+      if (!to) return NextResponse.json({ ok: false, error: "要指定想结识谁" }, { status: 400 });
+      if (to === me) return NextResponse.json({ ok: false, error: "不用结识自己" }, { status: 400 });
+      if (!loaded.known.includes(to)) {
+        return NextResponse.json({ ok: false, error: `你还不知道${to}这号人物` }, { status: 409 });
+      }
+      const guard = requestGuard(links, { from: me, to, round });
+      if (!guard.allowed) {
+        return NextResponse.json({ ok: false, error: guard.reason }, { status: 409 });
+      }
+      const recentRows = await prisma.gameState.findMany({
+        where: { sessionId },
+        orderBy: { round: "desc" },
+        take: 3,
+        select: { round: true, narrative: true },
+      }).catch(() => []);
+      const recentText = recentRows.slice().reverse().map((r) => `第${r.round}轮：${String(r.narrative || "").slice(-260)}`).join("\n");
+      const sheet = (loaded.sheets?.[to] && typeof loaded.sheets[to] === "object") ? (loaded.sheets[to] as Record<string, any>) : {};
+      const npcEvs = normalizeNpcEvents(ext.npcEvents)
+        .filter((e) => e.knownBy.includes(to) && (e.knownBy.includes(me) || e.who.includes(me)))
+        .slice(-4)
+        .map((e) => e.line);
+      const relLevel = loaded.relations[to] ?? 0;
+      const moodNow = activeMood(normalizeMoods(ext.moods), to, round);
+      const sys = [
+        "你是剧情推演裁判，判断「玩家想与目标角色结识/交换传音方式」此刻是否成立、对方会不会答应。",
+        "综合考量：1) 剧情里双方是否有交集或合理契机；2) 此刻情境是否合宜；3) 对方性格、好感与当前心情。",
+        "只输出一个 JSON 对象：{\"accept\": true或false, \"reason\": \"一句话人话理由（<=40字）\"}，不要解释。",
+      ].join("\n");
+      const usr = [
+        `申请人：${me}；目标：${to}${loaded.present.includes(to) ? "（当前同处一地）" : "（目前不在身边）"}`,
+        `目标人设：${[sheet.role, sheet.personality].filter(Boolean).join("；") || "暂无详述"}`,
+        `当前好感：${relLevel}${moodNow ? `；此刻心情：${moodNow}` : ""}`,
+        `玩家结识理由：${reasonInput || "（未附额外理由，看最近剧情是否有交集）"}`,
+        npcEvs.length ? `双方过往交集：\n${npcEvs.join("\n")}` : "",
+        recentText ? `最近正文：\n${recentText}` : "",
+      ].filter(Boolean).join("\n\n");
+
+      let verdict = { accept: false, reason: "你们素无深交，对方暂无意深谈。" };
+      try {
+        const raw = await completeText(sys, usr, { temperature: 0.3, maxTokens: 180, json: true });
+        const m = /\{[\s\S]*\}/.exec(String(raw || ""));
+        if (m) {
+          const parsed = JSON.parse(m[0]);
+          verdict = {
+            accept: parsed.accept === true,
+            reason: String(parsed.reason || "").trim().slice(0, 60) || verdict.reason,
+          };
+        }
+      } catch {
+        verdict = { accept: loaded.present.includes(to) && relLevel >= 0, reason: loaded.present.includes(to) ? "当面寒暄后，彼此留了传音记号。" : "素昧平生，对方无从得知你的来意。" };
+      }
+
+      const rec = recordAcquaintResult(links, {
+        from: me,
+        to,
+        accept: verdict.accept,
+        round,
+        cooldownRounds: 3,
+        ticket: ticketFor(),
+      });
+      links = rec.links;
+      let npcEvents = normalizeNpcEvents(ext.npcEvents);
+      if (verdict.accept) {
+        npcEvents = appendEvent(npcEvents, {
+          line: `${me}设法结识了${to}，双方互通了传音`,
+          kind: "meet",
+          who: [me, to],
+          knownBy: [me, to],
+          round,
+          weight: "notable",
+          seed,
+        });
+      }
+      await persist({ links, ...(verdict.accept ? { npcEvents } : {}) });
+      return NextResponse.json({
+        ok: true,
+        accepted: verdict.accept,
+        reason: verdict.reason,
+        cooldownUntil: rec.link.cooldownUntil,
+        link: rec.link,
+      });
+    }
+
     // ── 应 / 不应 ─────────────────────────────────────────────────────────
     if (action === "respond") {
       const other = String(body.with || "").trim();
       const r = respondLink(links, { by: me, other, accept: !!body.accept, round });
       if (!r.ok) return NextResponse.json({ ok: false, error: r.error }, { status: 409 });
       links = r.links;
-      await persist({ links });
+      const npcEvents = appendEvent(normalizeNpcEvents(ext.npcEvents), {
+        line: body.accept ? `${me}应下了${other}的传音名帖` : `${me}婉拒了${other}的传音名帖`,
+        kind: "meet",
+        who: [me, other],
+        knownBy: [me, other],
+        round,
+        weight: body.accept ? "notable" : "minor",
+        seed,
+      });
+      await persist({ links, npcEvents });
       return NextResponse.json({
         ok: true,
         note: body.accept ? `应下了。往后你和${other}可以互递消息。` : `你没收${other}的名帖。`,
       });
+    }
+
+    // ── 懒生成主动消息（点开红点窗口时由 LLM 按人设现写人话） ─────────────────
+    if (action === "open_inbound") {
+      const target = String(body.with || "").trim();
+      if (!target) return NextResponse.json({ ok: false, error: "缺少对象" }, { status: 400 });
+      const inboundList = normalizePendingInbound(ext.pendingInbound);
+      const pending = inboundList.find((x) => x.from === target && !x.delivered);
+      if (!pending) return NextResponse.json({ ok: true, generated: false });
+
+      const recentRows = await prisma.gameState.findMany({
+        where: { sessionId },
+        orderBy: { round: "desc" },
+        take: 3,
+        select: { round: true, narrative: true },
+      }).catch(() => []);
+      const recentText = recentRows.slice().reverse().map((r) => `第${r.round}轮：${String(r.narrative || "").slice(-260)}`).join("\n");
+      const sheet = (loaded.sheets?.[target] && typeof loaded.sheets[target] === "object")
+        ? (loaded.sheets[target] as Record<string, any>)
+        : {};
+      const relLevel = loaded.relations[target] ?? 0;
+      const moodNow = activeMood(normalizeMoods(ext.moods), target, round);
+      const sys = [
+        `你在扮演「${target}」，主动给「${me}」发一条传音消息。`,
+        `人设：${[sheet.role, sheet.personality, sheet.speech].filter(Boolean).join("；") || "按他在故事里的身份与脾气说话"}`,
+        sheet.memory ? `你记得的事：${String(sheet.memory).slice(0, 140)}` : "",
+        `当前关系好感：${relLevel}${moodNow ? `；此刻心情：${moodNow}` : ""}`,
+        "要求：完全用他自己的口吻和语感直接开口说 1–2 句自然的话（共 20–70 字）。绝不要出现「听说了」「想弄明白」这类系统汇报腔。",
+      ].filter(Boolean).join("\n");
+      const usr = [
+        `你想找他说话的由头（仅供参考，用你自己的话讲）：${pending.reason}`,
+        recentText ? `最近发生的事：\n${recentText}` : "",
+        "请直接输出他发出去的消息正文，不要引号、不要名字前缀。",
+      ].filter(Boolean).join("\n\n");
+
+      let textOut = "";
+      try {
+        const raw = await completeText(sys, usr, { temperature: 0.85, maxTokens: 160 });
+        textOut = String(raw || "")
+          .replace(/^[「『"']+|[」』"']+$/g, "")
+          .replace(new RegExp(`^${target}[：:]\\s*`), "")
+          .trim()
+          .slice(0, 140);
+      } catch {
+        textOut = "";
+      }
+
+      const nextInbound = inboundList.map((x) => (x.id === pending.id ? { ...x, delivered: true } : x));
+      if (!textOut) {
+        await persist({ pendingInbound: nextInbound });
+        return NextResponse.json({ ok: true, generated: false });
+      }
+
+      const existing = threads.find((t) => t.kind === "dm" && t.with === target && t.status !== "closed")
+        || threads.find((t) => t.kind === "dm" && t.with === target);
+      const base = existing || openThread({
+        kind: "dm", with: target, from: target, members: [me, target],
+        topic: textOut.slice(0, 14), intent: "chat", round, seed,
+      });
+      const updatedThread = appendNpcReply(base, {
+        texts: [textOut],
+        round,
+        seed: seed + target.length,
+        from: target,
+      });
+      threads = existing
+        ? threads.map((t) => (t.id === existing.id ? updatedThread : t))
+        : [...threads, updatedThread].slice(-40);
+      await persist({ threads, pendingInbound: nextInbound });
+      return NextResponse.json({ ok: true, generated: true, thread: wrap(updatedThread) });
     }
 
     // ── 已读 ─────────────────────────────────────────────────────────────

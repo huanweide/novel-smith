@@ -32,6 +32,8 @@ export interface ChapterDigestInput {
    * 给出来模型才知道"哪些不用再写"——不给，它只能把状态再复述一遍。
    */
   knownState?: string;
+  /** 本章值得记的传音/聊天要事（第 1 期过章提炼） */
+  chatHighlights?: string[];
 }
 
 /** 一章正文短到这个数就没必要总结：开局第一章常常只有几百字 */
@@ -174,10 +176,18 @@ export function buildDigestPrompt(input: ChapterDigestInput, opts: { strict?: bo
       ].join("\n")
     : "";
 
+  const chatSection = (input.chatHighlights || []).length
+    ? [
+        "## 本章传音/私聊要事（在纪要末尾用一句「【传音要事】…」带过即可，不超过 80 字）",
+        ...(input.chatHighlights || []).slice(0, 12).map((s) => `- ${s}`),
+      ].join("\n")
+    : "";
+
   return [
     "你是这部小说的记录员。把这一章完整读一遍，写一份「这一章发生了什么」。",
     "",
     "这不是文采摘要，也不是状态的备份——是**只有这里才记得下来的东西**：",
+    ...(chatSection ? ["", chatSection] : []),
     "- 谁为了什么做了什么（动机与因果，表格装不下）",
     "- 谁对谁起了疑、谁信了谁、哪句话没应、哪份好意是假的",
     "- 留下哪些还没收的线（谁欠谁、谁在找谁、什么还没兑现）",

@@ -264,24 +264,16 @@ describe("语义热点 · 接线（正文人名可点 → 弹角色卡 → 新�
     expect(chars).toContain("created: !existed");
   });
 
-  it("㉗ 不在身边 → 寄信：不再 409，信落账等回合，前端显示驿站提示", () => {
+  it("㉗ 传音认识门禁（第 3 期）：未通传音且不在场拦截并引导设法结识", () => {
     const chat = read("src/app/api/game/world/chat/route.ts");
-    // 不在场不再直接拒绝
-    expect(chat).toContain("let needLetter = false");
-    expect(chat).toContain("needLetter = true");
-    expect(chat).not.toMatch(/if \(!gate\.allowed && !coLocated\) \{\s*return json\(\{ ok: false, error: gate\.reason \}, 409\)/);
-    // 信先躺着（awaiting），回复等回合推进
-    expect(chat).toContain('status: "awaiting" as const');
-    expect(chat).toContain('type: "letter"');
-    expect(chat).toContain("arriveRound");
-    // 隔两回合能收到回信，否则远距离永远单向
-    expect(chat).toContain("sinceLast >= 2");
-    expect(chat).toContain("letterArrives = true");
-    expect(chat).toContain("他隔了两回合才收到你寄来的信");
+    expect(chat).toContain("needAcquaint: true");
+    expect(chat).toContain("canChat(links, me, peer)");
+    const thread = read("src/app/api/game/world/thread/route.ts");
+    expect(thread).toContain('action === "acquaint"');
+    expect(thread).toContain("recordAcquaintResult");
     const center = read("src/components/game/saga/ChatCenter.tsx");
-    expect(center).toContain('evt.type === "letter"');
-    // 选定人就能写（远近只决定即时/驿站，不决定能不能开口）
-    expect(center).toContain("const canWrite = !!active;");
+    expect(center).toContain("设法结识");
+    expect(center).toContain("needsAcquaint");
   });
 
   it("㉘ 背包改网格：类别筛选 + 一格一件 + 数量角标 + 悬停操作", () => {

@@ -327,9 +327,25 @@ export function buildRuleDirectorAdvice(
   const focus = (linked.length ? linked : openCausal)
     .filter((c) => c.commitmentId)
     .slice(0, 2);
+  const chapterIndex = opts.chapterIndex ?? 0;
+  // 优先最近由玩家行动/正文明确带出的伏笔，而不是机械取账里最早的一条。
+  // 这里只调整导演建议顺序，不改伏笔状态，也不做“提到就算回收”。
+  const recentTerms = [
+    ...(main?.events.slice(-2).map((e) => `${e.title}${e.content}`) || []),
+    ...(ledger.history || []).filter((e) => e.chapterIndex === chapterIndex).slice(-2)
+      .map((e) => `${e.title}${e.detail}`),
+  ].join(" ");
+  if (recentTerms) {
+    focus.sort((a, b) => {
+      const score = (c: typeof a) => {
+        const terms = c.description.match(/[\u4e00-\u9fa5]{2,}/g) || [];
+        return terms.reduce((n, t) => n + (t.length >= 2 && recentTerms.includes(t.slice(0, 2)) ? 1 : 0), 0);
+      };
+      return score(b) - score(a);
+    });
+  }
   const lastRound = main?.updatedRound || 0;
   const round = opts.round || ledger.updatedRound || 0;
-  const chapterIndex = opts.chapterIndex ?? 0;
   // newRound 每章从 1 重新计数，不能直接和全局 updatedRound 相减。
   // 有 lastAdvancedChapter 时先看跨了几章，再看本章内停滞了几轮。
   const stagnantChapters = main?.lastAdvancedChapter !== undefined
@@ -343,13 +359,16 @@ export function buildRuleDirectorAdvice(
   const stagnant = stagnantChapters * 4 + stagnantRounds;
   const progress = main ? computeStorylineProgress(main).overallPercent : 0;
   const pace: StoryDirectorAdvice["pace"] = stagnant >= 4 || stagnantChapters >= 1 || progress >= 70 ? "push" : "steady";
+  const recentEvent = main?.events.slice(-1)[0]?.title
+    || ledger.history?.filter((e) => e.chapterIndex !== undefined).slice(-1)[0]?.title
+    || "";
   const nextMove = !main
     ? "先从玩家当前行动与已发生的大事中确认一条短期主线；不要凭空安排决战或结局。"
-    : stagnant >= 4
-      ? `把镜头收回「${main.title}」：让已有阻力或第一条待收伏笔产生明确结果，推进一小步，不直接跳到结局。`
-      : focus.length
-        ? `沿「${main.title}」推进当前场景，并让伏笔「${focus[0].description.slice(0, 48)}」获得一次回应或新线索。`
-        : `沿「${main.title}」推进一小步；保留探索、寒暄和准备的空间，让事件从当前地点与人物动机中自然发生。`;
+    : focus.length
+      ? `接着「${recentEvent || main.title}」，围绕「${focus[0].description.slice(0, 56)}」给出一条可验证的新线索或一次有限回应；不要直接揭晓全部真相。`
+      : stagnant >= 4
+        ? `把镜头收回「${main.title}」：让最近的「${recentEvent || "异常"}」产生明确后果，推进一小步，不直接跳到结局。`
+        : `接着最近的「${recentEvent || main.title}」往前走一小步：让在场人物作出符合动机的反应，或出现一个可继续追问的具体线索；保留探索和准备空间。`;
   return {
     summary: main
       ? `当前主线「${main.title}」进度约 ${progress}%，${stagnant >= 4 ? "已有数轮未直接推进" : "仍在自然推进"}；${focus.length ? `有 ${focus.length} 条可优先回应的伏笔。` : "暂无必须立即回收的伏笔。"}`

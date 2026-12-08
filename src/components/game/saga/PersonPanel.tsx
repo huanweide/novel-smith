@@ -1606,7 +1606,7 @@ export function PersonPanel({
                   )}
                   {onOpenChat && (
                     <button type="button" className="zp-talk" style={{ marginTop: 10 }} onClick={() => onOpenChat(name)}>
-                      去往来里跟他说
+                      去传音 / 设法结识
                     </button>
                   )}
                 </div>

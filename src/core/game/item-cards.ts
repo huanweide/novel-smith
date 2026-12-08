@@ -165,7 +165,11 @@ REPLACES|旧词条名 —— **只有在"这件东西就是你之前记过的另
   这样它会覆盖旧词条与旧外观，而不是多出一条。
   不是同一件（比如李红也有一把剑）→ 留空。判断不了也留空。
 
-CONTENT|一句话说清它是什么（20–40 字，写用途与来历，不写外观）`;
+CONTENT|一句话说清它是什么（20–40 字，写用途与来历，不写外观）
+
+AURA|一句话气运与禁忌（如“不可丢弃，持有者难破境”，无特殊气运就留空）
+
+EFFECT|atk:+N（仅有明确战力增幅时写正整数，否则留空）`;
 }
 
 export interface ParsedItemCard {
@@ -181,6 +185,12 @@ export interface ParsedItemCard {
    * 留空＝不覆盖任何旧词条。
    */
   replaces: string;
+  /** 第 6 期：气运与禁忌 */
+  aura?: string;
+  /** 第 6 期：绑定/不可丢弃标记 */
+  bound?: string;
+  /** 第 6 期：机械战力增幅 */
+  effectAtk?: number;
 }
 
 export function parseItemCardAnswer(raw: string): ParsedItemCard {
@@ -206,8 +216,22 @@ export function parseItemCardAnswer(raw: string): ParsedItemCard {
 
   const content = line("CONTENT").replace(/^["「]|["」]$/g, "").slice(0, 120);
   const replaces = line("REPLACES").replace(/^["「]|["」]$/g, "").replace(/^(无|留空|空|-|—|none)$/i, "").trim();
+  const rawAura = line("AURA").replace(/^["「]|["」]$/g, "").replace(/^(无|留空|空|-|—|none)$/i, "").slice(0, 80).trim();
+  const bound = /(不可丢弃|无法丢弃|无法舍弃|不可舍弃|绑定)/.test(rawAura) ? "不可丢弃" : "";
+  const rawEffect = line("EFFECT");
+  const atkM = /atk\s*[:：=]?\s*\+?\s*(\d+)/i.exec(rawEffect);
+  const effectAtk = atkM ? Math.min(50, Math.max(1, Number(atkM[1]))) : undefined;
 
-  return { worth, appearance, vital, content, replaces };
+  return {
+    worth,
+    appearance,
+    vital,
+    content,
+    replaces,
+    ...(rawAura ? { aura: rawAura } : {}),
+    ...(bound ? { bound } : {}),
+    ...(effectAtk ? { effectAtk } : {}),
+  };
 }
 
 /**
@@ -276,6 +300,10 @@ export interface ItemUpsertInput {
   /** 这件东西原来叫什么（LLM 给的 REPLACES）。有它就按旧名找到那条，就地覆盖 */
   replaces?: string;
   round: number;
+  /** 第 6 期：气运与禁忌 */
+  aura?: string;
+  /** 第 6 期：传闻物品理解加深时追加 content（默认 false 不破坏存量行为） */
+  appendDetail?: boolean;
 }
 
 /**
@@ -309,7 +337,7 @@ export function upsertItemCard(
    *      防止"主角的短刀"和"李红的短刀"被并成一条；
    *   ④ 别名命中（之前改过名，这次又叫回旧名）。
    */
-  const match = base.find((c) => {
+  const matched = base.find((c) => {
     if (!c || c.category !== "item") return false;
     if (c.id === id || c.itemId === id) return true;
     const t = String(c.title || "").trim();
@@ -319,8 +347,35 @@ export function upsertItemCard(
     if (t === name && (!c.itemId || c.itemId === id)) return true;
     return (c.aliases || []).some((a) => String(a).trim() === name);
   });
+  /**
+   * 自动物品登记可以让**物品系统自己建的卡**改名升级，但不能把作者导入的
+   * 世界设定、实体卡或玩家手建卡顶替成另一件东西。
+   *
+   * 实测事故：导入卡「旧约残方」的 keys 里有“残方/旧约/玉佩”，模型把新出现的
+   * 「陶瓶」误判成它的新名字并回了 REPLACES。旧逻辑就地改名、覆盖正文，
+   * “另一半在苏晚晴手里”的原始设定就此从可检索账本消失，后续正文立刻矛盾。
+   * 同名再遇仍可补空；名字不同则另建物品卡，原设定一个字不动。
+   */
+  const isLegacyItemCard = !!matched && (
+    matched.source === "item"
+    // normalizeWorldCard 可能把早期无 source 的物品卡补成 entity；
+    // 只有带物品身份线/确定性 wc_item_ id 的才按旧物品卡处理。
+    // 玩家手建与作者导入始终排除，即使它们的 id 碰巧是 wc_item_ 形式。
+    || ((!matched.source || matched.source === "entity")
+      && (String(matched.itemId || "").startsWith("wc_item_")
+        || (String(matched.id || "").startsWith("wc_item_") && !matched.id.startsWith("wc_import_"))))
+  );
+  const match = matched && !isLegacyItemCard && String(matched.title || "").trim() !== name
+    ? undefined
+    : matched;
 
-  const content = String(input.content || "").trim();
+  const aura = String(input.aura || "").trim().slice(0, 80);
+  const rawContent = String(input.content || "").trim();
+  const content = aura && rawContent && !rawContent.includes(aura)
+    ? `${rawContent}（${aura}）`
+    : aura && !rawContent
+      ? aura
+      : rawContent;
   const appearance = normalizeAppearance(input.appearance);
   const hasNewLook = hasAppearance(appearance);
 
@@ -340,6 +395,7 @@ export function upsertItemCard(
       aliases: [],
       appearance,
       ...(input.vital !== undefined ? { vital: input.vital } : {}),
+      ...(aura ? { aura } : {}),
       avatarVersion: 0,
     };
     return { cards: [...base, card], action: "created", card };
@@ -360,7 +416,15 @@ export function upsertItemCard(
    * 正文：改名时覆盖（这是"露出真容"的新说明），同名时只补空缺。
    * 覆盖是用户要的：神剑的说明该顶掉「一把裹着布的剑」。
    */
-  const nextContent = renamed ? (content || match.content) : (match.content || content);
+  const baseContent = renamed
+    ? (content || match.content)
+    : input.appendDetail && content && match.content && !match.content.includes(content)
+      ? `${match.content}；${content}`
+      : (match.content || content);
+  const nextAura = aura || match.aura || "";
+  const nextContent = nextAura && baseContent && !baseContent.includes(nextAura)
+    ? `${baseContent}（${nextAura}）`
+    : baseContent;
 
   const card: SagaWorldCard = {
     ...match,
@@ -369,6 +433,7 @@ export function upsertItemCard(
     content: nextContent,
     appearance: mergedAppearance,
     ...(input.vital !== undefined ? { vital: input.vital } : {}),
+    ...(nextAura ? { aura: nextAura } : {}),
     itemId: match.itemId || match.id,
     aliases,
     // 改名或换了外观 → 旧图不再代表它，版本 +1（前端据此失效缓存）

@@ -1,136 +1,224 @@
 "use client";
 
 /**
- * 游戏页音频引擎（2026-12-05）
+ * 游戏页音频引擎（2026-12-08 升级版）
  *
- * 用户要求：
- *   · 写作时有整体 BGM，可以关闭；
- *   · 播完一首换一首，也能固定某一首；
- *   · 投骰时把整体 BGM 压下去，让骰子音效更响；
- *   · 不同事件不同声音：战斗有纯粹的剑声、音量更大；发现东西/获得经验有轻音效，但不吵、不频繁。
- *
- * 曲库是**内置合成的三套古风曲牌**（松风 / 月下 / 剑鸣）：
- * 不依赖网络与版权，Electron 离线也能播；一首约 48 秒，自动换下一首，
- * 玩家也可在设置里固定一首。合成音色是古筝拨弦、长笛、低音与战鼓。
- *
- * 三条音量总线：
- *   bgmBus（会被投骰 duck）→ master → destination
- *   sfxBus（骰子/剑声/发现音，不受 duck 影响，音量更大）→ master
- * 浏览器自动播放策略：页面挂载 arm()，第一次点击/按键解锁后才真正出声。
+ * 解决三个老问题：
+ *   1. 修复浏览器自动播放死锁：首次被拦截后不再静默降级到无声合成器，而是持续等待
+ *      下一次点击/按键，在用户手势内同步拉起 `<audio>` 播放；
+ *   2. 开源 CC0 曲库 + 分类循环：武侠古风（竹林月影/古刹晨钟/纸灯烟雨）、
+ *      轻流行（流光晴午/落笔听雨）、战意（剑拔弩张），支持「同类循环」与「单曲循环」；
+ *   3. BGM 与交互 SFX 完全独立开关 & 独立音量，交互音效（弹窗/推演/传音/落定）带节流与克制音量，绝不吵闹。
  */
 
 export type BgmMode = "game" | "battle";
+export type MusicCategory = "wuxia" | "pop" | "battle";
+export type BgmLoopMode = "single" | "category";
+export type SfxKind = "modal" | "click" | "story" | "chat" | "seal";
 
 export interface MusicSong {
   id: string;
   title: string;
   desc: string;
+  category: MusicCategory;
+  categoryLabel: string;
+  file: string;
 }
 
-/** 三套曲牌（合成，无需外部文件） */
+export const MUSIC_CATEGORIES: Array<{ id: MusicCategory; label: string }> = [
+  { id: "wuxia", label: "武侠古风" },
+  { id: "pop", label: "轻流行" },
+  { id: "battle", label: "战意" },
+];
+
+/** 开源 CC0 1.0 曲库（已落盘 public/audio/bgm/*.mp3，离线可用） */
 export const MUSIC_SONGS: MusicSong[] = [
-  { id: "song-pine", title: "松风", desc: "D 宫 · 古筝与长笛 · 清越" },
-  { id: "song-moon", title: "月下", desc: "A 羽 · 慢板 · 苍凉" },
-  { id: "song-blade", title: "剑鸣", desc: "D 羽 · 快板 · 战意" },
+  {
+    id: "wuxia-moon",
+    title: "竹林月影",
+    desc: "竹笛清幽 · 古风夜色",
+    category: "wuxia",
+    categoryLabel: "武侠古风",
+    file: "/audio/bgm/wuxia-moon.mp3",
+  },
+  {
+    id: "wuxia-dawn",
+    title: "古刹晨钟",
+    desc: "山风悠长 · 江湖远行",
+    category: "wuxia",
+    categoryLabel: "武侠古风",
+    file: "/audio/bgm/wuxia-dawn.mp3",
+  },
+  {
+    id: "wuxia-rain",
+    title: "纸灯烟雨",
+    desc: "排箫绵柔 · 闲坐听雨",
+    category: "wuxia",
+    categoryLabel: "武侠古风",
+    file: "/audio/bgm/wuxia-rain.mp3",
+  },
+  {
+    id: "pop-golden",
+    title: "流光晴午",
+    desc: "木吉他轻拍 · 都市暖调",
+    category: "pop",
+    categoryLabel: "轻流行",
+    file: "/audio/bgm/pop-golden.mp3",
+  },
+  {
+    id: "pop-ink",
+    title: "落笔听雨",
+    desc: "舒缓轻韵 · 专注阅读",
+    category: "pop",
+    categoryLabel: "轻流行",
+    file: "/audio/bgm/pop-ink.mp3",
+  },
+  {
+    id: "battle-strike",
+    title: "剑拔弩张",
+    desc: "急促鼓点 · 交锋战意",
+    category: "battle",
+    categoryLabel: "战意",
+    file: "/audio/bgm/battle-strike.mp3",
+  },
 ];
 
-interface SongDef extends MusicSong {
-  /** 五声音阶频率 */
-  scale: number[];
-  bpm: number;
-  bass: number;
-  bassAlt: number;
-  /** 16 分槽里哪些位置拨弦 */
-  pluckSlots: number[];
-  flute: boolean;
-  /** 战鼓间隔（槽数），0=无鼓 */
-  drumEvery: number;
-}
-
-const SONGS: SongDef[] = [
-  {
-    id: "song-pine", title: "松风", desc: "D 宫 · 古筝与长笛 · 清越",
-    scale: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33],
-    bpm: 70, bass: 73.42, bassAlt: 110.0,
-    pluckSlots: [0, 2, 4, 6, 8, 10, 12, 14], flute: true, drumEvery: 0,
-  },
-  {
-    id: "song-moon", title: "月下", desc: "A 羽 · 慢板 · 苍凉",
-    scale: [220.0, 261.63, 293.66, 329.63, 392.0],
-    bpm: 56, bass: 55.0, bassAlt: 82.41,
-    pluckSlots: [0, 4, 6, 10, 12], flute: true, drumEvery: 0,
-  },
-  {
-    id: "song-blade", title: "剑鸣", desc: "D 羽 · 快板 · 战意",
-    scale: [293.66, 349.23, 392.0, 440.0, 523.25, 587.33],
-    bpm: 96, bass: 73.42, bassAlt: 110.0,
-    pluckSlots: [0, 2, 3, 5, 6, 8, 9, 11, 12, 14], flute: false, drumEvery: 4,
-  },
-];
+const DEFAULT_TRACK = "wuxia-moon";
+const LEGACY_TRACK_MAP: Record<string, string> = {
+  cycle: "wuxia-moon",
+  "song-pine": "wuxia-moon",
+  "song-moon": "wuxia-rain",
+  "song-blade": "battle-strike",
+};
 
 const MUTE_KEY = "nf-audio-muted";
 const VOLUME_KEY = "nf-audio-volume";
+const BGM_MUTE_KEY = "nf-bgm-muted";
+const BGM_VOLUME_KEY = "nf-bgm-volume";
+const SFX_MUTE_KEY = "nf-sfx-muted";
+const SFX_VOLUME_KEY = "nf-sfx-volume";
 const TRACK_KEY = "nf-bgm-track";
-/** 一首曲牌时长：到点自动换下一首 */
-const SONG_SECONDS = 48;
+const LOOP_KEY = "nf-bgm-loop";
 
-/** 真实骰子音效（Kenney Casino Audio · CC0 1.0，无版权风险） */
 const DICE_SFX = ["/audio/sfx/dice-throw-1.wav", "/audio/sfx/dice-throw-2.wav"];
 
-/**
- * BGM 走媒体文件（2026-12-05 用户令）：
- * 测试音用 <audio> 能出声，合成 BGM 却无声——所以三首曲牌离线渲染成 WAV，
- * 运行时同样用 <audio> 播放，与测试音完全同一条通道。
- */
-const BGM_FILES: Record<string, string> = {
-  "song-pine": "/audio/bgm/song-pine.wav",
-  "song-moon": "/audio/bgm/song-moon.wav",
-  "song-blade": "/audio/bgm/song-blade.wav",
+const SFX_FILES: Record<SfxKind, { file: string; gain: number }> = {
+  modal: { file: "/audio/sfx/ui-modal.wav", gain: 0.32 },
+  click: { file: "/audio/sfx/ui-click.wav", gain: 0.25 },
+  story: { file: "/audio/sfx/story-turn.wav", gain: 0.35 },
+  chat: { file: "/audio/sfx/chat-recv.wav", gain: 0.42 },
+  seal: { file: "/audio/sfx/verdict-seal.wav", gain: 0.55 },
 };
+
+export function resolveTrackId(raw: string | null | undefined): string {
+  const key = (raw || "").trim();
+  if (!key) return DEFAULT_TRACK;
+  if (LEGACY_TRACK_MAP[key]) return LEGACY_TRACK_MAP[key];
+  if (MUSIC_SONGS.some((s) => s.id === key)) return key;
+  return DEFAULT_TRACK;
+}
 
 class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private bgmBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
-  private timer: number | null = null;
   private mode: BgmMode | null = null;
-  private pendingMode: BgmMode | null = null;
-  private nextNoteAt = 0;
-  private step = 0;
-  private muted = false;
-  private volume = 0.5;
+
+  private bgmMuted = false;
+  private sfxMuted = false;
+  private bgmVolume = 0.32;
+  private sfxVolume = 0.38;
+  private trackChoice = DEFAULT_TRACK;
+  private loopMode: BgmLoopMode = "category";
+
   private armed = false;
+  private bgmUnlocked = false;
+  private pendingUnlock = false;
+  private unlockHandler: (() => void) | null = null;
+  private fadeTimer: number | null = null;
+
   private lastTickAt = 0;
   private lastChimeAt = 0;
+  private lastSfxAt: Record<string, number> = {};
   private duckTimer: number | null = null;
-  private songIndex = 0;
-  private songStartedAt = 0;
-  private trackChoice = "cycle"; // cycle | 曲牌 id
-  /** 骰子采样预载池（真实音效，合成兜底） */
+
   private sfxEls = new Map<string, HTMLAudioElement>();
-  /** BGM 媒体元素（与测试音同通道） */
   private bgmEl: HTMLAudioElement | null = null;
-  private usingFileBgm = false;
+  private rollLoopEl: HTMLAudioElement | null = null;
+  private listeners = new Set<() => void>();
 
   constructor() {
+    this.loadFromStorage();
+  }
+
+  private loadFromStorage() {
     if (typeof window === "undefined") return;
     try {
-      this.muted = localStorage.getItem(MUTE_KEY) === "1";
-      const v = Number(localStorage.getItem(VOLUME_KEY));
-      if (Number.isFinite(v) && v >= 0 && v <= 1) this.volume = v;
-      this.trackChoice = localStorage.getItem(TRACK_KEY) || "cycle";
-    } catch { /* 隐私模式等，忽略 */ }
+      const legacyMuted = localStorage.getItem(MUTE_KEY);
+      const bm = localStorage.getItem(BGM_MUTE_KEY);
+      const sm = localStorage.getItem(SFX_MUTE_KEY);
+      this.bgmMuted = bm !== null ? bm === "1" : legacyMuted === "1";
+      this.sfxMuted = sm !== null ? sm === "1" : legacyMuted === "1";
+
+      const legacyVol = Number(localStorage.getItem(VOLUME_KEY));
+      const bv = Number(localStorage.getItem(BGM_VOLUME_KEY));
+      const sv = Number(localStorage.getItem(SFX_VOLUME_KEY));
+      if (Number.isFinite(bv) && localStorage.getItem(BGM_VOLUME_KEY) !== null) {
+        this.bgmVolume = Math.max(0, Math.min(1, bv));
+      } else if (Number.isFinite(legacyVol) && localStorage.getItem(VOLUME_KEY) !== null) {
+        this.bgmVolume = Math.max(0, Math.min(1, legacyVol));
+      }
+      if (Number.isFinite(sv) && localStorage.getItem(SFX_VOLUME_KEY) !== null) {
+        this.sfxVolume = Math.max(0, Math.min(1, sv));
+      } else if (Number.isFinite(legacyVol) && localStorage.getItem(VOLUME_KEY) !== null) {
+        this.sfxVolume = Math.max(0, Math.min(1, legacyVol));
+      }
+
+      this.trackChoice = resolveTrackId(localStorage.getItem(TRACK_KEY));
+      const lm = localStorage.getItem(LOOP_KEY);
+      this.loopMode = lm === "single" ? "single" : "category";
+    } catch {
+      /* 隐私模式等，忽略 */
+    }
   }
 
-  // ── 设置 ──────────────────────────────────────────────────
-
-  getMuted(): boolean {
-    return this.muted;
+  private emit() {
+    for (const fn of this.listeners) {
+      try {
+        fn();
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
-  getVolume(): number {
-    return this.volume;
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  // ── 独立读写（BGM & SFX） ─────────────────────────────────
+
+  getBgmMuted(): boolean {
+    return this.bgmMuted;
+  }
+
+  getSfxMuted(): boolean {
+    return this.sfxMuted;
+  }
+
+  getBgmVolume(): number {
+    return this.bgmVolume;
+  }
+
+  getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  getLoopMode(): BgmLoopMode {
+    return this.loopMode;
   }
 
   getTrackChoice(): string {
@@ -138,101 +226,166 @@ class GameAudio {
   }
 
   getCurrentSong(): MusicSong | null {
-    if (!this.mode) return null;
-    return this.currentSong();
+    if (!this.mode) return this.resolveCurrentSong();
+    return this.resolveCurrentSong();
+  }
+
+  setBgmMuted(next: boolean) {
+    this.bgmMuted = next;
+    try {
+      localStorage.setItem(BGM_MUTE_KEY, next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    if (this.bgmEl) {
+      if (next) {
+        this.clearFade();
+        this.bgmEl.volume = 0;
+        try {
+          this.bgmEl.pause();
+        } catch {
+          /* ignore */
+        }
+      } else {
+        this.startBgmFile(true);
+      }
+    } else if (!next && this.mode) {
+      this.startBgmFile(true);
+    }
+    this.emit();
+  }
+
+  setSfxMuted(next: boolean) {
+    this.sfxMuted = next;
+    try {
+      localStorage.setItem(SFX_MUTE_KEY, next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    if (next) this.stopRollLoop();
+    if (this.sfxBus && this.ctx) {
+      this.sfxBus.gain.setTargetAtTime(this.sfxLevel(), this.ctx.currentTime, 0.04);
+    }
+    this.emit();
+  }
+
+  setBgmVolume(next: number) {
+    this.bgmVolume = Math.max(0, Math.min(1, next));
+    try {
+      localStorage.setItem(BGM_VOLUME_KEY, String(this.bgmVolume));
+    } catch {
+      /* ignore */
+    }
+    if (this.bgmEl && !this.bgmMuted) {
+      this.clearFade();
+      this.bgmEl.volume = this.fileVolume();
+    }
+    this.emit();
+  }
+
+  setSfxVolume(next: number) {
+    this.sfxVolume = Math.max(0, Math.min(1, next));
+    try {
+      localStorage.setItem(SFX_VOLUME_KEY, String(this.sfxVolume));
+    } catch {
+      /* ignore */
+    }
+    if (this.sfxBus && this.ctx) {
+      this.sfxBus.gain.setTargetAtTime(this.sfxLevel(), this.ctx.currentTime, 0.04);
+    }
+    this.emit();
+  }
+
+  setLoopMode(next: BgmLoopMode) {
+    this.loopMode = next === "single" ? "single" : "category";
+    try {
+      localStorage.setItem(LOOP_KEY, this.loopMode);
+    } catch {
+      /* ignore */
+    }
+    if (this.bgmEl) {
+      this.bgmEl.loop = this.loopMode === "single" || this.mode === "battle";
+    }
+    this.emit();
+  }
+
+  setTrackChoice(id: string) {
+    this.trackChoice = resolveTrackId(id);
+    try {
+      localStorage.setItem(TRACK_KEY, this.trackChoice);
+    } catch {
+      /* ignore */
+    }
+    if (!this.bgmMuted) {
+      this.startBgmFile(true);
+    }
+    this.emit();
+  }
+
+  // ── 兼容旧 API（供已有调用方使用） ────────────────────────
+
+  getMuted(): boolean {
+    return this.bgmMuted && this.sfxMuted;
   }
 
   setMuted(next: boolean) {
-    this.muted = next;
-    try { localStorage.setItem(MUTE_KEY, next ? "1" : "0"); } catch { /* ignore */ }
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.outGain(), this.ctx.currentTime, 0.05);
+    this.setBgmMuted(next);
+    this.setSfxMuted(next);
+    try {
+      localStorage.setItem(MUTE_KEY, next ? "1" : "0");
+    } catch {
+      /* ignore */
     }
-    if (this.bgmEl) {
-      this.bgmEl.volume = next ? 0 : this.fileVolume();
-      if (next) this.bgmEl.pause();
-    }
-    if (!next) {
-      this.start(this.mode || "game");
-    } else {
-      this.stopScheduler();
-    }
+  }
+
+  getVolume(): number {
+    return this.bgmVolume;
   }
 
   setVolume(next: number) {
-    this.volume = Math.max(0, Math.min(1, next));
-    try { localStorage.setItem(VOLUME_KEY, String(this.volume)); } catch { /* ignore */ }
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.outGain(), this.ctx.currentTime, 0.05);
+    this.setBgmVolume(next);
+    try {
+      localStorage.setItem(VOLUME_KEY, String(this.bgmVolume));
+    } catch {
+      /* ignore */
     }
-    if (this.bgmEl) this.bgmEl.volume = this.fileVolume();
   }
 
-  /** "cycle"=一首播完换下一首；曲牌 id=固定循环 */
-  setTrackChoice(id: string) {
-    this.trackChoice = id;
-    try { localStorage.setItem(TRACK_KEY, id); } catch { /* ignore */ }
-    if (id !== "cycle") {
-      const idx = SONGS.findIndex((s) => s.id === id);
-      if (idx >= 0) {
-        this.songIndex = idx;
-        this.songStartedAt = Date.now();
-        this.step = 0;
-      }
-    }
-    // 正在播就立刻切到新选曲目（媒体通道）
-    if (this.mode && !this.muted) this.startBgmFile();
-  }
-
-  // ── 生命周期 ──────────────────────────────────────────────
+  // ── 生命周期与自动播放解锁（修死锁） ───────────────────────
 
   arm() {
     if (typeof window === "undefined" || this.armed) return;
     this.armed = true;
-    const unlock = () => {
-      const ctx = this.ensureCtx();
-      // 有真实骰子采样就预热（解锁手势内才能顺利出声）
+    const onGesture = () => {
       this.warmSfx();
-      // 手势里 resume 成功后再真正启动调度器——只调 startScheduler 会在 suspended 时静音
-      if (ctx) {
-        void ctx.resume().then(() => {
-          const mode = this.pendingMode || this.mode;
-          this.pendingMode = null;
-          if (mode && !this.muted) this.start(mode);
-        }).catch(() => { /* 下次手势再试 */ });
-      } else if (this.mode && !this.muted) {
-        this.start(this.mode);
+      const ctx = this.ensureCtx();
+      if (ctx && ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
       }
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-      window.removeEventListener("touchstart", unlock);
-      window.removeEventListener("wheel", unlock);
+      if (!this.bgmMuted && this.mode && (!this.bgmUnlocked || this.pendingUnlock || this.bgmEl?.paused)) {
+        this.startBgmFile(false);
+      }
     };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
-    window.addEventListener("touchstart", unlock, { once: true, passive: true });
-    window.addEventListener("wheel", unlock, { once: true, passive: true });
+    this.unlockHandler = onGesture;
+    window.addEventListener("pointerdown", onGesture, { passive: true });
+    window.addEventListener("keydown", onGesture, { passive: true });
+    window.addEventListener("touchstart", onGesture, { passive: true });
+  }
+
+  private disarmIfUnlocked() {
+    if (typeof window === "undefined" || !this.bgmUnlocked || !this.unlockHandler) return;
+    window.removeEventListener("pointerdown", this.unlockHandler);
+    window.removeEventListener("keydown", this.unlockHandler);
+    window.removeEventListener("touchstart", this.unlockHandler);
+    this.unlockHandler = null;
+    this.armed = false;
   }
 
   start(mode: BgmMode = "game") {
     this.mode = mode;
-    if (this.muted) return;
-    // BGM 优先走媒体文件——与测试音同一条通道，不受 AudioContext 静音影响
-    if (this.startBgmFile()) return;
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    if (ctx.state !== "running") {
-      this.pendingMode = mode;
-      // resume 成功后必须真的把调度器拉起来——否则「已解锁但永远没声」
-      void ctx.resume().then(() => {
-        const pending = this.pendingMode;
-        this.pendingMode = null;
-        if (pending && !this.muted) this.start(pending);
-      }).catch(() => { /* 下次手势再试 */ });
-      return;
-    }
-    this.songStartedAt = Date.now();
-    this.startScheduler();
+    if (this.bgmMuted) return;
+    this.startBgmFile(true);
+    this.emit();
   }
 
   setMode(mode: BgmMode) {
@@ -242,134 +395,209 @@ class GameAudio {
 
   stop() {
     this.mode = null;
-    this.pendingMode = null;
-    this.stopScheduler();
+    this.clearFade();
     if (this.bgmEl) {
-      try { this.bgmEl.pause(); } catch { /* ignore */ }
+      try {
+        this.bgmEl.pause();
+      } catch {
+        /* ignore */
+      }
     }
-    this.usingFileBgm = false;
+    this.stopRollLoop();
+    this.emit();
   }
 
-  // ── BGM 媒体播放（与测试音同通道） ───────────────────────
+  // ── BGM 播放与同类/单曲循环 ────────────────────────────────
 
-  /** 返回 true 表示已交给 <audio> 播放 */
-  private startBgmFile(): boolean {
-    if (typeof window === "undefined" || this.muted) return false;
+  private resolveCurrentSong(): MusicSong {
+    if (this.mode === "battle") {
+      return MUSIC_SONGS.find((s) => s.category === "battle") || MUSIC_SONGS[0];
+    }
+    return MUSIC_SONGS.find((s) => s.id === this.trackChoice) || MUSIC_SONGS[0];
+  }
+
+  private advanceTrackInCategory() {
+    const cur = this.resolveCurrentSong();
+    const pool = MUSIC_SONGS.filter((s) => s.category === cur.category);
+    if (pool.length <= 1) return;
+    const idx = pool.findIndex((s) => s.id === cur.id);
+    const next = pool[(idx + 1) % pool.length];
+    this.trackChoice = next.id;
+    try {
+      localStorage.setItem(TRACK_KEY, this.trackChoice);
+    } catch {
+      /* ignore */
+    }
+    this.emit();
+  }
+
+  private clearFade() {
+    if (this.fadeTimer != null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+  }
+
+  private fadeInBgm(targetVol: number, durationMs = 360) {
+    if (!this.bgmEl || typeof window === "undefined") return;
+    this.clearFade();
+    const steps = 12;
+    const stepMs = Math.max(16, Math.floor(durationMs / steps));
+    let tick = 0;
+    this.bgmEl.volume = Math.min(targetVol, 0.02);
+    this.fadeTimer = window.setInterval(() => {
+      tick += 1;
+      if (!this.bgmEl || this.bgmMuted) {
+        this.clearFade();
+        return;
+      }
+      const ratio = Math.min(1, tick / steps);
+      this.bgmEl.volume = targetVol * ratio;
+      if (ratio >= 1) this.clearFade();
+    }, stepMs);
+  }
+
+  private startBgmFile(withFade: boolean) {
+    if (typeof window === "undefined" || this.bgmMuted) return;
     try {
       if (!this.bgmEl) {
         this.bgmEl = new Audio();
         this.bgmEl.preload = "auto";
         this.bgmEl.addEventListener("ended", () => {
-          if (this.muted || this.mode !== "game") return;
-          if (this.trackChoice === "cycle") {
-            this.songIndex = (this.songIndex + 1) % SONGS.length;
+          if (this.bgmMuted || !this.mode) return;
+          if (this.mode === "game" && this.loopMode === "category") {
+            this.advanceTrackInCategory();
           }
-          this.startBgmFile();
+          this.startBgmFile(false);
         });
-        this.bgmEl.addEventListener("error", () => this.fallbackToSynth());
       }
-      const song = this.currentSong();
-      const file = BGM_FILES[song.id];
-      if (!file) return false;
-      // 切歌或刚播完才重设 src，避免每次 start 都重头
+      const song = this.resolveCurrentSong();
       const current = this.bgmEl.getAttribute("src") || "";
-      if (!current.endsWith(file)) this.bgmEl.src = file;
-      this.bgmEl.loop = this.trackChoice !== "cycle" && this.mode === "game";
-      this.bgmEl.volume = this.fileVolume();
-      this.stopScheduler();
-      this.usingFileBgm = true;
-      void this.bgmEl.play().catch(() => this.fallbackToSynth());
-      return true;
+      if (!current.endsWith(song.file)) {
+        this.bgmEl.src = song.file;
+      }
+      this.bgmEl.loop = this.loopMode === "single" || this.mode === "battle";
+      const targetVol = this.fileVolume();
+      if (withFade) this.fadeInBgm(targetVol);
+      else this.bgmEl.volume = targetVol;
+
+      const p = this.bgmEl.play();
+      if (p && typeof p.then === "function") {
+        void p
+          .then(() => {
+            this.bgmUnlocked = true;
+            this.pendingUnlock = false;
+            this.disarmIfUnlocked();
+          })
+          .catch(() => {
+            // 浏览器拦住了无手势播放：不要切去无声模式，留待下一次点击拉起
+            this.pendingUnlock = true;
+            if (!this.armed) this.arm();
+          });
+      }
     } catch {
-      return false;
+      this.pendingUnlock = true;
     }
   }
 
-  private fallbackToSynth() {
-    this.usingFileBgm = false;
-    if (this.bgmEl) {
-      try { this.bgmEl.pause(); } catch { /* ignore */ }
-    }
-    if (this.mode && !this.muted) this.startScheduler();
-  }
+  // ── 克制交互音效 ──────────────────────────────────────────
 
-  // ── 投骰：压低 BGM，骰声独占（默认 1.9 秒后恢复） ─────────
-
-  duckBgm(ms = 1900) {
-    const ctx = this.ensureCtx();
-    if (this.bgmEl) this.bgmEl.volume = this.fileVolume() * 0.12;
-    if (!ctx) {
-      if (this.duckTimer != null) window.clearTimeout(this.duckTimer);
-      this.duckTimer = window.setTimeout(() => {
-        if (this.bgmEl) this.bgmEl.volume = this.fileVolume();
-      }, ms);
-      return;
-    }
-    if (this.bgmBus) this.bgmBus.gain.setTargetAtTime(this.bgmLevel() * 0.12, ctx.currentTime, 0.08);
-    if (this.duckTimer != null) window.clearTimeout(this.duckTimer);
-    this.duckTimer = window.setTimeout(() => {
-      if (this.bgmEl) this.bgmEl.volume = this.fileVolume();
-      const c = this.ctx;
-      if (!c || !this.bgmBus) return;
-      this.bgmBus.gain.setTargetAtTime(this.bgmLevel(), c.currentTime, 0.25);
-    }, ms);
-  }
-
-  // ── 骰子音效：真实采样优先，合成兜底 ─────────────────────
-
-  /** 解锁后预载骰子采样（首次播放不卡） */
   private warmSfx() {
     if (typeof window === "undefined") return;
-    for (const src of DICE_SFX) {
+    const allPaths = [...DICE_SFX, ...Object.values(SFX_FILES).map((s) => s.file)];
+    for (const src of allPaths) {
       if (this.sfxEls.has(src)) continue;
       try {
         const el = new Audio(src);
         el.preload = "auto";
         el.volume = 0;
         this.sfxEls.set(src, el);
-      } catch { /* 隐私模式等，合成兜底 */ }
+      } catch {
+        /* ignore */
+      }
     }
   }
 
-  private rollLoopEl: HTMLAudioElement | null = null;
+  playSfx(kind: SfxKind) {
+    if (typeof window === "undefined" || this.sfxMuted || this.sfxVolume <= 0) return;
+    const now = Date.now();
+    if (now - (this.lastSfxAt[kind] || 0) < 180) return;
+    this.lastSfxAt[kind] = now;
+
+    const spec = SFX_FILES[kind];
+    if (!spec) return;
+    this.warmSfx();
+    try {
+      const base = this.sfxEls.get(spec.file);
+      const el = base ? (base.cloneNode(true) as HTMLAudioElement) : new Audio(spec.file);
+      el.loop = false;
+      el.volume = Math.max(0.02, Math.min(0.65, this.sfxVolume * spec.gain));
+      void el.play().catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // ── 投骰：压低 BGM，骰声独占 ──────────────────────────────
+
+  duckBgm(ms = 1900) {
+    if (typeof window === "undefined") return;
+    if (this.bgmEl && !this.bgmMuted) {
+      this.clearFade();
+      this.bgmEl.volume = this.fileVolume() * 0.14;
+    }
+    if (this.duckTimer != null) window.clearTimeout(this.duckTimer);
+    this.duckTimer = window.setTimeout(() => {
+      if (this.bgmEl && !this.bgmMuted) this.bgmEl.volume = this.fileVolume();
+    }, ms);
+  }
 
   private stopRollLoop() {
     if (this.rollLoopEl) {
       try {
         this.rollLoopEl.pause();
         this.rollLoopEl.currentTime = 0;
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
       this.rollLoopEl = null;
     }
   }
 
   rollStart() {
+    if (this.sfxMuted) return;
     this.duckBgm(2000);
     const ctx = this.ensureCtx();
     this.warmSfx();
-    // 真实采样循环播放（文件缺失/播放失败 → 合成兜底）
-    if (!this.muted && DICE_SFX.length > 0) {
+    if (DICE_SFX.length > 0) {
       this.stopRollLoop();
       const el = this.sfxEls.get(DICE_SFX[Math.floor(Math.random() * DICE_SFX.length)]);
       if (el) {
         try {
           el.loop = true;
-          el.volume = Math.min(0.85, this.volume * 1.15);
+          el.volume = Math.min(0.75, this.sfxVolume * 1.0);
           el.currentTime = 0;
-          void el.play().then(() => { this.rollLoopEl = el; }).catch(() => { /* 合成兜底 */ });
-        } catch { /* 合成兜底 */ }
+          void el
+            .play()
+            .then(() => {
+              this.rollLoopEl = el;
+            })
+            .catch(() => {});
+        } catch {
+          /* ignore */
+        }
       }
     }
-    if (!ctx || this.muted) return;
+    if (!ctx) return;
     const t = ctx.currentTime;
     this.wood(t, 190, 0.24, 0.34);
     this.noise(t + 0.02, 0.2, 900, 0.14);
   }
 
   rollTick() {
-    if (this.rollLoopEl) return; // 真实采样在响，不再叠合成木击
+    if (this.rollLoopEl || this.sfxMuted) return;
     const ctx = this.ensureCtx();
-    if (!ctx || this.muted) return;
+    if (!ctx) return;
     const now = ctx.currentTime;
     if (now - this.lastTickAt < 0.11) return;
     this.lastTickAt = now;
@@ -378,46 +606,44 @@ class GameAudio {
 
   rollReveal(label: string) {
     this.stopRollLoop();
+    if (this.sfxMuted) return;
     const ctx = this.ensureCtx();
-    // 落定击声：真实采样一次性播放
-    if (!this.muted && DICE_SFX.length > 0) {
+    if (DICE_SFX.length > 0) {
       const el = this.sfxEls.get(DICE_SFX[Math.floor(Math.random() * DICE_SFX.length)]);
       if (el) {
         try {
           el.loop = false;
-          el.volume = Math.min(0.9, this.volume * 1.25);
+          el.volume = Math.min(0.8, this.sfxVolume * 1.1);
           el.currentTime = 0;
-          void el.play().catch(() => { /* 合成兜底 */ });
-        } catch { /* 合成兜底 */ }
+          void el.play().catch(() => {});
+        } catch {
+          /* ignore */
+        }
       }
     }
-    if (!ctx || this.muted) return;
-    const t = ctx.currentTime + 0.06; // 稍让开采样击声的头部
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.06;
     this.duckBgm(1300);
     if (label === "大成功") {
-      this.gong(t, 2.1, 0.5);
-      this.pluck(SONGS[0].scale[5], t + 0.02, 1.1, 0.26, "sfx");
-      this.pluck(SONGS[0].scale[4], t + 0.12, 1.3, 0.22, "sfx");
+      this.gong(t, 2.1, 0.42);
+      this.pluck(587.33, t + 0.02, 1.1, 0.22);
     } else if (label === "成功") {
-      this.wood(t, 330, 0.2, 0.3);
-      this.pluck(SONGS[0].scale[3], t + 0.02, 0.9, 0.22, "sfx");
+      this.wood(t, 330, 0.2, 0.26);
+      this.pluck(440.0, t + 0.02, 0.9, 0.2);
     } else if (label === "勉强成功") {
-      this.wood(t, 240, 0.24, 0.26);
-      this.pluck(SONGS[0].scale[1], t + 0.02, 0.8, 0.18, "sfx");
+      this.wood(t, 240, 0.24, 0.22);
     } else if (label === "大失败") {
-      this.gong(t, 1.8, 0.46, true);
-      this.noise(t, 0.6, 320, 0.22);
+      this.gong(t, 1.8, 0.38, true);
+      this.noise(t, 0.6, 320, 0.18);
     } else {
-      this.wood(t, 140, 0.32, 0.34);
-      this.noise(t + 0.02, 0.34, 480, 0.16);
+      this.wood(t, 140, 0.32, 0.28);
     }
   }
 
-  // ── 战斗剑声（纯剑 + 金属相击，音量更大） ───────────────
-
   clash(intensity: number) {
+    if (this.sfxMuted) return;
     const ctx = this.ensureCtx();
-    if (!ctx || this.muted) return;
+    if (!ctx) return;
     const power = Math.max(0.2, Math.min(1, intensity));
     const t = ctx.currentTime;
     this.noise(t, 0.1 + power * 0.12, 3200 + power * 1800, 0.14 + power * 0.18);
@@ -436,78 +662,44 @@ class GameAudio {
     osc.stop(t + 0.3 + power * 0.15);
   }
 
-  /**
-   * 声音自检（2026-12-05 用户令）：
-   * 直接用媒体元素播放真实骰子采样——不走 Web Audio 合成，
-   * 这样能区分「合成没启动」和「浏览器/系统根本不出声」。
-   * 返回 ok=false 时带一句人能看懂的原因。
-   */
   async testSound(): Promise<{ ok: boolean; reason?: string }> {
     this.ensureCtx();
     this.warmSfx();
-    const el = this.sfxEls.get(DICE_SFX[0]);
-    if (el) {
-      try {
-        el.loop = false;
-        el.volume = 0.95;
-        el.currentTime = 0;
-        await el.play();
-        return { ok: true };
-      } catch {
-        return { ok: false, reason: "浏览器拦截了播放：先点一下页面空白处再试" };
+    const file = SFX_FILES.seal.file;
+    try {
+      const el = new Audio(file);
+      el.loop = false;
+      el.volume = Math.max(0.15, Math.min(0.85, this.sfxVolume || 0.45));
+      await el.play();
+      if (!this.bgmMuted && this.mode && this.bgmEl?.paused) {
+        this.startBgmFile(true);
       }
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: "浏览器拦截了播放：请先点击页面任意位置再试" };
     }
-    this.rollReveal("成功");
-    const running = this.ctx?.state === "running";
-    return running ? { ok: true } : { ok: false, reason: "音频上下文未解锁（需要一次点击/按键）" };
   }
 
-  /** 发现/获得经验：轻、短、限频（1.5 秒内只响一次） */
   discoverChime(kind: "item" | "person" | "insight" | "exp" = "insight") {
+    if (this.sfxMuted) return;
     const ctx = this.ensureCtx();
-    if (!ctx || this.muted) return;
+    if (!ctx) return;
     const now = ctx.currentTime;
     if (now - this.lastChimeAt < 1.5) return;
     this.lastChimeAt = now;
     const base = kind === "item" ? 660 : kind === "person" ? 784 : kind === "exp" ? 523.25 : 880;
-    this.pluck(base, now, 0.5, 0.09, "sfx");
-    this.pluck(base * 1.5, now + 0.08, 0.45, 0.06, "sfx");
+    this.pluck(base, now, 0.45, 0.08);
+    this.pluck(base * 1.5, now + 0.08, 0.4, 0.05);
   }
 
-  // ── 内部：总线与调度 ──────────────────────────────────────
-
-  private currentSong(): SongDef {
-    if (this.mode === "battle") return SONGS[2];
-    if (this.trackChoice !== "cycle") {
-      return SONGS.find((s) => s.id === this.trackChoice) || SONGS[this.songIndex % SONGS.length];
-    }
-    return SONGS[this.songIndex % SONGS.length];
-  }
-
-  /** 一首约 48 秒：自动换下一首（固定曲目时不换） */
-  private rotateSongIfNeeded() {
-    if (this.mode !== "game" || this.trackChoice !== "cycle") return;
-    if (Date.now() - this.songStartedAt < SONG_SECONDS * 1000) return;
-    this.songIndex = (this.songIndex + 1) % SONGS.length;
-    this.songStartedAt = Date.now();
-    this.step = 0;
-  }
-
-  private outGain(): number {
-    return this.muted ? 0 : this.volume * 0.5;
-  }
-
-  private bgmLevel(): number {
-    return this.muted ? 0 : this.volume * 0.42;
-  }
+  // ── 内部音量与合成音色 ────────────────────────────────────
 
   private sfxLevel(): number {
-    return this.muted ? 0 : Math.min(1.2, this.volume * 1.3);
+    return this.sfxMuted ? 0 : Math.min(1.0, this.sfxVolume * 0.9);
   }
 
-  /** BGM 媒体元素音量（比音效小，避免盖住骰声与剑声） */
   private fileVolume(): number {
-    return this.muted ? 0 : Math.min(0.6, this.volume * 0.42);
+    return this.bgmMuted ? 0 : Math.min(0.65, this.bgmVolume * 0.65);
   }
 
   private ensureCtx(): AudioContext | null {
@@ -517,17 +709,13 @@ class GameAudio {
       if (!AC) return null;
       const created: AudioContext = new AC();
       const master = created.createGain();
-      master.gain.value = this.outGain();
+      master.gain.value = 0.7;
       master.connect(created.destination);
-      const bgmBus = created.createGain();
-      bgmBus.gain.value = this.bgmLevel();
-      bgmBus.connect(master);
       const sfxBus = created.createGain();
       sfxBus.gain.value = this.sfxLevel();
       sfxBus.connect(master);
       this.ctx = created;
       this.master = master;
-      this.bgmBus = bgmBus;
       this.sfxBus = sfxBus;
     }
     const ctx = this.ctx;
@@ -536,56 +724,9 @@ class GameAudio {
     return ctx;
   }
 
-  private stopScheduler() {
-    if (this.timer != null) {
-      window.clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private startScheduler() {
-    if (!this.ctx || this.muted) return;
-    this.stopScheduler();
-    this.nextNoteAt = this.ctx.currentTime + 0.08;
-    this.step = 0;
-    this.timer = window.setInterval(() => this.schedule(), 240);
-    this.schedule();
-  }
-
-  /** 提前量调度：每 240ms 排未来 0.8 秒的音符，避免 setInterval 抖动 */
-  private schedule() {
+  private pluck(freq: number, at: number, dur: number, vol: number) {
     const ctx = this.ctx;
-    // 媒体 BGM 在响时不再叠合成音
-    if (!ctx || !this.mode || this.muted || this.usingFileBgm) return;
-    this.rotateSongIfNeeded();
-    const song = this.currentSong();
-    const now = ctx.currentTime;
-    if (this.nextNoteAt < now) this.nextNoteAt = now + 0.05;
-    const beat = 60 / song.bpm;
-    while (this.nextNoteAt < now + 0.8) {
-      const t = this.nextNoteAt;
-      const s = this.step % 16;
-      if (song.pluckSlots.includes(s)) {
-        const idx = (this.step * 3 + (s === 0 ? 0 : 1)) % song.scale.length;
-        this.pluck(song.scale[idx], t, song.bpm > 80 ? 0.3 : 0.7, 0.05);
-      }
-      if (s === 0) {
-        this.pluck(song.bass, t, 2.4, 0.055);
-        if (song.flute) this.flute(song.scale[3] / 2, t, beat * 3.4, 0.03);
-      }
-      if (s === 8) this.pluck(song.bassAlt, t, 2.0, 0.045);
-      if (song.drumEvery > 0 && s % song.drumEvery === 0) this.drum(t, 0.42);
-      this.step += 1;
-      this.nextNoteAt += beat / 2;
-    }
-  }
-
-  // ── 合成音色 ──────────────────────────────────────────────
-
-  private pluck(freq: number, at: number, dur: number, vol: number, bus: "bgm" | "sfx" = "bgm") {
-    const ctx = this.ctx;
-    const target = bus === "sfx" ? this.sfxBus : this.bgmBus;
-    if (!ctx || !target) return;
+    if (!ctx || !this.sfxBus) return;
     const osc = ctx.createOscillator();
     const over = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -597,42 +738,18 @@ class GameAudio {
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(2200, at);
     filter.frequency.exponentialRampToValueAtTime(700, at + dur);
-    const peak = Math.max(0.0002, vol * (bus === "sfx" ? this.sfxLevel() : this.volume * 2));
+    const peak = Math.max(0.0002, vol * this.sfxLevel());
     gain.gain.setValueAtTime(0.0001, at);
     gain.gain.exponentialRampToValueAtTime(peak, at + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     osc.connect(filter);
     over.connect(filter);
     filter.connect(gain);
-    gain.connect(target);
+    gain.connect(this.sfxBus);
     osc.start(at);
     over.start(at);
     osc.stop(at + dur + 0.05);
     over.stop(at + dur + 0.05);
-  }
-
-  private flute(freq: number, at: number, dur: number, vol: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.bgmBus) return;
-    const osc = ctx.createOscillator();
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    lfo.frequency.value = 5.2;
-    lfoGain.gain.value = 2.6;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-    gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.linearRampToValueAtTime(Math.max(0.0002, vol * this.volume * 2), at + dur * 0.3);
-    gain.gain.linearRampToValueAtTime(0.0001, at + dur);
-    osc.connect(gain);
-    gain.connect(this.bgmBus);
-    osc.start(at);
-    lfo.start(at);
-    osc.stop(at + dur + 0.05);
-    lfo.stop(at + dur + 0.05);
   }
 
   private wood(at: number, freq: number, dur: number, vol: number) {
@@ -651,24 +768,6 @@ class GameAudio {
     osc.stop(at + dur + 0.03);
   }
 
-  private drum(at: number, vol: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.bgmBus) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(130, at);
-    osc.frequency.exponentialRampToValueAtTime(46, at + 0.18);
-    gain.gain.setValueAtTime(Math.max(0.0002, vol * this.volume * 2), at);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
-    osc.connect(gain);
-    gain.connect(this.bgmBus);
-    osc.start(at);
-    osc.stop(at + 0.26);
-    this.noise(at, 0.06, 380, vol * 0.12);
-  }
-
-  /** 金属剑刃声 */
   private blade(at: number, freq: number, dur: number, vol: number) {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus) return;

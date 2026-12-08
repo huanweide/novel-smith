@@ -6,6 +6,7 @@ import { NewBuildBanner } from "@/components/ui/new-build-banner";
 import { ToastProvider } from "@/components/ui/toast";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutProvider } from "@/components/ShortcutProvider";
+import { GlobalAudioBar } from "@/components/GlobalAudioBar";
 
 export const metadata: Metadata = {
   title: "说书人 Storyloom — AI 长篇写作工坊",
@@ -81,6 +82,7 @@ if('serviceWorker' in navigator){
         <SystemStatusBanner />
         <NewBuildBanner />
         <ToastProvider>
+          <GlobalAudioBar />
           <ShortcutProvider>{children}</ShortcutProvider>
         </ToastProvider>
         <CommandPalette />

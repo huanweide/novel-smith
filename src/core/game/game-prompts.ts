@@ -570,7 +570,7 @@ export function buildGameSystemPrompt(ctx: GameSessionContext): string {  const 
         const list = byOwner.get(o)!;
         const badge = o === "主角" ? "（你）" : "";
         return `【${o}${badge}的随身物品】\n${list
-          .map((i) => `- ${i.name} ×${i.quantity}（${i.category}）${i.damaged ? "[已损坏]" : ""}${i.equipped ? "[已装备]" : ""}`)
+          .map((i) => `- ${i.name} ×${i.quantity}（${i.category}）${i.damaged ? "[已损坏]" : ""}${i.equipped ? "[已装备]" : ""}${i.bound ? `[${i.bound}]` : ""}${i.effect?.atk ? `[攻+${i.effect.atk}]` : ""}`)
           .join("\n")}`;
       })
       .join("\n");
@@ -756,7 +756,12 @@ ${ctx.worldFacts}
     .replace("{progressPercent}", String(progressPercent))
     .replace("{plotProgress}", String(ctx.plotProgress))
     .replace("{itemsSection}", itemsSection)
-    .replace("{worldFactsSection}", worldFactsSection)
+    .replace(
+      "{worldFactsSection}",
+      worldFactsSection
+        + (ctx.chatRecall ? `\n\n## 传音与私聊记忆（仅供情境参考——若局势剧变或时过境迁，角色完全可以觉得早没必要提、改口或反悔，按人设与当下剧情自然演变）\n${ctx.chatRecall}` : "")
+        + (ctx.undercurrents ? `\n\n## 世界暗流（可选演出素材，仅作参考；若当前正处大战或高潮拍可延后伏着，一切按人物性格与当下节奏决定演不演；只有正文真正写出交付或动手才算发生）\n${ctx.undercurrents}` : "")
+    )
     .replace("{memorySection}", buildMemorySummary(ctx))
     .replace("{historySection}", historySection)
     .replace("{causalitySection}", causalLegacySection(ctx))

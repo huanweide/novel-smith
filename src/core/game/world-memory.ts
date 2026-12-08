@@ -343,6 +343,23 @@ export function shouldSummarize(input: {
 export type { PersonaCore };
 
 /**
+ * 从经历流查某人最近一次移动到的地点（第 2 期：持久位置账）。
+ * 没有 move 记录时返回空串。
+ */
+export function lastKnownPlaceOf(events: NpcEvent[] | undefined, name: string): string {
+  const n = str(name, 20);
+  if (!n || !Array.isArray(events)) return "";
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (!ev || ev.kind !== "move") continue;
+    if (!ev.who.includes(n) && !ev.knownBy.includes(n)) continue;
+    const m = /(?:到了|去了|抵达|前往)\s*([^\s，。！？,!?]{1,20})/.exec(ev.line);
+    if (m && m[1]) return m[1].trim();
+  }
+  return "";
+}
+
+/**
  * 长期记忆总结的提示词（P3-4，2026-11-23）
  *
  * 为什么是"惰性"：不按人定 Tier、不每轮总结，而是**攒够 3 条 notable 才写一次**。
@@ -357,6 +374,8 @@ export function buildMemorySummaryPrompt(input: {
   name: string;
   events: NpcEvent[];
   previous?: string;
+  /** 本章值得记的聊天要事（第 1 期过章提炼） */
+  chatLines?: string[];
   /** 字上限，默认 120 */
   limit?: number;
 }): string {
@@ -365,13 +384,15 @@ export function buildMemorySummaryPrompt(input: {
     .filter((e) => e.who.includes(input.name) && e.weight === "notable")
     .slice(-12)
     .map((e) => `· 第 ${e.round} 轮：${e.line}`);
+  const chats = (input.chatLines || []).map((c) => String(c || "").trim()).filter(Boolean).slice(-6).map((c) => `· 传音/聊天：${c}`);
+  const combined = [...mine, ...chats];
   const lines: string[] = [];
   lines.push(`把「${input.name}」这段时间经历的事，收成她自己的一段记忆。`);
   if (input.previous) {
     lines.push(`她原本记得的是：「${input.previous.slice(0, 300)}」——接着这段写，不要推倒重写。`);
   }
   lines.push("事情：");
-  lines.push(...(mine.length ? mine : ["· （没什么值得记的）"]));
+  lines.push(...(combined.length ? combined : ["· （没什么值得记的）"]));
   lines.push("");
   lines.push(`要求：第一人称；不超过 ${limit} 字；只写她亲眼见过、亲口应过的事；不要写"她心里觉得很特别"这类没有后果的话；不要提身份、修为、生死、东西归谁。只输出那段记忆本身，不要任何解释。`);
   return lines.join("\n");

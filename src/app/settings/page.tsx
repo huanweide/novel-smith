@@ -6,7 +6,7 @@ import { Icon, type IconName } from "@/components/ui/icons";
 import { ThemeToggle, THEMES, applyTheme, type ThemeId } from "@/components/ui/ThemeToggle";
 import { Switch } from "@/components/ui/switch";
 import { loadCustomBannedWords, saveCustomBannedWords, DEFAULT_BANNED_WORDS } from "@/lib/banned-words";
-import { gameAudio, MUSIC_SONGS } from "@/components/game/saga/game-audio";
+import { gameAudio, MUSIC_CATEGORIES, MUSIC_SONGS, type BgmLoopMode } from "@/components/game/saga/game-audio";
 import { useShortcutHelp } from "@/components/ShortcutProvider";
 
 interface ProviderDef {
@@ -89,26 +89,48 @@ export default function SettingsPage() {
       if (v === "auto" || v === "panel" || v === "silent") setPostGenMode(v);
     } catch { /* ignore */ }
   }, []);
-  // 声音（2026-12-05）：BGM 开关 / 音量 / 自动轮播或固定曲目，与游戏页共用同一份设置
+  // 声音（2026-12-08）：BGM 与交互音效完全独立开关 / 音量 / 分类循环或单曲循环
   const [bgmOn, setBgmOn] = useState(true);
-  const [bgmVolume, setBgmVolume] = useState(0.5);
-  const [bgmTrack, setBgmTrack] = useState("cycle");
+  const [sfxOn, setSfxOn] = useState(true);
+  const [bgmVolume, setBgmVolume] = useState(0.32);
+  const [sfxVolume, setSfxVolume] = useState(0.38);
+  const [bgmTrack, setBgmTrack] = useState("wuxia-moon");
+  const [bgmLoop, setBgmLoop] = useState<BgmLoopMode>("category");
   useEffect(() => {
-    setBgmOn(!gameAudio.getMuted());
-    setBgmVolume(gameAudio.getVolume());
-    setBgmTrack(gameAudio.getTrackChoice());
+    const sync = () => {
+      setBgmOn(!gameAudio.getBgmMuted());
+      setSfxOn(!gameAudio.getSfxMuted());
+      setBgmVolume(gameAudio.getBgmVolume());
+      setSfxVolume(gameAudio.getSfxVolume());
+      setBgmTrack(gameAudio.getTrackChoice());
+      setBgmLoop(gameAudio.getLoopMode());
+    };
+    sync();
+    return gameAudio.subscribe(sync);
   }, []);
   const changeBgmOn = (v: boolean) => {
     setBgmOn(v);
-    gameAudio.setMuted(!v);
+    gameAudio.setBgmMuted(!v);
+  };
+  const changeSfxOn = (v: boolean) => {
+    setSfxOn(v);
+    gameAudio.setSfxMuted(!v);
   };
   const changeBgmVolume = (v: number) => {
     setBgmVolume(v);
-    gameAudio.setVolume(v);
+    gameAudio.setBgmVolume(v);
+  };
+  const changeSfxVolume = (v: number) => {
+    setSfxVolume(v);
+    gameAudio.setSfxVolume(v);
   };
   const changeBgmTrack = (id: string) => {
     setBgmTrack(id);
     gameAudio.setTrackChoice(id);
+  };
+  const changeBgmLoop = (mode: BgmLoopMode) => {
+    setBgmLoop(mode);
+    gameAudio.setLoopMode(mode);
   };
   // FE-N7 违禁词自定义词库
   const [bannedWords, setBannedWords] = useState("");
@@ -740,73 +762,130 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* 声音与氛围（2026-12-05）：BGM 开关 / 音量 / 轮播或固定曲目 */}
+        {/* 声音与氛围（2026-12-08）：BGM 与交互音效独立静音/音量 + 分类曲库 */}
         <section>
           <SectionHeader icon="radio">声音与氛围</SectionHeader>
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3.5">
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-[var(--nv-text-primary)]">背景音乐与音效</div>
-                <div className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-                  写作与游戏时播放古风 BGM；投骰子会自动压低 BGM，让骰声更清楚；战斗切换剑声与战鼓，发现物品/线索只给很轻的一声，不会频繁响。
+            <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium text-[var(--nv-text-primary)]">背景音乐（BGM）</div>
+                  <div className="mt-0.5 text-xs text-[var(--nv-text-tertiary)]">
+                    支持武侠古风、轻流行与战意曲库，投骰子时自动压低背景音量。
+                  </div>
                 </div>
+                <Switch checked={bgmOn} onCheckedChange={changeBgmOn} size="md" className="shrink-0" />
               </div>
-              <Switch checked={bgmOn} onCheckedChange={changeBgmOn} size="md" className="shrink-0" />
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-[var(--nv-text-secondary)] shrink-0">音乐音量</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(bgmVolume * 100)}
+                  onChange={(e) => changeBgmVolume(Number(e.target.value) / 100)}
+                  className="w-full accent-[var(--nv-primary)]"
+                  aria-label="背景音乐音量"
+                />
+                <span className="w-9 text-right text-xs tabular-nums text-[var(--nv-text-tertiary)]">
+                  {Math.round(bgmVolume * 100)}%
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium text-[var(--nv-text-primary)]">音量</span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => { gameAudio.arm(); void gameAudio.testSound(); }}
-                    className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[11px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)]"
-                    title="点一下确认扬声器与音量是否正常"
-                  >
-                    试听
-                  </button>
-                  <span className="text-xs tabular-nums text-[var(--nv-text-tertiary)]">{Math.round(bgmVolume * 100)}%</span>
+            <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] px-4 py-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium text-[var(--nv-text-primary)]">交互音效（SFX）</div>
+                  <div className="mt-0.5 text-xs text-[var(--nv-text-tertiary)]">
+                    涵盖正文推演落定、弹窗轻开、传音回复、互动落定盖章与骰声，克制不吵闹，可单独静音。
+                  </div>
                 </div>
+                <Switch checked={sfxOn} onCheckedChange={changeSfxOn} size="md" className="shrink-0" />
               </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={Math.round(bgmVolume * 100)}
-                onChange={(e) => changeBgmVolume(Number(e.target.value) / 100)}
-                className="mt-3 w-full accent-[var(--nv-primary)]"
-                aria-label="背景音乐音量"
-              />
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-[var(--nv-text-secondary)] shrink-0">音效音量</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(sfxVolume * 100)}
+                  onChange={(e) => changeSfxVolume(Number(e.target.value) / 100)}
+                  className="w-full accent-[var(--nv-primary)]"
+                  aria-label="交互音效音量"
+                />
+                <button
+                  type="button"
+                  onClick={() => { gameAudio.arm(); void gameAudio.testSound(); }}
+                  className="rounded-lg border border-[var(--nv-border-2)] px-2.5 py-1 text-[11px] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)] shrink-0"
+                >
+                  试听
+                </button>
+                <span className="w-9 text-right text-xs tabular-nums text-[var(--nv-text-tertiary)]">
+                  {Math.round(sfxVolume * 100)}%
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5">
-              <div className="text-sm font-medium text-[var(--nv-text-primary)]">曲目</div>
-              <div className="mt-1 text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-                默认一首约 48 秒，播完自动换下一首；也可以固定一首循环。战斗时会自动切到剑鸣与战鼓。
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {[{ id: "cycle", title: "自动轮播" }, ...MUSIC_SONGS].map((t) => {
-                  const active = bgmTrack === t.id;
-                  return (
+            <div className="rounded-xl border border-[var(--nv-border-2)] px-4 py-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-medium text-[var(--nv-text-primary)]">曲目与循环方式</div>
+                  <div className="mt-0.5 text-xs text-[var(--nv-text-tertiary)]">
+                    默认「同类循环」（播完自动切同风格下一首），也可固定「单曲循环」。
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  {([
+                    { id: "category", label: "同类循环" },
+                    { id: "single", label: "单曲循环" },
+                  ] as const).map((m) => (
                     <button
-                      key={t.id}
+                      key={m.id}
                       type="button"
-                      onClick={() => changeBgmTrack(t.id)}
-                      aria-pressed={active}
-                      className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
-                        active
+                      onClick={() => changeBgmLoop(m.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs transition-colors ${
+                        bgmLoop === m.id
                           ? "border-[var(--nv-primary)] bg-[var(--nv-primary-soft)] text-[var(--nv-text-primary)]"
-                          : "border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)]"
+                          : "border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-text-secondary)]"
                       }`}
                     >
-                      {active ? "✓ " : ""}{t.title}
+                      {bgmLoop === m.id ? "✓ " : ""}{m.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-              <p className="mt-3 text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                曲牌为内置合成（古筝拨弦 / 长笛 / 低音 / 战鼓）：无需联网、没有版权问题，Electron 离线也能播。
+
+              <div className="space-y-2.5 pt-1">
+                {MUSIC_CATEGORIES.map((cat) => (
+                  <div key={cat.id} className="flex flex-wrap items-center gap-2">
+                    <span className="w-16 text-xs font-medium text-[var(--nv-text-secondary)]">{cat.label}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {MUSIC_SONGS.filter((t) => t.category === cat.id).map((t) => {
+                        const active = bgmTrack === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => changeBgmTrack(t.id)}
+                            aria-pressed={active}
+                            title={t.desc}
+                            className={`rounded-lg border px-3 py-1.5 text-xs transition-colors ${
+                              active
+                                ? "border-[var(--nv-primary)] bg-[var(--nv-primary-soft)] text-[var(--nv-text-primary)]"
+                                : "border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-border-3)]"
+                            }`}
+                          >
+                            {active ? "✓ " : ""}{t.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                曲目与音效均来自 GitHub CC0 1.0 开源公共领域曲库，已本地离线化，无需联网、无版权风险。
               </p>
             </div>
           </div>

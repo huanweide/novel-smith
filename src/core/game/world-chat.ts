@@ -238,6 +238,61 @@ export function groupMemosByNpc(memos: ChatMemo[], capPerNpc = 6): Record<string
   return out;
 }
 
+/**
+ * 从单次实时聊天的 <<DELTA>> 抽取一条结论账（ChatMemo）。
+ * 只有真发生了 promise / share / toward≠0 之一才记，避免闲聊刷屏。
+ */
+export function memoFromDelta(input: {
+  speaker: string;
+  viewer: string;
+  round: number;
+  threadId?: string;
+  delta: Record<string, unknown> | null;
+  toward?: number;
+}): ChatMemo | null {
+  const speaker = String(input.speaker || "").trim().slice(0, 40);
+  const viewer = String(input.viewer || "你").trim().slice(0, 20);
+  const d = input.delta;
+  if (!speaker || !d) return null;
+
+  const round = Math.max(0, Math.trunc(input.round) || 0);
+  const p = d.promise && typeof d.promise === "object" && !Array.isArray(d.promise)
+    ? (d.promise as Record<string, unknown>)
+    : null;
+  const pWhat = p ? String(p.what ?? "").trim().slice(0, 40) : "";
+
+  const s = d.share && typeof d.share === "object" && !Array.isArray(d.share)
+    ? (d.share as Record<string, unknown>)
+    : null;
+  const sLine = s ? String(s.line ?? "").trim().slice(0, 60) : "";
+  const sNotable = s?.weight === "notable";
+
+  const rawToward = typeof input.toward === "number" ? input.toward : Number(d.toward);
+  const toward = Number.isFinite(rawToward) ? Math.trunc(rawToward) : 0;
+
+  if (!pWhat && !sLine && toward === 0) return null;
+
+  const parts: string[] = [];
+  if (pWhat) parts.push(`应下「${pWhat}」`);
+  if (sLine) parts.push(`讲起「${sLine}」`);
+  if (toward !== 0) {
+    parts.push(toward <= -5 ? "闹翻" : toward >= 5 ? "深谈投契" : `态度${toward > 0 ? `+${toward}` : toward}`);
+  }
+
+  const fact = `与${viewer}谈话：${parts.join("；")}`.slice(0, 160);
+  const weight: ChatMemo["weight"] =
+    pWhat || sNotable || Math.abs(toward) >= 5 ? "notable" : "minor";
+
+  return {
+    id: `memo-delta-${(input.threadId || "dm").slice(0, 40)}-${speaker}-${round}`,
+    npc: speaker,
+    threadId: (input.threadId || "").slice(0, 60),
+    round,
+    fact,
+    weight,
+  };
+}
+
 /** 记忆合并：同 id 覆盖，按轮次保留最近的 cap 条（存档只涨不炸）。 */
 export function mergeMemos(old: ChatMemo[], incoming: ChatMemo[], cap = 60): ChatMemo[] {
   const map = new Map<string, ChatMemo>();

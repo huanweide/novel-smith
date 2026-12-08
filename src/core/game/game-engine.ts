@@ -13,7 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { withNodeLockGen } from "@/lib/game-lock";
 import { assertNodeUnchanged, OptimisticLockError } from "@/lib/optimistic-lock";
 import { getApprovedCharacters, getApprovedLore } from "@/lib/approved-cards";
-import { getEffectiveConfig, createLLMClient } from "@/core/llm/client";
+import { getEffectiveConfig, createLLMClient, completeText } from "@/core/llm/client";
 import { evaluateConfirmEligibility, applyConfirm } from "@/core/confirm-guard";
 import { STATUS_COMPLETED, STATUS_CONFIRMED, STATUS_DRAFTING } from "@/core/story-status";
 import { buildGameSystemPrompt, buildActionPrompt, buildPlayerActionGrounding, parseGameOutput, buildPersonaContract, buildPersonaRoundAnchor, buildDirectorContract, buildDirectorRoundAnchor, isConfrontationalAction } from "./game-prompts";
@@ -52,6 +52,12 @@ import { EMPTY_SIM, setRelation } from "./world-sim";
 import { bondsFromSheets, detectBond, seedBondLinks } from "./world-social";
 import type { BondKind } from "./world-contacts";
 import { runSocialRound } from "./world-social-round";
+import { applyNpcMessages, buildRelayBatchPrompt, parseRelayBatchAnswer } from "./world-relay";
+import { expireOffers, matchFulfilledOffers } from "./world-offer";
+import { establishRumor, promotableRumors } from "./world-rumor";
+import { buildChatRecallBlock, buildUndercurrentsBlock } from "./world-chat-recall";
+import { activeHeat } from "./chat-delta";
+import { appendEvent, buildMemorySummaryPrompt, cleanMemoryText, lastKnownPlaceOf } from "./world-memory";
 import { detectPlayerIntent, settledSince } from "./world-actions";
 import { buildNarrationVoiceBlock } from "./role-voice";
 import { extractDestination } from "./jev";
@@ -98,6 +104,7 @@ import { advanceFamilyTime, gateDualCultivation, mergeFamilyLedgers, recordDualA
 import { noteNpcChapter } from "./narrative/storyline";
 import { buildNarrativeContext } from "./narrative/context";
 import { playerSafeLedger, playerSafeSeeds } from "./narrative/visibility";
+import { applyOpeningPlan } from "./opening-seeds";
 import { selectByDepthKeys, withLoreDepth, type DepthKeyItem } from "./narrative/worldcard";
 import { isOpeningKnown, isRevealUnlocked } from "../parsing/reveal";
 import { buildLoreTicketText, type LoreTicketState } from "./narrative/lore-ticket";
@@ -1346,6 +1353,33 @@ async function* runLockedTurn(
     }
   }
 
+  // 第 1 期 + 第 2 期：主剧情传音召回（<=400字）与世界暗流参考素材（<=200字）
+  {
+    const extParsed = parseExtensions(session.extensions);
+    const names = Array.from(new Set([
+      ...ctx.characters.map((c) => c.name),
+      ...(extParsed.chatMemos || []).map((m) => m.npc),
+      ...(extParsed.promises || []).flatMap((p) => [p.by, p.to]),
+      ...(extParsed.threads || []).filter((t) => t.kind === "dm").map((t) => t.with),
+    ].filter(Boolean)));
+    ctx.chatRecall = buildChatRecallBlock({
+      events: extParsed.npcEvents,
+      promises: extParsed.promises,
+      memos: extParsed.chatMemos,
+      threads: extParsed.threads,
+      names,
+      playerName: (ctx.playAsName || "").trim(),
+      round: session.currentRound,
+    });
+    ctx.undercurrents = buildUndercurrentsBlock({
+      intents: extParsed.undercurrents,
+      actions: extParsed.actions,
+      offers: extParsed.offers,
+      promises: extParsed.promises,
+      round: session.currentRound,
+    });
+  }
+
   // 2. 组装提示词
   // 视角契约（三档）：first/third 扮演镜头角色；god 不扮演任何人，注入导演契约（三重契约之①②）
   let personaBlock = "";
@@ -1549,7 +1583,7 @@ async function* runLockedTurn(
          */
         const itemsBrief = ctx.items
           .filter((i) => isPlayerOwnedItem(i, ctx.playAsName || "你"))
-          .map((i) => `${i.name}×${i.quantity}${i.equipped ? "（已装备）" : ""}`)
+          .map((i) => `${i.name}×${i.quantity}${i.equipped ? "（已装备）" : ""}${i.bound ? `（${i.bound}）` : ""}${i.effect?.atk ? `（攻+${i.effect.atk}）` : ""}`)
           .join("、");
         const recentNarrative = ctx.previousTurns.slice(-2).map((t) => t.narrative).join("\n") || ctx.existingContent?.slice(-400) || "";
 
@@ -1618,7 +1652,7 @@ async function* runLockedTurn(
 
       // 更新动态状态（防退化三件套的记忆；重骰后的最终结果为准；保留重骰次数）
       const nextStats = { ...nextRollStats(prevStats, actionKey, judged.success), rerollsLeft: prevStats.rerollsLeft };
-      await prisma.gameSaga.update({
+    await prisma.gameSaga.update({
         where: { id: session.sagaId },
         data: { rollStats: nextStats as any },
       }).catch(() => {});
@@ -1949,6 +1983,10 @@ async function* runLockedTurn(
   const worldBeat = describeWorldBeat(tick.fresh, {
     place: nextPlaces.current,
     people: [...ctx.characters.map((c) => c.name), ctx.playAsName || ""].filter(Boolean),
+    // 只按本轮正文是否点名判断在场；不能把已经离开的人永久锁在原地。
+    presentNames: ctx.characters
+      .map((c) => c.name)
+      .filter((name) => !!name && String(parsed.narrative || "").includes(name)),
     limit: 1,
   });
   if (worldBeat.length) {
@@ -2011,7 +2049,16 @@ async function* runLockedTurn(
       (n) => !!n && n !== playerName
     ),
     placeOf: (name) =>
-      name === playerName || presentNames.includes(name) ? nextPlaces.current || "" : "",
+      name === playerName || presentNames.includes(name) ? nextPlaces.current || "" : lastKnownPlaceOf(extBefore.npcEvents, name),
+    grudges: (extBefore.moods || [])
+      .map((m) => ({ npc: m.name, heat: activeHeat(extBefore.moods, m.name, newRound), round: m.round }))
+      .filter((g) => g.heat >= 6),
+    worldContext: {
+      inBattle: input.actionType === "combat",
+      tension: input.actionType === "combat" ? "high" : "low",
+    },
+    npcEvents: extBefore.npcEvents,
+    pendingInbound: extBefore.pendingInbound,
     bonds: bondEdges,
     links: seededLinks.links,
     threads: extBefore.threads,
@@ -2052,6 +2099,43 @@ async function* runLockedTurn(
    *   · 只认 waiting → done/failed 的变化（settledSince），历史里翻到的不重复扣。
    */
   const settledAll = settledSince(extBefore.actions || [], mergedActions || []);
+  let npcEventsForWrite = extBefore.npcEvents || [];
+  let heardForWrite = extBefore.heard || [];
+  if (social.relaySeeds?.length) {
+    try {
+      const pr = buildRelayBatchPrompt(social.relaySeeds);
+      const rawRelay = await completeText(pr.system, pr.user, { temperature: 0.7, maxTokens: 320 }).catch(() => "");
+      const relayedMsgs = parseRelayBatchAnswer(rawRelay, newRound);
+      if (relayedMsgs.length) {
+        const applied = applyNpcMessages({
+          messages: relayedMsgs,
+          heard: heardForWrite,
+          events: npcEventsForWrite,
+          round: newRound,
+          seed: stableSeed(`${session.id}-relay`),
+        });
+        heardForWrite = applied.heard;
+        npcEventsForWrite = applied.events;
+      }
+    } catch { /* 传话变形失败静默降级，不阻塞主回合 */ }
+  }
+  for (const e of settledAll) {
+    if (e.ok && e.kind === "travel") {
+      const act = (mergedActions || []).find((a) => a.id === e.id)
+        || (mergedActions || []).find((a) => a.actor === e.actor && a.kind === "travel");
+      const dest = act?.place || nextPlaces.current || "";
+      if (dest) {
+        npcEventsForWrite = appendEvent(npcEventsForWrite, {
+          line: `${e.actor}到了${dest}`,
+          kind: "move",
+          who: [e.actor],
+          knownBy: [e.actor],
+          round: newRound,
+          seed: stableSeed(`${session.id}-move-${e.actor}`),
+        });
+      }
+    }
+  }
   const settledActs = settledAll.filter((e) => e.actor === playerName);
   let socialRelations = social.relations || [];
   const settledLines: string[] = [];
@@ -2158,7 +2242,7 @@ async function* runLockedTurn(
         })
       )?.causality
     : undefined;
-  const turnLedger = readNarrative(turnLedgerRaw);
+  let turnLedger = readNarrative(turnLedgerRaw);
   /** 势力变更单：抽取先攒着，等主流程读到账本再一起落（同一轮只解析一次） */
   const semanticFactionChanges: SemanticChange[] = [];
   /** 物品变更单：跟势力同一个理由——要账本里的物品卡，账本那拍才写回 */
@@ -2586,7 +2670,7 @@ async function* runLockedTurn(
     if (witnessedAdded) sheetsDirty = true;
 
     if (sheetsDirty) {
-      await prisma.gameSaga.update({
+    await prisma.gameSaga.update({
         where: { id: session.sagaId },
         data: { characterSheets: sheetsMap as any },
       });
@@ -2677,6 +2761,13 @@ async function* runLockedTurn(
     actions: mergedActions,
     drives: social.drives,
     socialLog: social.log,
+    npcEvents: npcEventsForWrite,
+    heard: heardForWrite,
+    undercurrents: social.intents || [],
+    offers: expireOffers(matchFulfilledOffers(extBefore.offers, storedItemChanges, playerName).offers, newRound),
+    itemRumors: extBefore.itemRumors,
+    rumorPromotedChapter: extBefore.rumorPromotedChapter,
+    pendingInbound: social.pendingInbound,
     /**
      * 表外变更落库（2026-11-30）：这是「填表没有的，总结章纲」的中间站。
      * 抽取当场交出的 `overflow` 若只留在函数里，收束时那个函数早退出了——
@@ -2698,7 +2789,7 @@ async function* runLockedTurn(
         }
       : {}),
   });
-  const updatedItems = applyItemChanges(ctx.items, storedItemChanges, newRound);
+  let updatedItems = applyItemChanges(ctx.items, storedItemChanges, newRound);
 
   // 合并实体
   const existingEntities = ctx.entities;
@@ -2784,6 +2875,37 @@ async function* runLockedTurn(
     });
   }
 
+  // 第 6 期：传闻升格真实物品（推进一拍零模型段，每拍 cap 1，每章安全阀 cap 2）
+  {
+    const toPromote = promotableRumors(extForWrite.itemRumors, {
+      chapterEstablished: extForWrite.rumorPromotedChapter || 0,
+      capPerChapter: 2,
+      capPerTick: 1,
+    });
+    if (toPromote.length) {
+      let nextRumors = extForWrite.itemRumors || [];
+      let nextWorldEvents = extForWrite.worldEvents || [];
+      let promotedCount = extForWrite.rumorPromotedChapter || 0;
+      for (const rm of toPromote) {
+        const res = establishRumor({
+          rumor: rm,
+          worldCards: turnLedger.worldCards,
+          items: updatedItems,
+          worldEvents: nextWorldEvents,
+          round: newRound,
+        });
+        turnLedger = { ...turnLedger, worldCards: res.worldCards };
+        updatedItems = res.items;
+        nextWorldEvents = res.worldEvents;
+        nextRumors = nextRumors.map((x) => (x.name === rm.name ? res.rumor : x));
+        promotedCount += 1;
+      }
+      extForWrite.itemRumors = nextRumors;
+      extForWrite.worldEvents = nextWorldEvents;
+      extForWrite.rumorPromotedChapter = promotedCount;
+    }
+  }
+
   // 7. 持久化本轮状态
   const newTotalWords = session.totalWords + wordCount;
   const finalProgress = parsed.plotProgress > 0 ? parsed.plotProgress : session.plotProgress;
@@ -2818,6 +2940,13 @@ async function* runLockedTurn(
     actions: extForWrite.actions,
     drives: extForWrite.drives,
     socialLog: extForWrite.socialLog,
+    npcEvents: extForWrite.npcEvents,
+    heard: extForWrite.heard,
+    undercurrents: extForWrite.undercurrents,
+    offers: extForWrite.offers,
+    itemRumors: extForWrite.itemRumors,
+    rumorPromotedChapter: extForWrite.rumorPromotedChapter,
+    pendingInbound: extForWrite.pendingInbound,
   });
 
   await prisma.$transaction([
@@ -3048,11 +3177,24 @@ async function* runLockedTurn(
             content: judged.content,
             appearance: judged.appearance,
             vital: judged.vital,
+            aura: judged.aura,
+            appendDetail: true,
             // 「这件东西原来叫什么」——改名的唯一通路，只有 LLM 看得出来
             replaces: judged.replaces,
             round: newRound,
           });
           ledgerForSync = { ...ledgerForSync, worldCards: up.cards };
+          if (judged.bound || judged.effectAtk) {
+            updatedItems = updatedItems.map((it) =>
+              it.name === change.name && (!change.owner || (it.owner || "主角") === change.owner)
+                ? {
+                    ...it,
+                    ...(judged.bound ? { bound: judged.bound } : {}),
+                    ...(judged.effectAtk ? { effect: { ...(it.effect || {}), atk: judged.effectAtk } } : {}),
+                  }
+                : it
+            );
+          }
           console.log(`[game/item] ${up.action}：${change.name}（关键=${judged.vital}）`);
 
           /**
@@ -3261,7 +3403,7 @@ async function* runLockedTurn(
       if (ledger.length !== before) changed = true;
     }
     if (changed) {
-      await prisma.gameSaga.update({ where: { id: session.sagaId }, data: { secretLedger: JSON.stringify(ledger) } });
+    await prisma.gameSaga.update({ where: { id: session.sagaId }, data: { secretLedger: JSON.stringify(ledger) } });
     }
   }
 
@@ -3298,7 +3440,7 @@ async function* runLockedTurn(
         { verb, outcome, target },
       ]);
       if (applied.changes.length > 0) {
-        await prisma.gameSaga.update({
+    await prisma.gameSaga.update({
           where: { id: session.sagaId },
           data: { relations: applied.next as any },
         });
@@ -3314,7 +3456,7 @@ async function* runLockedTurn(
             ? { ...(sagaRel.characterSheets as Record<string, any>) }
             : {};
         sheetsMap[target] = markDead(sheetsMap[target], newRound);
-        await prisma.gameSaga.update({
+    await prisma.gameSaga.update({
           where: { id: session.sagaId },
           data: { characterSheets: sheetsMap as any },
         });
@@ -3690,9 +3832,21 @@ export async function* processGameStart(
       select: { causality: true, narrativeMode: true },
     });
     if (openingSagaRow) {
-      const openingLedgerAll = readNarrative(openingSagaRow.causality);
-      const openingGod = openingSagaRow.narrativeMode === "god";
       const openingChapterIndex = Math.max(0, sagaChapterIndex - 1);
+      // 章纲里明确写出的主线/未解事项，在开场前就进入账本。
+      // 只补空缺，不覆盖玩家已经建好的线；重复开场幂等。
+      const planned = applyOpeningPlan(readNarrative(openingSagaRow.causality), chapterOutline || "", {
+        round: 1,
+        chapterIndex: openingChapterIndex,
+      });
+      const openingLedgerAll = planned.ledger;
+      if (planned.addedLines || planned.addedCommitments) {
+    await prisma.gameSaga.update({
+          where: { id: input.sagaId! },
+          data: { causality: writeEnvelope(openingSagaRow.causality, envelopeSeeds(openingSagaRow.causality), openingLedgerAll) as any },
+        });
+      }
+      const openingGod = openingSagaRow.narrativeMode === "god";
       const openingLedger = openingGod ? openingLedgerAll : playerSafeLedger(openingLedgerAll, { chapterIndex: openingChapterIndex });
       const allSeeds = envelopeSeeds(openingSagaRow.causality) as CausalitySeed[];
       openingCausalitySeeds = openingGod ? allSeeds : playerSafeSeeds(allSeeds, openingLedgerAll);
@@ -3761,6 +3915,20 @@ export async function* processGameStart(
     },
     declaredFacts: openingCarriedExt?.declaredFacts || [],
     goals: openingCarriedExt?.goals || [],
+    chatRecall: buildChatRecallBlock({
+      events: openingCarriedExt?.npcEvents,
+      promises: openingCarriedExt?.promises,
+      memos: openingCarriedExt?.chatMemos,
+      threads: openingCarriedExt?.threads,
+      names: Array.from(new Set([
+        ...characters.map((c: any) => c.name),
+        ...(openingCarriedExt?.chatMemos || []).map((m) => m.npc),
+        ...(openingCarriedExt?.promises || []).flatMap((p) => [p.by, p.to]),
+        ...(openingCarriedExt?.threads || []).filter((t) => t.kind === "dm").map((t) => t.with),
+      ].filter(Boolean))),
+      playerName: (sagaPlayAs?.playAsName || "").trim(),
+      round: 0,
+    }),
   };
 
   const systemPromptBase = buildGameSystemPrompt(ctx);
@@ -4049,7 +4217,7 @@ export async function* processGameStart(
         ...openingLedger,
         family: openingAdvanced.family,
       });
-      await prisma.gameSaga.update({ where: { id: input.sagaId! }, data: { causality: envelope as any } });
+    await prisma.gameSaga.update({ where: { id: input.sagaId! }, data: { causality: envelope as any } });
     }
   }
 
@@ -4384,7 +4552,7 @@ export async function endGameAndExport(sessionId: string): Promise<{
           ...endingLedger,
           family: endingFamily.family,
         });
-        await prisma.gameSaga.update({ where: { id: session.sagaId! }, data: { causality: envelope as any } });
+    await prisma.gameSaga.update({ where: { id: session.sagaId! }, data: { causality: envelope as any } });
         if (endingFamily.agedChildren.length) {
           const sheets: Record<string, any> = endingSaga.characterSheets && typeof endingSaga.characterSheets === "object"
             ? { ...(endingSaga.characterSheets as Record<string, any>) } : {};
@@ -4397,7 +4565,7 @@ export async function endGameAndExport(sessionId: string): Promise<{
               updatedAt: new Date().toISOString(),
             };
           }
-          await prisma.gameSaga.update({ where: { id: session.sagaId! }, data: { characterSheets: sheets } });
+    await prisma.gameSaga.update({ where: { id: session.sagaId! }, data: { characterSheets: sheets } });
         }
         if (endingClock.day > normalizeClock(endingExt.clock).day) {
           // 写回前再读一次，保留收尾期间其他面板/聊天写入的扩展态。
@@ -4946,6 +5114,13 @@ export async function writeChapterDigest(
       orderBy: { createdAt: "desc" },
       select: { extensions: true },
     });
+    const sessExt = parseExtensions(sess?.extensions);
+    const chatHighlights = Array.from(new Set([
+      ...(sessExt.chatMemos || []).filter((m) => m.weight === "notable").map((m) => `${m.npc}：${m.fact}`),
+      ...(sessExt.npcEvents || [])
+        .filter((e) => e.weight === "notable" && (e.kind === "talk" || e.kind === "promise"))
+        .map((e) => e.line),
+    ])).slice(-12);
     const overflow = (parseExtensions(sess?.extensions).overflow || []).map((o) => ({
       who: o.who,
       field: o.field,
@@ -4993,6 +5168,12 @@ export async function writeChapterDigest(
               content: chapter.content,
               overflow,
               knownState,
+              chatHighlights: Array.from(new Set([
+                ...(sessExt.chatMemos || []).filter((m) => m.weight === "notable").map((m) => `${m.npc}：${m.fact}`),
+                ...(sessExt.npcEvents || [])
+                  .filter((e) => e.weight === "notable" && (e.kind === "talk" || e.kind === "promise"))
+                  .map((e) => e.line),
+              ])).slice(-12),
             }),
           },
           { role: "user", content: "写这一章的章纲。" },
@@ -5022,7 +5203,7 @@ export async function writeChapterDigest(
         .chat({
           model: config.writerModel,
           messages: [
-            { role: "system", content: buildDigestPrompt({ index: chapter.index, title: chapter.title, content: chapter.content, overflow, knownState }, { strict: true }) },
+            { role: "system", content: buildDigestPrompt({ index: chapter.index, title: chapter.title, content: chapter.content, overflow, knownState, chatHighlights: Array.from(new Set([...(sessExt.chatMemos || []).filter((m) => m.weight === "notable").map((m) => `${m.npc}：${m.fact}`), ...(sessExt.npcEvents || []).filter((e) => e.weight === "notable" && (e.kind === "talk" || e.kind === "promise")).map((e) => e.line)])).slice(-12) }, { strict: true }) },
             { role: "user", content: "写这一章的章纲。" },
           ],
           temperature: 0.2,
@@ -5125,6 +5306,9 @@ export async function writeChapterDigest(
       return { written: false, reason: "kept" };
     }
 
+    if (chatHighlights.length && !digest.includes("【传音要事】")) {
+      digest = `${digest.trim()}\n【传音要事】${chatHighlights.slice(0, 2).join("；").slice(0, 72)}`;
+    }
     await prisma.gameSagaChapter.update({ where: { id: chapterId }, data: { digest } });
     console.log(`[game/digest] 第 ${chapter.index} 章章纲已写（${digest.length} 字）`);
     return { written: true };
@@ -5258,6 +5442,51 @@ export async function writeChapterExperiences(
         at: String(lastSeen?.at || "") || undefined,
       });
     }
+    // 第 1 期过章提炼：把本章 notable 传音/聊天并入前 3 位 NPC 的 sheet.memory
+    try {
+      const sessForChat = await prisma.gameSession.findFirst({
+        where: { sagaChapterId: chapterId },
+        orderBy: { createdAt: "desc" },
+        select: { extensions: true },
+      });
+      const extChat = parseExtensions(sessForChat?.extensions);
+      const memos = (extChat.chatMemos || []).filter((m) => m.weight === "notable");
+      const npcEvs = extChat.npcEvents || [];
+      const chatNpcNames = Array.from(new Set([
+        ...memos.map((m) => m.npc),
+        ...npcEvs.filter((e) => e.weight === "notable" && (e.kind === "talk" || e.kind === "promise")).flatMap((e) => e.who),
+      ])).filter((n) => !!n && n !== playerName && !!target[n]).slice(0, 3);
+      for (const npcName of chatNpcNames) {
+        const chatLines = [
+          ...memos.filter((m) => m.npc === npcName).map((m) => m.fact),
+          ...npcEvs.filter((e) => e.weight === "notable" && (e.kind === "talk" || e.kind === "promise") && e.who.includes(npcName)).map((e) => e.line),
+        ].slice(-6);
+        if (!chatLines.length) continue;
+        const sumAns = await (client as any)
+          .chat({
+            model: config.writerModel,
+            messages: [
+              {
+                role: "user",
+                content: buildMemorySummaryPrompt({
+                  name: npcName,
+                  events: npcEvs,
+                  previous: typeof target[npcName]?.memory === "string" ? target[npcName].memory : undefined,
+                  chatLines,
+                }),
+              },
+            ],
+            temperature: 0.4,
+            maxTokens: 200,
+            role: "writer",
+          })
+          .catch(() => null);
+        const memText = cleanMemoryText(typeof sumAns?.content === "string" ? sumAns.content : "");
+        if (memText) {
+          target[npcName] = { ...(target[npcName] || { name: npcName }), memory: memText };
+        }
+      }
+    } catch { /* 聊天记忆提炼失败不影响本章经历 */ }
     await prisma.gameSaga.update({
       where: { id: chapter.sagaId },
       data: { characterSheets: target as any },

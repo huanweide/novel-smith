@@ -244,6 +244,66 @@ describe("建卡与覆盖：同一件东西只能有一条", () => {
     expect(out.action).toBe("created");
   });
 
+  it("模型把新物品误认成导入设定的新名字时，不得顶替原设定卡", () => {
+    const imported = mk({
+      id: "wc_import_canfang",
+      title: "旧约残方",
+      source: "import",
+      itemId: undefined,
+      keys: ["旧约残方", "残方", "旧约"],
+      aliases: [],
+      content: "半张残方是天门旧约的一部分；另一半在苏晚晴手中。",
+      appearance: undefined,
+      avatarVersion: 0,
+    });
+    const out = upsertItemCard([imported], {
+      name: "陶瓶",
+      replaces: "旧约残方",
+      content: "盛金疮药的粗陶小瓶。",
+      appearance: { form: "陶制小瓶", material: "粗陶" },
+      vital: true,
+      round: 2,
+    });
+    expect(out.action).toBe("created");
+    expect(out.cards).toHaveLength(2);
+    expect(out.cards[0]).toMatchObject({
+      id: "wc_import_canfang",
+      title: "旧约残方",
+      content: "半张残方是天门旧约的一部分；另一半在苏晚晴手中。",
+    });
+    expect(out.cards[0].aliases).toEqual([]);
+    expect(out.cards[1].title).toBe("陶瓶");
+  });
+
+  it("玩家手建卡即使 id 是 wc_item_ 形式，也不能被自动改名覆盖", () => {
+    const player = mk({
+      id: "wc_item_player_custom",
+      title: "旧约残方",
+      source: "player",
+      itemId: undefined,
+      content: "玩家亲手写下的关键线索。",
+    });
+    const out = upsertItemCard([player], {
+      name: "陶瓶", replaces: "旧约残方", content: "粗陶药瓶", round: 2,
+    });
+    expect(out.action).toBe("created");
+    expect(out.cards).toHaveLength(2);
+    expect(out.cards[0]).toMatchObject({
+      id: "wc_item_player_custom", title: "旧约残方", source: "player",
+      content: "玩家亲手写下的关键线索。",
+    });
+  });
+
+  it("早期物品卡缺 source 但有 itemId/确定性 id 时仍可正常改名", () => {
+    const legacy = mk({ source: undefined as any, itemId: itemCardId("裹布的长剑", "主角") });
+    const out = upsertItemCard([legacy], {
+      name: "风龙剑", replaces: "裹布的长剑", content: "真容", round: 7,
+    });
+    expect(out.action).toBe("upgraded");
+    expect(out.cards).toHaveLength(1);
+    expect(out.card.title).toBe("风龙剑");
+  });
+
   it("卡 id 是确定性的（同名同归属反复获得不会变两张）", () => {
     expect(itemCardId("风龙剑", "主角")).toBe(itemCardId("风龙剑", "主角"));
     expect(itemCardId("风龙剑", "主角")).not.toBe(itemCardId("风龙剑", "李红"));

@@ -678,7 +678,7 @@ export function normalizeThreads(raw: unknown): RemoteThread[] {
     const intent: ThreadIntent = intents.includes(o.intent) ? o.intent : "chat";
     const messages = Array.isArray(o.messages)
       ? o.messages
-          .filter((m: any) => m && typeof m.text === "string")
+          .filter((m: any) => m && typeof m.text === "string" && !/^听说了「.+」，想弄明白$/.test(m.text.trim()))
           .slice(-40)
           .map((m: any, i: number) => ({
             id: typeof m.id === "string" ? m.id : `m-${i}`,
@@ -725,4 +725,38 @@ export function normalizeThreads(raw: unknown): RemoteThread[] {
     if (keepNew) byId.set(t.id, t);
   }
   return Array.from(byId.values());
+}
+
+export interface PendingInboundMsg {
+  id: string;
+  from: string;
+  reason: string;
+  verb: string;
+  round: number;
+  delivered?: boolean;
+}
+
+export function normalizePendingInbound(raw: unknown): PendingInboundMsg[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PendingInboundMsg[] = [];
+  const seen = new Set<string>();
+  for (const x of raw.slice(-24)) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const o = x as Record<string, unknown>;
+    const from = String(o.from ?? "").trim().slice(0, 30);
+    const reason = String(o.reason ?? "").trim().slice(0, 120);
+    if (!from || !reason) continue;
+    const id = String(o.id ?? "").trim().slice(0, 60) || `inb-${from}-${Number(o.round) || 0}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      from,
+      reason,
+      verb: String(o.verb ?? "talk").trim().slice(0, 20) || "talk",
+      round: Math.max(0, Math.trunc(Number(o.round) || 0)),
+      ...(o.delivered ? { delivered: true } : {}),
+    });
+  }
+  return out.slice(-12);
 }

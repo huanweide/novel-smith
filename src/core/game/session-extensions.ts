@@ -23,7 +23,7 @@ import { normalizeAssets, type PlaceAsset } from "./world-places";
 import { normalizePlaces, type PlaceState } from "./place-ledger";
 import { normalizeWorldEvents, type WorldEvent } from "./world-events";
 import { EMPTY_SIM, type WorldSimState } from "./world-sim";
-import { normalizeThreads, type RemoteThread } from "./world-inbox";
+import { normalizeThreads, normalizePendingInbound, type RemoteThread, type PendingInboundMsg } from "./world-inbox";
 import {
   normalizeBudget, type AgentBudget, type NpcAgenda, AGENDA_KINDS,
 } from "./world-agents";
@@ -37,6 +37,10 @@ import { normalizeNpcEvents, type NpcEvent } from "./world-memory";
 import { normalizePromises, type ChatPromise } from "./world-promise";
 import { normalizeHeard, type HeardEntry } from "./world-heard";
 import { normalizeMoods, type MoodState } from "./chat-delta";
+import type { UndercurrentIntent } from "./world-chat-recall";
+import { normalizeOffers, type PendingOffer } from "./world-offer";
+import { normalizeRumors, type ItemRumor } from "./world-rumor";
+import { normalizeInteractScenes, type InteractScene } from "./world-interact";
 
 /**
  * 扩展态（与 schema.prisma 里 GameSession.extensions 的注释一一对应）
@@ -178,6 +182,18 @@ export interface GameExtensions {
    * 上限 30 条，一章的量级够用；跨章不继承（章纲已经把它记住了）。
    */
   overflow?: OverflowChange[];
+  /** 第 2 期：世界暗流意图账（仅进主回合参考，老存档无此键） */
+  undercurrents?: UndercurrentIntent[];
+  /** 第 5 期：赠送意图账（绝不直接改背包，正文交付后才置 fulfilled） */
+  offers?: PendingOffer[];
+  /** 第 6 期：物品传闻账（whisper -> established） */
+  itemRumors?: ItemRumor[];
+  /** 第 6 期：本章已升格传闻计数（安全阀 cap 2，跨章清零） */
+  rumorPromotedChapter?: number;
+  /** 懒生成待读主动消息队列（亮红点，点开才由 LLM 现写人话） */
+  pendingInbound?: PendingInboundMsg[];
+  /** LLM 推演互动场次（2026-12-08） */
+  interactScenes?: InteractScene[];
 }
 
 /** 装不进表的一条变更。只留读回提示词要用的四样，不带证据（章纲按摘要说话） */
@@ -200,6 +216,8 @@ export const EXT_CAPS = {
   agendas: 24,
   /** 表外变更上限：一章攒下来的量级，再多说明抽取在乱写 */
   overflow: 30,
+  offers: 12,
+  itemRumors: 12,
 } as const;
 
 export const EMPTY_EXTENSIONS: GameExtensions = {
@@ -363,6 +381,30 @@ export function parseExtensions(raw: unknown): GameExtensions {
   if (Object.prototype.hasOwnProperty.call(obj, "overflow")) {
     out.overflow = normalizeOverflow((obj as any).overflow);
   }
+  if (Object.prototype.hasOwnProperty.call(obj, "undercurrents")) {
+    const uc = normalizeUndercurrents((obj as any).undercurrents);
+    if (uc.length) out.undercurrents = uc;
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "offers")) {
+    const ofrs = normalizeOffers((obj as any).offers);
+    if (ofrs.length) out.offers = ofrs;
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "itemRumors")) {
+    const rms = normalizeRumors((obj as any).itemRumors);
+    if (rms.length) out.itemRumors = rms;
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "rumorPromotedChapter")) {
+    const n = toInt((obj as any).rumorPromotedChapter, 0);
+    if (n > 0) out.rumorPromotedChapter = Math.min(20, n);
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "pendingInbound")) {
+    const inb = normalizePendingInbound((obj as any).pendingInbound);
+    if (inb.length) out.pendingInbound = inb;
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "interactScenes")) {
+    const scenes = normalizeInteractScenes((obj as any).interactScenes);
+    if (scenes.length) out.interactScenes = scenes;
+  }
   return out;
 }
 
@@ -370,6 +412,29 @@ export function parseExtensions(raw: unknown): GameExtensions {
  * 表外变更容错：缺字段的丢掉，不去补默认值。
  * 四条字段全空的条目本来就没有信息，留着只会让章纲读到一句空白。
  */
+function normalizeUndercurrents(raw: unknown): UndercurrentIntent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: UndercurrentIntent[] = [];
+  for (const x of raw.slice(-12)) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue;
+    const o = x as Record<string, unknown>;
+    const actor = toStr(o.actor, 30);
+    const target = toStr(o.target, 30);
+    const note = toStr(o.note, 100);
+    if (!actor || !note) continue;
+    const kind = o.kind === "hostile" || o.kind === "travel" || o.kind === "inquire" ? o.kind : "hostile";
+    out.push({
+      actor,
+      target,
+      kind,
+      note,
+      round: toInt(o.round, 0),
+      ...(o.staged === true ? { staged: true } : {}),
+    });
+  }
+  return out;
+}
+
 function normalizeOverflow(raw: unknown): OverflowChange[] {
   if (!Array.isArray(raw)) return [];
   const out: OverflowChange[] = [];
@@ -556,6 +621,24 @@ export function serializeExtensions(ext: GameExtensions): GameExtensions {
   if (ext.drives) out.drives = normalizeDrives(ext.drives);
   if (ext.socialLog) out.socialLog = normalizeSocialLog(ext.socialLog);
   if (ext.overflow) out.overflow = normalizeOverflow(ext.overflow);
+  if (Array.isArray(ext.undercurrents) && ext.undercurrents.length) {
+    out.undercurrents = ext.undercurrents.slice(-12);
+  }
+  if (Array.isArray(ext.offers) && ext.offers.length) {
+    out.offers = normalizeOffers(ext.offers);
+  }
+  if (Array.isArray(ext.itemRumors) && ext.itemRumors.length) {
+    out.itemRumors = normalizeRumors(ext.itemRumors);
+  }
+  if (typeof ext.rumorPromotedChapter === "number" && ext.rumorPromotedChapter > 0) {
+    out.rumorPromotedChapter = Math.min(20, Math.trunc(ext.rumorPromotedChapter));
+  }
+  if (Array.isArray(ext.pendingInbound) && ext.pendingInbound.length) {
+    out.pendingInbound = normalizePendingInbound(ext.pendingInbound);
+  }
+  if (Array.isArray(ext.interactScenes) && ext.interactScenes.length) {
+    out.interactScenes = normalizeInteractScenes(ext.interactScenes);
+  }
   const vp = toStr(ext.voicePrompt, 1200);
   if (vp) out.voicePrompt = vp;
   return out;
@@ -621,6 +704,7 @@ export function inheritCrossChapterMemory(raw: unknown): Partial<GameExtensions>
     ...(ext.voicePrompt ? { voicePrompt: ext.voicePrompt } : {}),
     // 世界发生过的事（宗门被屠这种）跨章仍该被角色记得
     worldEvents: tail(ext.worldEvents, 60),
+    ...(ext.itemRumors?.length ? { itemRumors: tail(ext.itemRumors, 8) } : {}),
     /**
      * 时钟与地点是世界事实，不是“本章局势”（2026-12-06 QA-20）。
      * 旧实现刻意不搬，导致第 2 章从第 1 日晨重新开始、地图只剩新开场的一棵树。

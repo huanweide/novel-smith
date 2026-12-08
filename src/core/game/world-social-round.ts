@@ -14,7 +14,7 @@
  */
 
 import { normalizeLinks, severLink, type BondKind, type ContactLink } from "./world-contacts";
-import { advanceThreads, normalizeThreads, type RemoteThread } from "./world-inbox";
+import { advanceThreads, normalizeThreads, normalizePendingInbound, type RemoteThread, type PendingInboundMsg } from "./world-inbox";
 import { normalizeActions, advanceActions, type PendingAction } from "./world-actions";
 import type { AgentBudget } from "./world-agents";
 import {
@@ -25,6 +25,10 @@ import {
   normalizeDrives, type SocialDrive,
 } from "./world-drive";
 import { canChat, respondLink } from "./world-contacts";
+import { planAction } from "./world-actions";
+import type { NpcEvent } from "./world-memory";
+import type { UndercurrentIntent } from "./world-chat-recall";
+import type { RelaySeed } from "./world-relay";
 
 export interface SocialRoundInput {
   round: number;
@@ -52,6 +56,14 @@ export interface SocialRoundInput {
   frozen?: boolean;
   /** 手上有东西吗（送礼要） */
   hasItem?: boolean;
+  /** 第 2 期：怒气热度 >= 6 的 NPC 列表 */
+  grudges?: Array<{ npc: string; heat: number; round: number }>;
+  /** 第 2 期：情境闸（当前 beat / 战斗中 / 紧张度） */
+  worldContext?: { beat?: string; inBattle?: boolean; tension?: "low" | "mid" | "high"; summary?: string };
+  /** 经历流（用于判断异地 NPC 是否知情玩家位置） */
+  npcEvents?: NpcEvent[];
+  /** 懒生成待读主动消息队列（替代把模板塞进微信气泡） */
+  pendingInbound?: PendingInboundMsg[];
 }
 
 export interface SocialRoundResult {
@@ -72,11 +84,17 @@ export interface SocialRoundResult {
   notes: string[];
   /** 一句话变化（进世界流水） */
   fresh: string[];
+  /** 第 2 期：世界暗流意图账（仅进主回合参考，由正文 LLM 决定何时演出） */
+  intents?: UndercurrentIntent[];
+  /** 第 3/4 期：待走一次轻调用做传话变形/信息裂变的线索 */
+  relaySeeds?: RelaySeed[];
+  /** 懒生成待读主动消息队列 */
+  pendingInbound?: PendingInboundMsg[];
 }
 
 const EMPTY: SocialRoundResult = {
   links: [], threads: [], actions: [], log: [], relations: [], drives: [],
-  towardPlayer: [], responded: [], severed: [], notes: [], fresh: [],
+  towardPlayer: [], responded: [], severed: [], notes: [], fresh: [], intents: [], relaySeeds: [], pendingInbound: [],
 };
 
 /**
@@ -109,6 +127,10 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
   const towardPlayer: SocialRoundResult["towardPlayer"] = [];
   const responded: SocialRoundResult["responded"] = [];
   const severed: SocialRoundResult["severed"] = [];
+  const intents: UndercurrentIntent[] = [];
+  const relaySeeds: RelaySeed[] = [];
+  let pendingInbound = normalizePendingInbound(input.pendingInbound);
+  const highTension = !!(input.worldContext?.inBattle || input.worldContext?.tension === "high");
 
   const relOf = (npc: string): number => {
     if (npc === player) return 0;
@@ -144,6 +166,7 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
     relations,
     links,
     events: input.events,
+    npcEvents: input.npcEvents,
     here: input.here,
     round: round + 1,
     seed,
@@ -191,6 +214,73 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
     }
   }
 
+  // ── ③' 怒气意图分流（第 2 期：不直接结算攻击，只产意图与赶路/打听） ────────
+  const npcEvents = input.npcEvents || [];
+  for (const g of input.grudges || []) {
+    const npc = String(g.npc || "").trim();
+    if (!npc || npc === player || isPlayerAlias(npc) || (g.heat || 0) < 6) continue;
+    const npcPlace = placeOf(npc);
+    const coLocated = !!npcPlace && !!input.here && npcPlace === input.here;
+    if (coLocated) {
+      intents.push({
+        actor: npc,
+        target: player,
+        kind: "hostile",
+        round: round + 1,
+        staged: highTension,
+        note: highTension
+          ? `与你积怨极深（怒气 ${g.heat}/10），正值乱局，伺机偷袭或战后登门`
+          : `怒火未消（${g.heat}/10），就在近处，随时可能寻仇动手`,
+      });
+      continue;
+    }
+    const knowsPlayer =
+      canChat(links, npc, player).allowed
+      || npcEvents.some(
+        (e) =>
+          round - e.round <= 10
+          && e.knownBy.includes(npc)
+          && (e.knownBy.includes(player) || e.who.includes(player))
+      );
+    if (knowsPlayer && input.here) {
+      const alreadyTraveling = actions.some(
+        (a) => a.status === "waiting" && a.kind === "travel" && a.actor === npc && a.place === input.here
+      );
+      if (!alreadyTraveling) {
+        const act = planAction({
+          actor: npc,
+          kind: "travel",
+          target: player,
+          place: input.here,
+          round: round + 1,
+          seed,
+        });
+        actions = [...actions, act];
+      }
+      intents.push({
+        actor: npc,
+        target: player,
+        kind: "travel",
+        round: round + 1,
+        staged: highTension,
+        note: `怒气未消（${g.heat}/10），正往${input.here}赶来找你`,
+      });
+      fresh.push(`${npc}怒气未消，正在赶往${input.here}`);
+    } else {
+      const informant = people.find((p) => p !== npc && canChat(links, npc, p).allowed) || "";
+      intents.push({
+        actor: npc,
+        target: informant || player,
+        kind: "inquire",
+        round: round + 1,
+        staged: highTension,
+        note: informant
+          ? `怒火中烧（${g.heat}/10），正在向${informant}打听你的下落`
+          : `怒火中烧（${g.heat}/10），正在四处打听你的下落`,
+      });
+    }
+  }
+
   // ── ③ 派生动机 + 配额 ─────────────────────────────────────────────────
   const plan = planDrives({ drives: drivesSeed, budget: input.budget, round: round + 1 });
   notes.push(...plan.notes);
@@ -201,9 +291,51 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
     ...plan.act,
   ];
 
-  // ── ④ 逐个调用交互函数 ────────────────────────────────────────────────
+  // ── ④ 逐个调用交互函数（第 3 期：NPC 主动递帖每拍全图 <=2） ──
+  let befriendToPlayerCount = 0;
   for (const drive of plan.act) {
     if (drive.actor === player) continue; // 玩家自己按界面，不替他动
+    if (drive.target === player && drive.verb === "befriend") {
+      if (befriendToPlayerCount >= 2) continue;
+      befriendToPlayerCount += 1;
+    }
+    // 原则 3（叙事优先）：针对玩家的敌对动作不直接走机制层结算，转入意图账交正文 LLM 演出
+    if (drive.target === player && (drive.verb === "fight" || drive.verb === "kill")) {
+      intents.push({
+        actor: drive.actor,
+        target: player,
+        kind: "hostile",
+        round: round + 1,
+        staged: highTension,
+        note: highTension
+          ? `${drive.reason}（正值乱局，伺机而动）`
+          : `${drive.reason}（寻仇在即）`,
+      });
+      continue;
+    }
+    if (drive.target === player && (drive.verb === "talk" || drive.verb === "ally" || drive.verb === "warn")) {
+      // 彻底禁止把系统动机模板塞进玩家微信气泡：改为进 pendingInbound 亮红点，点开时由 LLM 按人设现写人话
+      if (!pendingInbound.some((x) => x.from === drive.actor && !x.delivered)) {
+        pendingInbound = [
+          ...pendingInbound,
+          {
+            id: `inb-${drive.actor}-${round + 1}`,
+            from: drive.actor,
+            reason: drive.reason,
+            verb: drive.verb,
+            round: round + 1,
+            delivered: false,
+          },
+        ].slice(-12);
+      }
+      towardPlayer.push({
+        actor: drive.actor,
+        verb: drive.verb,
+        note: "发来一条新消息",
+        reason: drive.reason,
+      });
+      continue;
+    }
     const coLocated = placeOf(drive.actor) === placeOf(drive.target) && !!placeOf(drive.actor);
     /**
      * NPC 自己的门路（2026-11-28 用户：「改成 npc 可以自由交往」）：
@@ -302,6 +434,20 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
     }
   }
 
+  // 收集本拍值得做传话变形/信息裂变的种子（由调用方决定是否执行至多 1 次轻调用）
+  for (const g of input.grudges || []) {
+    const npc = String(g.npc || "").trim();
+    if (!npc || npc === player || isPlayerAlias(npc) || (g.heat || 0) < 6) continue;
+    const candidates = people.filter((p) => p !== npc && p !== player).slice(0, 6);
+    if (!candidates.length) continue;
+    relaySeeds.push({
+      npc,
+      kind: "grudge",
+      reason: `与${player}发生严重冲突（怒气 ${g.heat}/10），可能向熟人倾诉或求援`,
+      candidates,
+    });
+  }
+
   return {
     links,
     threads,
@@ -314,6 +460,9 @@ export function runSocialRound(input: SocialRoundInput): SocialRoundResult {
     severed,
     notes,
     fresh,
+    intents,
+    relaySeeds: relaySeeds.slice(0, 4),
+    pendingInbound,
   };
 }
 

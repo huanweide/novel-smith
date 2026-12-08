@@ -24,6 +24,8 @@ export interface WorldBeatContext {
   place?: string;
   /** 玩家认识的名字（角色卡 + 本局实体 + 扮演名） */
   people?: string[];
+  /** 本轮正文明确写到的在场人物；他们的异地状态旁白不得与正文同屏打架 */
+  presentNames?: string[];
   /** 每轮最多出几条，默认 1；0 = 关 */
   limit?: number;
 }
@@ -48,9 +50,13 @@ export function describeWorldBeat(fresh: WorldEvent[], ctx: WorldBeatContext = {
   const limit = Math.max(0, Math.trunc(ctx.limit ?? 1));
   if (limit === 0) return [];
   const scored: Array<{ score: number; round: number; text: string }> = [];
+  const present = (ctx.presentNames || []).filter(Boolean);
   for (const e of fresh || []) {
     const score = scoreWorldBeat(e, ctx);
     if (score < 2) continue;
+    // 例：正文刚写「周捕头站在门口」，末尾却贴「周捕头在矿道闭门不出」。
+    // 世界簿仍保留模拟事件，但这句不同屏播报；不能让确定性旁白推翻正文现场。
+    if (present.some((name) => e.text.includes(name) && e.place && e.place !== ctx.place)) continue;
     scored.push({ score, round: e.round || 0, text: e.text });
   }
   // 分高的在前；同分取更近的一轮（fresh 内部几乎同轮，这一条只影响可复现的稳定顺序）

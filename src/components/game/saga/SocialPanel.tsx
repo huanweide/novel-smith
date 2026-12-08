@@ -1,47 +1,25 @@
 "use client";
 
 /**
- * SocialPanel —— 交往（关系与动作的唯一页面）
+ * SocialPanel —— LLM 推演互动台（2026-12-08 重构）
  *
- * 用户定调（2026-11-17 夜）：
- *   「所有角色（含 NPC 与 NPC、NPC 与玩家）均通过同一交互页面和交互函数进行操作，
- *     交互内容包括战斗、切磋、添加好友等」
- *   「默认流程为 NPC 先发起交互函数，加好友成功后才能互相传音」
- *   「接收方如果发生什么之类可主动销毁传音符（玩家也可以）」
- *
- * 2026-11-29 用户改口径：
- *   · 「阵盘先删除」——群聊整块从界面拿掉；
- *   · 「让他动这种描述太土，不需要让他动这种 ui，npc 会自然自主行动」——
- *     删掉那颗按钮，NPC 的行动只由每轮世界推演发生，玩家不催；
- *   · 「展开过程一堆太慢了」——列表只留一句结果，细节另开一页再让 LLM 推演。
- *
- * 所以这一页只剩三件事：**他为什么找你 / 你能对他做什么 / 关系的现状**。
- * 三条界面上必须成立的规矩：
- *   ① 动词永远全在——不能点的灰着，并把**理由**写在旁边（好感只改难度，不删选项）；
- *   ② 关系状态与通道状态分开显示（"他是你师兄"与"传音通了没"是两件事）；
- *   ③ 他自己为什么来找你，要说出来（不许变成"系统随机给你发消息"）。
+ * 取消旧版 18 格简单判断按钮与「他这会儿的念头」后台模板条：
+ *   - 任何互动（交谈、切磋、赠礼交易、求取名分、请教护送、了断恩怨）
+ *     先由 LLM 按人设、关系、在场与情境展开真实多轮对手戏推演；
+ *   - 结果受「过程表现 + 双方条件」共同判定；
+ *   - 三轨收口：NPC 当场拍板（npc_conclude）、玩家点「确认落定」（player_confirm）、
+ *     玩家没耐心直接关窗或切人时后台自动收口（auto_exit）。
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { canDissolve } from "@/core/game/bond-law";
-import type { BondKind } from "@/core/game/world-contacts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { INTERACT_TOPICS, type InteractOutcome, type InteractScene } from "@/core/game/world-interact";
+import { gameAudio } from "./game-audio";
 
 interface Friend {
   name: string;
   bond: string;
   bondLabel: string;
   since: number;
-}
-
-interface Verb {
-  id: string;
-  label: string;
-  group: "关系" | "往来" | "交手" | "事务";
-  where: "here" | "either" | "remote";
-  hint: string;
-  allowed: boolean;
-  reason: string;
-  playerOnly: boolean;
 }
 
 interface TargetState {
@@ -53,7 +31,6 @@ interface TargetState {
   bond: string;
   bondLabel: string;
   since: number;
-  hisMotive: { verb: string; reason: string } | null;
 }
 
 interface LogLine {
@@ -79,199 +56,82 @@ interface Payload {
   outgoing: Array<{ to: string; round: number }>;
   severed: Array<{ with: string; by: string; round: number; reason: string }>;
   target: TargetState | null;
-  verbs: Verb[];
   log: LogLine[];
-  fresh?: string[];
-  towardPlayer?: Array<{ actor: string; verb: string; line: string; reason: string }>;
-}
-
-/** 一拍里的一个 NPC 主动结果——默认只给结论，展开才推演全程 */
-interface ActionOutcome {
-  actor: string;
-  target: string;
-  verb: string;
-  result: string;
-  reason?: string;
-  round: number;
-}
-interface ExpandedProcess {
-  stages: string[];
-  text: string;
-  summary: string;
-}
-
-/**
- * 这些动作不再走"交互接口"，而是**直接写进正文**（2026-11-28）。
- *
- * 用户原话：「不需要等，比如发起切磋，你需要等待不行的」。
- * 交互接口能判"能不能做"，判不了"做成什么样"——那本来就该是叙事的事。
- * 所以点一下等于替玩家写下这一句，结果（见不到、被拒、被暴打）全在正文里。
- */
-const NARRATED_VERBS = new Set([
-  "spar", "fight", "kill", "gift", "escort", "dissolve", "post", "mail", "dual",
-]);
-
-/**
- * 把动作拼成一句"玩家想做什么"。
- *
- * 注意措辞：全是"想/要/当面把…"这种**尝试**语气，不留任何"已经成了"的暗示。
- * 结果不许在这里被承诺——被拒、见不到、被打，都是合法的下一步。
- */
-function actedLine(verbId: string, target: string, subject: string): string {
-  const s = (subject || "").trim();
-  switch (verbId) {
-    case "spar":
-      return `想与${target}切磋，点到为止`;
-    case "fight":
-      return `与${target}动手`;
-    case "kill":
-      return `对${target}下手`;
-    case "gift":
-      return s ? `把「${s}」送给${target}` : `要送${target}一件东西`;
-    case "escort":
-      return `护送${target}一程`;
-    case "dual":
-      return `与道侣${target}独处双修，彼此自愿、克制亲密，场景含蓄留白；是否有后续身孕由正文与家庭账确认`;
-    case "dissolve":
-      return `当面与${target}把名分断掉——从今往后只是相识`;
-    case "post":
-      return s ? `发帖：${s}` : `贴一张帖子`;
-    case "mail":
-      return s ? `给${target}寄一封信：${s}` : `给${target}寄一封信`;
-    default:
-      return s;
-  }
+  interactScenes?: InteractScene[];
 }
 
 interface Props {
   open: boolean;
   sessionId: string | null;
   sagaId: string;
-  /** 从人物卡点进来时直接开这个人 */
   initialWith?: string;
   onClose: () => void;
-  /** 打开传音（聊天记录在那边：一个动词一件事，聊天是其中最长的那件） */
   onOpenChat?: (name: string) => void;
-  /**
-   * 把这一下写进正文（2026-11-28）。
-   *
-   * 有了它，切磋/交手/下手/送礼/护送/断义/发帖/寄信就不再走"先提交、再结算"的老路：
-   * 点一下 = 替玩家写下一句行动，成没成看正文。没有这个 prop 时退回旧路（兼容）。
-   */
   onAct?: (text: string) => void;
-  /** 打开家庭/孕育/子嗣面板。 */
   onOpenFamily?: () => void;
 }
 
-/** 头像：有立绘用立绘，没有就用姓氏首字（不编造长相） */
+const OUTCOME_LABEL: Record<InteractOutcome, { text: string; tone: string }> = {
+  accepted: { text: "已成", tone: "ok" },
+  partial: { text: "折中", tone: "mid" },
+  refused: { text: "未成", tone: "no" },
+  escalated: { text: "激化", tone: "warn" },
+  unresolved: { text: "暂搁", tone: "mid" },
+};
+
 function Avatar({ name, sagaId, size = 32 }: { name: string; sagaId: string; size?: number }) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [name]);
   const url = `/api/game/saga/${encodeURIComponent(sagaId)}/characters/avatar?name=${encodeURIComponent(name)}`;
   return (
     <span className="zc-ava" style={{ width: size, height: size }} title={name}>
-      {failed || !name ? <span className="zc-ava-f">{(name || "？").slice(0, 1)}</span> : (
+      {failed || !name ? (
+        <span className="zc-ava-f">{(name || "？").slice(0, 1)}</span>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt={name} onError={() => setFailed(true)} />
       )}
     </span>
   );
 }
 
-const GROUPS: Array<Verb["group"]> = ["关系", "往来", "交手", "事务"];
-
-/**
- * 按钮里只放半句理由：完整的放 title。
- * 一格不到 80px，整句塞进去会撑成三行的方块——理由要说，但不能把格子撑坏。
- *
- * 2026-11-28：原来这里写「要 N 回合」。回合数这个说法整个废了——
- * 动手的事当场就在正文里出结果，没有"排队等几回合"。只剩"当面/远程"。
- */
-function shortWhy(v: Verb): string {
-  if (v.allowed) return v.where === "here" ? "当面" : "远程";
-  const s = v.reason || "不可";
-  // 8 个字：一格 ~74px，再多就折行把格子撑破；完整的在 title 里，悬停可看
-  return s.length > 8 ? s.slice(0, 7) + "…" : s;
-}
-
-/**
- * 可以**请求**的关系。
- *
- * 这里没有「血亲」——血缘不是求来的，是开局就定死的那张关系表，只能看。
- * 也没有「仇敌」——结仇是打出来的（交手/偷窃被发现），不是求出来的。
- */
-const BONDS: Array<{ key: string; label: string; verb: string }> = [
-  { key: "master", label: "拜师", verb: "拜他为师" },
-  { key: "disciple", label: "收徒", verb: "收他为徒" },
-  { key: "sworn", label: "结义", verb: "与他结义" },
-  { key: "peer", label: "同门", verb: "认他作同门" },
-  { key: "ally", label: "结盟", verb: "与他结盟" },
-  { key: "lover", label: "道侣", verb: "与他结为道侣" },
-  { key: "comrade", label: "战友", verb: "认他作战友" },
-];
-
-/** 一次关系请求的过程：从你怎么开口，到你怎么知道成没成 */
-interface BondStep {
-  stage: "ask" | "reach" | "read" | "answer";
-  text: string;
-}
-interface BondProc {
-  want: string;
-  wantLabel: string;
-  target: string;
-  allowed: boolean;
-  steps: BondStep[];
-  verdict: "accepted" | "refused" | "undecided" | null;
-  note?: string;
-}
-
-export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onOpenChat, onAct, onOpenFamily }: Props) {
+export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onOpenChat }: Props) {
   const [data, setData] = useState<Payload | null>(null);
   const [active, setActive] = useState(initialWith || "");
-  const [subject, setSubject] = useState("");
+  const [topic, setTopic] = useState(INTERACT_TOPICS[0].label);
+  const [input, setInput] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState<null | "load" | "call" | "respond" | "sever" | "bond" | "unbind">(null);
-  /** 正在请求哪一项关系（点 chip 后展开输入框） */
-  const [reqWant, setReqWant] = useState<{ key: string; label: string } | null>(null);
-  /** 你想怎么开口——这句话会被送进去，也可以空着让他替你想 */
-  const [bondWords, setBondWords] = useState("");
-  /** 上一次请求的过程（成没成都摆在这里，不只给一个结果） */
-  const [bondProc, setBondProc] = useState<BondProc | null>(null);
-  /**
-   * 详情页（2026-11-29）：列表只留一句结果，点「详情」另开一页再让 LLM 推演。
-   * 缓存按「人|动作|轮」存，同一条不必重复烧 token。
-   */
-  const [detailFor, setDetailFor] = useState<ActionOutcome | null>(null);
-  // 详情浮层：ESC 退回到往来（与点「✕」同一行为）
-  useEffect(() => {
-    if (!detailFor) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setDetailFor(null); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [detailFor]);
-  const [expanded, setExpanded] = useState<Record<string, ExpandedProcess>>({});
-  const [expanding, setExpanding] = useState<string | null>(null);
+  const [busy, setBusy] = useState<null | "load" | "turn" | "settle" | "respond" | "sever">(null);
+  const [forceNew, setForceNew] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const stageEndRef = useRef<HTMLDivElement | null>(null);
+  const settlingIdsRef = useRef<Set<string>>(new Set());
 
-  const load = async (withName?: string) => {
-    if (!sessionId) return;
-    const q = withName ? `&with=${encodeURIComponent(withName)}` : "";
-    const res = await fetch(`/api/game/world/social?sessionId=${encodeURIComponent(sessionId)}${q}`);
-    const d = await res.json().catch(() => null);
-    if (d?.ok) {
-      setData(d as Payload);
-      // 首次打开没有指定人物时，默认选名录里的第一人，避免右半屏整块空白。
-      if (!withName) {
-        const first = d?.target?.name || d?.known?.[0];
-        if (first) {
-          setActive(first);
-          await load(first);
+  const load = useCallback(
+    async (withName?: string) => {
+      if (!sessionId) return;
+      const q = withName ? `&with=${encodeURIComponent(withName)}` : "";
+      const res = await fetch(`/api/game/world/social?sessionId=${encodeURIComponent(sessionId)}${q}`);
+      const d = await res.json().catch(() => null);
+      if (d?.ok) {
+        setData(d as Payload);
+        if (!withName) {
+          const first = d?.target?.name || d?.known?.[0];
+          if (first) {
+            setActive(first);
+            await load(first);
+          }
         }
       }
-    }
-  };
+    },
+    [sessionId]
+  );
 
   useEffect(() => {
     if (!open || !sessionId) return;
     let alive = true;
     setBusy("load");
+    setForceNew(false);
     (async () => {
       try {
         await load(initialWith || undefined);
@@ -279,251 +139,227 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
         if (alive) setBusy(null);
       }
     })();
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sessionId, initialWith]);
+    return () => {
+      alive = false;
+    };
+  }, [open, sessionId, initialWith, load]);
 
-  const post = async (payload: Record<string, unknown>, kind: typeof busy) => {
-    if (!sessionId) return null;
-    setBusy(kind);
+  const targetScenes = useMemo(() => {
+    if (!active) return [] as InteractScene[];
+    return (data?.interactScenes || []).filter((s) => s.with === active);
+  }, [data?.interactScenes, active]);
+
+  const activeScene = useMemo(
+    () => targetScenes.find((s) => s.status === "active") || null,
+    [targetScenes]
+  );
+
+  const latestSettled = useMemo(() => {
+    const settled = targetScenes.filter((s) => s.status === "settled");
+    return settled.length ? settled[settled.length - 1] : null;
+  }, [targetScenes]);
+
+  const displayScene = forceNew ? null : activeScene || latestSettled;
+
+  useEffect(() => {
+    stageEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [displayScene?.turns.length, displayScene?.status, busy]);
+
+  /** 玩家没耐心关闭或切人时，后台自动触发 auto_exit 判定落账，不阻塞 UI。 */
+  const autoSettleIfActive = useCallback(
+    (scene: InteractScene | null, targetName: string) => {
+      if (!sessionId || !targetName || !scene) return;
+      if (scene.status !== "active" || scene.turns.length === 0) return;
+      if (settlingIdsRef.current.has(scene.id)) return;
+      settlingIdsRef.current.add(scene.id);
+      void fetch("/api/game/world/social", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId,
+          action: "interact_settle",
+          with: targetName,
+          sceneId: scene.id,
+          settleReason: "auto_exit",
+        }),
+      }).catch(() => {});
+    },
+    [sessionId]
+  );
+
+  const handleClose = useCallback(() => {
+    autoSettleIfActive(activeScene, active);
+    onClose();
+  }, [activeScene, active, autoSettleIfActive, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, handleClose]);
+
+  const pick = (name: string) => {
+    if (name === active) return;
+    autoSettleIfActive(activeScene, active);
+    setActive(name);
+    setMsg(null);
+    setInput("");
+    setForceNew(false);
+    setHistoryOpen(false);
+    void load(name);
+  };
+
+  const sendTurn = async () => {
+    const text = input.trim();
+    if (!sessionId || !active || !text || busy) return;
+    setBusy("turn");
     setMsg(null);
     try {
       const res = await fetch("/api/game/world/social", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, with: active, ...payload }),
+        body: JSON.stringify({
+          sessionId,
+          action: "interact_turn",
+          with: active,
+          sceneId: forceNew ? undefined : activeScene?.id,
+          topic: activeScene?.topic || topic,
+          text,
+        }),
       });
       const d = await res.json().catch(() => null);
       if (!res.ok || !d?.ok) {
-        setMsg(d?.error || "没成");
-        return null;
+        setMsg(d?.error || "未能递出这一句");
+        return;
       }
-      return d;
+      setInput("");
+      setForceNew(false);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              target: d.target || prev.target,
+              interactScenes: d.interactScenes || prev.interactScenes,
+              log: d.log || prev.log,
+            }
+          : prev
+      );
+      if (d.scene?.status === "settled") {
+        gameAudio.playSfx("seal");
+        await load(active);
+      } else {
+        gameAudio.playSfx("chat");
+      }
     } finally {
       setBusy(null);
     }
   };
 
-  const pick = (name: string) => {
-    setActive(name);
+  const confirmSettle = async () => {
+    if (!sessionId || !active || !activeScene || busy) return;
+    settlingIdsRef.current.add(activeScene.id);
+    setBusy("settle");
     setMsg(null);
-    setSubject("");
-    // 换人就把上一个人的请求过程与草稿清掉——别让张三的拒绝挂在李四头上
-    setReqWant(null);
-    setBondWords("");
-    setBondProc(null);
-    setDetailFor(null);
-    void load(name);
-  };
-
-  const call = async (verb: Verb) => {
-    if (!active) return;
-    if ((verb.id === "talk" || verb.id === "ally" || verb.id === "warn") && !subject.trim()) {
-      setMsg(`先说一句要${verb.label}的话。`);
-      return;
-    }
-    // 发帖/寄信要有内容——空帖子、白纸寄不出去，这一条在本地就挡掉，不白烧模型
-    if ((verb.id === "post" || verb.id === "mail") && !subject.trim()) {
-      setMsg(`先写${verb.id === "post" ? "帖子" : "信"}的内容。`);
-      return;
-    }
-    /**
-     * 动手的事直接进正文（2026-11-28）：
-     * 不再"提交 → 等结算"，点一下就是替玩家写下这一句，
-     * 见不见得到人、答不答应、打不打得过，全在下一段正文里。
-     */
-    if (onAct && NARRATED_VERBS.has(verb.id)) {
-      onAct(actedLine(verb.id, active, subject));
-      setSubject("");
-      setMsg("本步已写入正文，关闭本窗口即可查看。");
-      onClose();
-      return;
-    }
-    const d = await post({
-      action: "call",
-      verb: verb.id,
-      text: subject.trim() || undefined,
-      subject: subject.trim() || undefined,
-    }, "call");
-    if (d) {
-      setMsg(d.note || "办成了。");
-      setSubject("");
-      await load(active);
-    }
-  };
-
-  const respond = async (from: string, accept: boolean) => {
-    setActive(from);
-    const d = await post({ action: "respond", with: from, accept }, "respond");
-    if (d) {
-      setMsg(d.note || "");
-      await load(from);
-    }
-  };
-
-  const sever = async () => {
-    if (!active) return;
-    const d = await post({ action: "sever", with: active, reason: "不想再让他找到我" }, "sever");
-    if (d) {
-      setMsg(d.note || "");
-      await load(active);
-    }
-  };
-
-  /**
-   * 请求一段关系。**不是点一下就成**：
-   * 先把想说的话递过去，由对方当场回应——过程一段段摆出来，成没成都看得见。
-   */
-  const requestBond = async (key: string, label: string) => {
-    if (!active) return;
-    setBondProc({ want: key, wantLabel: label, target: active, allowed: true, steps: [], verdict: null });
-    const d = await post({ action: "request-bond", with: active, bond: key, words: bondWords.trim() || undefined }, "bond");
-    setBusy(null);
-    if (!d) return;
-    if (!d.ok) {
-      setMsg(d.error || "没求成");
-      setBondProc(null);
-      return;
-    }
-    setBondProc({
-      want: key,
-      wantLabel: label,
-      target: active,
-      allowed: d.allowed !== false,
-      steps: Array.isArray(d.steps) ? d.steps : [],
-      verdict: d.verdict || null,
-      note: d.note,
-    });
-    setBondWords("");
-    setReqWant(null);
-    if (d.allowed !== false) await load(active);
-    else setMsg(d.note || "");
-  };
-
-  /** 断一段关系（血亲断不了，按钮就不出现） */
-  const unbind = async () => {
-    if (!active) return;
-    const d = await post({ action: "unbind", with: active }, "unbind");
-    setBusy(null);
-    if (d?.ok) {
-      setMsg(d.note || "");
-      setBondProc(null);
-      await load(active);
-    } else {
-      setMsg(d?.error || "断不了");
-    }
-  };
-
-  /**
-   * 点「详情」才推演：一次调用复现全程，写进亲历者记忆（服务端做）。
-   * 2026-11-29：从行内展开改成**另一个界面**——行内展开一段带阶段的长文，
-   * 十行列表就变成十篇文章，用户原话「展开过程一堆太慢了」。
-   */
-  const expandOutcome = async (o: ActionOutcome) => {
-    const key = `${o.actor}|${o.verb}|${o.round}`;
-    if (expanded[key] || expanding === key) return;
-    setExpanding(key);
     try {
-      const res = await fetch("/api/game/world/process", {
+      const res = await fetch("/api/game/world/social", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sessionId,
-          outcome: {
-            actor: o.actor, target: o.target, verb: o.verb.replace(/#\d+$/, ""),
-            result: o.result, reason: o.reason, round: o.round,
-          },
+          action: "interact_settle",
+          with: active,
+          sceneId: activeScene.id,
+          settleReason: "player_confirm",
         }),
       });
       const d = await res.json().catch(() => null);
       if (!res.ok || !d?.ok) {
-        setMsg(d?.error || "本次未复现过程，结果仍然有效，可重试。");
+        setMsg(d?.error || "落定失败");
         return;
       }
-      setExpanded((prev) => ({ ...prev, [key]: { stages: d.stages || [], text: d.text || "", summary: d.summary || "" } }));
-    } catch (e: any) {
-      setMsg(`展开失败：${e?.message || "未知错误"}`);
+      setForceNew(false);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              target: d.target || prev.target,
+              interactScenes: d.interactScenes || prev.interactScenes,
+              log: d.log || prev.log,
+            }
+          : prev
+      );
+      await load(active);
+      gameAudio.playSfx("seal");
     } finally {
-      setExpanding(null);
+      setBusy(null);
     }
   };
 
-  const byGroup = useMemo(() => {
-    const map: Record<string, Verb[]> = { 关系: [], 往来: [], 交手: [], 事务: [] };
-    for (const v of data?.verbs || []) {
-      // 阵盘已下线（2026-11-29）：后端还留着这个动词，界面这一层直接不显示。
-      if (v.id === "group") continue;
-      (map[v.group] || (map[v.group] = [])).push(v);
+  const respond = async (from: string, accept: boolean) => {
+    if (!sessionId) return;
+    setActive(from);
+    setBusy("respond");
+    setMsg(null);
+    try {
+      const res = await fetch("/api/game/world/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, action: "respond", with: from, accept }),
+      });
+      const d = await res.json().catch(() => null);
+      setMsg(d?.ok ? d.note : d?.error || "没成");
+      await load(from);
+    } finally {
+      setBusy(null);
     }
-    return map;
-  }, [data?.verbs]);
+  };
 
-  /** 他找过你：接口里现成的 towardPlayer，一行一条，不做二次加工 */
-  const toward = useMemo<ActionOutcome[]>(
-    () =>
-      (data?.towardPlayer || []).map((t, i) => ({
-        actor: String(t.actor || ""),
-        target: data?.me || "",
-        verb: `${String(t.verb || "交互")}#${i}`,
-        result: String(t.line || ""),
-        reason: String(t.reason || ""),
-        round: Number(data?.round || 0),
-      })),
-    [data],
-  );
+  const sever = async () => {
+    if (!sessionId || !active) return;
+    setBusy("sever");
+    setMsg(null);
+    try {
+      const res = await fetch("/api/game/world/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, action: "sever", with: active, reason: "不想再让他找到我" }),
+      });
+      const d = await res.json().catch(() => null);
+      setMsg(d?.ok ? d.note : d?.error || "没成");
+      await load(active);
+      gameAudio.playSfx("seal");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   if (!open || !sessionId) return null;
 
   const contacts = data?.friends || [];
   const knownList = (data?.known || []).filter((n) => n !== data?.me);
   const t = data?.target || null;
-  const detailKey = detailFor ? `${detailFor.actor}|${detailFor.verb}|${detailFor.round}` : "";
-  const detailEx = detailKey ? expanded[detailKey] : undefined;
+  const pastSettled = targetScenes.filter((s) => s.status === "settled" && s.id !== displayScene?.id);
 
   return (
-    <div className="zc-mask" onClick={onClose}>
+    <div className="zc-mask" onClick={handleClose}>
       <div className="zc-panel" onClick={(e) => e.stopPropagation()}>
         <header className="zc-head">
           <div className="min-w-0">
-            <p className="zc-title">往 来</p>
-            {/* 2026-11-29：删掉「他也会自己动」——一句给玩家看的解释，读起来像在邀功。
-                他自己过日子是底层的事，不该写在门牌上。 */}
-            <p className="zc-sub">
-              关系都走这一页 · 先递{data?.labels.ticket || "传音符"}才通传音 · 不想理就断联
-            </p>
+            <p className="zc-title">互 动</p>
+            <p className="zc-sub">先过招搭话，再定分晓 · 言行与人设共决结果</p>
           </div>
           <div className="flex items-center gap-2">
-            <button className="zc-x" onClick={onClose} title="收起">✕</button>
+            <button className="zc-x" onClick={handleClose} title="收起">
+              ✕
+            </button>
           </div>
         </header>
 
-        {/* 他找过你（2026-11-29）：不再是"点一下推进一拍"，而是把已经发生的事摆出来。
-            每行只给一句结果，细节点「详情」另开一页推演——行内展开会把列表变成十篇文章。 */}
-        {toward.length > 0 && (
-          <div className="zc-outcomes">
-            <p className="zc-outcomes-h">他找过你<span>　只看结果，细节另开一页</span></p>
-            {toward.map((o) => (
-              <div key={`${o.actor}|${o.verb}|${o.round}`} className="zc-outcome">
-                <div className="zc-outcome-row">
-                  <span className="zc-outcome-line">
-                    {o.actor}{o.target && o.target !== o.actor ? ` → ${o.target}` : ""}
-                    {o.result ? `：${o.result}` : ""}
-                  </span>
-                  <button
-                    className="zc-outcome-btn"
-                    onClick={() => setDetailFor(o)}
-                    title="另开一页看这一件怎么发生的"
-                  >
-                    详情
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
         <div className="zc-body">
-          {/* 左：好友与待办 */}
           <aside className="zc-list">
             {(data?.incoming || []).length > 0 && (
               <div className="zc-apply" style={{ borderBottom: "1px solid var(--nv-border-2, #ddd)" }}>
@@ -532,19 +368,22 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
                   <div key={r.from} className="zc-req">
                     <Avatar name={r.from} sagaId={sagaId} size={24} />
                     <span className="min-w-0 flex-1 truncate">
-                      <b>{r.from}</b> 递了{r.ticket}{r.bond ? `（${r.bond}）` : ""}
+                      <b>{r.from}</b> 递了{r.ticket}
+                      {r.bond ? `（${r.bond}）` : ""}
                     </span>
-                    <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, true)}>应</button>
-                    <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, false)}>不应</button>
+                    <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, true)}>
+                      应
+                    </button>
+                    <button className="zc-mini" disabled={!!busy} onClick={() => void respond(r.from, false)}>
+                      不应
+                    </button>
                   </div>
                 ))}
               </div>
             )}
 
             {contacts.length === 0 && (data?.outgoing || []).length === 0 && (
-              <p className="zc-empty">
-                还没有通传音的人。<br />点下面名录里的人，递一份{data?.labels.ticket || "传音符"}。
-              </p>
+              <p className="zc-empty">还没有通传音的人。点下面名录里的人即可当面或隔空搭话。</p>
             )}
 
             {contacts.map((f) => (
@@ -562,12 +401,17 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
 
             {(data?.outgoing || []).length > 0 && (
               <>
-                <p className="zc-apply-h" style={{ padding: "6px 10px 0" }}>递出去还没应</p>
+                <p className="zc-apply-h" style={{ padding: "6px 10px 0" }}>
+                  递出去还没应
+                </p>
                 {(data?.outgoing || []).map((o) => (
                   <button key={o.to} className={`zc-row${active === o.to ? " on" : ""}`} onClick={() => pick(o.to)}>
                     <Avatar name={o.to} sagaId={sagaId} />
                     <span className="zc-row-main">
-                      <span className="zc-row-top"><b className="truncate">{o.to}</b><em>待应</em></span>
+                      <span className="zc-row-top">
+                        <b className="truncate">{o.to}</b>
+                        <em>待应</em>
+                      </span>
                       <span className="zc-row-last truncate">第 {o.round} 轮递的</span>
                     </span>
                   </button>
@@ -577,13 +421,20 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
 
             {(data?.severed || []).length > 0 && (
               <>
-                <p className="zc-apply-h" style={{ padding: "6px 10px 0" }}>已断</p>
+                <p className="zc-apply-h" style={{ padding: "6px 10px 0" }}>
+                  已断
+                </p>
                 {(data?.severed || []).map((s) => (
                   <button key={s.with} className={`zc-row${active === s.with ? " on" : ""}`} onClick={() => pick(s.with)}>
                     <Avatar name={s.with} sagaId={sagaId} />
                     <span className="zc-row-main">
-                      <span className="zc-row-top"><b className="truncate">{s.with}</b><em>断了</em></span>
-                      <span className="zc-row-last truncate">{s.by}销毁 · {s.reason || "没留话"}</span>
+                      <span className="zc-row-top">
+                        <b className="truncate">{s.with}</b>
+                        <em>断了</em>
+                      </span>
+                      <span className="zc-row-last truncate">
+                        {s.by}销毁 · {s.reason || "没留话"}
+                      </span>
                     </span>
                   </button>
                 ))}
@@ -592,7 +443,9 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
 
             {knownList.length > 0 && (
               <>
-                <p className="zc-apply-h" style={{ padding: "8px 10px 0" }}>名录里的人</p>
+                <p className="zc-apply-h" style={{ padding: "8px 10px 0" }}>
+                  名录里的人
+                </p>
                 <div className="zc-chips" style={{ padding: "0 10px 10px" }}>
                   {knownList.slice(0, 30).map((n) => (
                     <button key={n} className={`zc-chip${active === n ? " on" : ""}`} onClick={() => pick(n)}>
@@ -604,10 +457,13 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
             )}
           </aside>
 
-          {/* 右：动作 */}
           <section className="zc-chat">
             {!active && (
-              <p className="zc-empty">左边挑一个人。<br />每个动作对任何人都在——能不能点，旁边会写为什么。</p>
+              <p className="zc-empty">
+                左边挑一个人。
+                <br />
+                选定来意后直接开口或动手试探，对方会照性格和处境真实接招。
+              </p>
             )}
 
             {active && (
@@ -622,176 +478,193 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
                       {t && t.relation ? ` · 好感 ${t.relation > 0 ? "+" : ""}${t.relation}` : ""}
                     </p>
                   </div>
-                  {onOpenChat && (
-                    <button className="zc-btn" disabled={!!busy} onClick={() => onOpenChat(active)}>
-                      往来记录
-                    </button>
-                  )}
-                </div>
-
-                {/* 他的动机：不许变成"系统随机发消息" */}
-                {t?.hisMotive && (
-                  <p className="zs-why-line">
-                    他这会儿的念头：{t.hisMotive.reason}
-                  </p>
-                )}
-
-                <div className="zc-scroll" style={{ gap: 12 }}>
-                  {onOpenFamily && (
-                    <button type="button" className="zs-family-entry" onClick={onOpenFamily}>
-                      <span><b>家室与子嗣</b><em>道侣 · 孕期 · 取名 · 年龄成长</em></span>
-                      <i>查看 ›</i>
-                    </button>
-                  )}
-
-                  <div className="zs-sec">说一句 / 写下来（传音 · 结盟 · 示警 · 帖子 · 信）</div>
-                  <input
-                    className="zc-field"
-                    value={subject}
-                    placeholder={
-                      t?.state === "friends"
-                        ? `对${active}说……（发帖/寄信也写在这里）`
-                        : `还没通传音——可以先递帖，或者给他寄一封信`
-                    }
-                    maxLength={200}
-                    onChange={(e) => setSubject(e.target.value)}
-                  />
-
-                  {GROUPS.map((g) => (
-                    <div key={g}>
-                      <div className="zs-sec">{g}</div>
-                      <div className="zs-grid">
-                        {(byGroup[g] || []).map((v) => (
-                          <button
-                            key={v.id}
-                            className={`zs-verb${v.allowed ? "" : " off"}`}
-                            disabled={!v.allowed || !!busy}
-                            title={v.allowed ? v.hint : v.reason}
-                            onClick={() => void call(v)}
-                          >
-                            <b>{v.label}</b>
-                            <i>{shortWhy(v)}</i>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* 阵盘（群聊）整块已下线（2026-11-29 用户：「功能先删除，之后再说」）。
-                      后端能力还在，界面这一层不露入口——恢复时把这段和 byGroup 的 group 过滤一起撤掉。 */}
-
-                  <div className="zs-sec">
-                    求一段关系（不是点一下就成——他得应）
-                    {t?.bondLabel && t.state === "friends" && (
-                      <span className="ml-1 text-[var(--nv-text-muted)]">· 现在是：{t.bondLabel}</span>
+                  <div className="flex items-center gap-1.5">
+                    {onOpenChat && (t?.state === "friends" || t?.coLocated) && (
+                      <button className="zc-btn" disabled={!!busy} onClick={() => onOpenChat(active)}>
+                        打开传音
+                      </button>
+                    )}
+                    {t?.state === "friends" && (
+                      <button className="zc-mini" disabled={!!busy} onClick={() => void sever()} title="销毁传音符">
+                        断联
+                      </button>
                     )}
                   </div>
-                  <div className="zc-chips">
-                    {BONDS.map((b) => (
+                </div>
+
+                {(!displayScene || displayScene.status === "settled") && (
+                  <div className="zi-topics">
+                    <span className="zi-topics-label">来意：</span>
+                    {INTERACT_TOPICS.map((tp) => (
                       <button
-                        key={b.key}
-                        className={`zc-chip${reqWant?.key === b.key ? " on" : ""}`}
-                        disabled={!!busy}
-                        title={`向他${b.verb}`}
+                        key={tp.id}
+                        type="button"
+                        className={`zi-topic${topic === tp.label ? " on" : ""}`}
+                        title={tp.hint}
                         onClick={() => {
-                          setReqWant(b);
-                          setBondWords("");
-                          setBondProc(null);
+                          setTopic(tp.label);
+                          if (displayScene?.status === "settled") setForceNew(true);
                         }}
                       >
-                        {b.label}
+                        {tp.label}
                       </button>
                     ))}
                   </div>
+                )}
 
-                  {/* 点了一项关系：先写你想怎么开口，再递过去 */}
-                  {reqWant && (
-                    <div className="zc-reqbox">
-                      <p className="zc-reqbox-h">
-                        你想怎么开口，求他{reqWant.label === "拜师" ? "收你为徒" : reqWant.label === "收徒" ? "做你的徒弟" : reqWant.label}？
-                        <span className="text-[var(--nv-text-muted)]">（可留空，由角色自行应答）</span>
+                <div className="zc-scroll zi-stage">
+                  {!displayScene && (
+                    <div className="zi-empty">
+                      <p>
+                        尚未开场 · 当前来意「<b>{topic}</b>」
                       </p>
-                      <input
-                        className="zc-field"
-                        value={bondWords}
-                        placeholder="例如：我想跟着你学看药性，脏活累活我全包"
-                        maxLength={160}
-                        onChange={(e) => setBondWords(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void requestBond(reqWant.key, reqWant.label); } }}
-                      />
-                      <div className="flex items-center gap-2">
-                        <button
-                          className="zc-btn"
-                          disabled={!!busy}
-                          onClick={() => void requestBond(reqWant.key, reqWant.label)}
-                        >
-                          {busy === "bond" ? "他正在想…" : "递过去"}
-                        </button>
-                        <button className="zc-mini" onClick={() => setReqWant(null)}>算了</button>
+                      <span>
+                        {t?.coLocated
+                          ? `${active}此刻就在跟前，写下你的言语或动作即可开始推演。`
+                          : `${active}此刻不在跟前，可隔空递话或托人带信试探。`}
+                      </span>
+                    </div>
+                  )}
+
+                  {displayScene && (
+                    <>
+                      <div className="zi-scene-tag">
+                        <span>
+                          第 {displayScene.startedRound} 轮 · {displayScene.topic}
+                        </span>
+                        {displayScene.status === "active" && <em>推演中</em>}
                       </div>
-                    </div>
+
+                      {displayScene.turns.map((turn) => (
+                        <div key={turn.id} className={`zi-turn ${turn.by}`}>
+                          <div className="zi-bubble">
+                            <p>{turn.text}</p>
+                          </div>
+                        </div>
+                      ))}
+
+                      {busy === "turn" && (
+                        <div className="zi-turn npc">
+                          <div className="zi-bubble zi-thinking">对方正在斟酌回应…</div>
+                        </div>
+                      )}
+                      {busy === "settle" && (
+                        <div className="zi-turn npc">
+                          <div className="zi-bubble zi-thinking">正在结合过程与处境定夺结果…</div>
+                        </div>
+                      )}
+
+                      {displayScene.status === "settled" && displayScene.verdict && (
+                        <div className={`zi-verdict ${OUTCOME_LABEL[displayScene.verdict.outcome].tone}`}>
+                          <div className="zi-verdict-head">
+                            <span className="zi-verdict-badge">
+                              {OUTCOME_LABEL[displayScene.verdict.outcome].text}
+                            </span>
+                            <b>落定结论</b>
+                            <button
+                              type="button"
+                              className="zc-mini ml-auto"
+                              onClick={() => setForceNew(true)}
+                            >
+                              发起新一段互动
+                            </button>
+                          </div>
+                          <p className="zi-verdict-sum">{displayScene.verdict.summary}</p>
+                          <div className="zi-verdict-meta">
+                            {displayScene.verdict.relationDelta !== 0 && (
+                              <span>
+                                好感 {displayScene.verdict.relationDelta > 0 ? "+" : ""}
+                                {displayScene.verdict.relationDelta}
+                              </span>
+                            )}
+                            {displayScene.verdict.promiseText && (
+                              <span>记下约定：{displayScene.verdict.promiseText}</span>
+                            )}
+                            {displayScene.verdict.handoffToStory && (
+                              <span>留入正文伏笔：{displayScene.verdict.handoffToStory}</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
 
-                  {/* 一整段推演（2026-11-28）：拆成「开口/够不着？/他心里/他回你」四帧太尬——
-                      同一件事说三遍，还把 NPC 的脑内和裁判句一起摊在台面上。
-                      这里只留一段：你说了什么 → 他的反应与原话 → 落在他哪个动作上。
-                      判定（应了/拒了/没给准话）只在数据层，关系栏自己会变。 */}
-                  {bondProc && bondProc.steps.length > 0 && (
-                    <div className={`zc-proc${bondProc.allowed === false ? " blocked" : ""}`}>
-                      <p className="zc-proc-text">{bondProc.steps.map((s) => s.text).join("")}</p>
-                    </div>
-                  )}
-
-                  {/**
-                    * 断义（2026-11-28 改）。
-                    *
-                    * 旧版是一键「解除关系」直连接口——用户原话：「关系解除也是语义，
-                    * 比如仇敌是客观亲密度，不能解除，兄弟可以解除，你需要亲自说，或者发帖，
-                    * llm 推演」。所以：
-                    *   · 血亲不出现（废不掉）；仇敌/对手也不出现（那是亲密度读数，不是名分）；
-                    *   · 点下去不是"删掉一行数据"，而是替玩家写一句——当面说，或发帖声明；
-                    *   · 他认不认、闹多大，全在正文里。
-                    */}
-                  {active && t && canDissolve(t.bond as BondKind).ok && t.state === "friends" && (
-                    <div className="zc-chips">
+                  {(pastSettled.length > 0 || (data?.log || []).length > 0) && (
+                    <div className="zi-history">
                       <button
-                        className="zc-chip danger"
-                        disabled={!!busy}
-                        onClick={() => {
-                          if (onAct) {
-                            onAct(`与${active}把「${t.bondLabel}」这名分断掉——${t.coLocated ? "当面说清楚" : "发帖声明"}`);
-                            onClose();
-                            return;
-                          }
-                          void unbind();
-                        }}
-                        title={t.coLocated ? "当面断义：他会当场给你反应" : "发帖断义：知道的人会比你预想的多"}
+                        type="button"
+                        className="zi-history-toggle"
+                        onClick={() => setHistoryOpen((v) => !v)}
                       >
-                        断义（废掉「{t.bondLabel}」）
+                        {historyOpen ? "收起过往互动记录" : `查看过往互动记录（${pastSettled.length} 段）`}
                       </button>
+                      {historyOpen && (
+                        <div className="zi-history-list">
+                          {pastSettled
+                            .slice()
+                            .reverse()
+                            .map((s) => (
+                              <div key={s.id} className="zi-history-item">
+                                <b>
+                                  第 {s.startedRound} 轮 · {s.topic}（{s.verdict ? OUTCOME_LABEL[s.verdict.outcome].text : "已了"}）
+                                </b>
+                                <p>{s.verdict?.summary || "已收尾"}</p>
+                              </div>
+                            ))}
+                          {(data?.log || [])
+                            .slice(-8)
+                            .reverse()
+                            .map((e) => (
+                              <p key={e.id} className={`zs-log${e.outcome === "blocked" ? " off" : ""}`}>
+                                <em>第 {e.round} 轮</em>
+                                {e.line || e.text}
+                              </p>
+                            ))}
+                        </div>
+                      )}
                     </div>
                   )}
-
-                  <div className="zs-sec">交互流水</div>
-                  {(data?.log || []).length === 0 && <p className="zc-empty">还没有人来往。</p>}
-                  {(data?.log || []).slice().reverse().map((e) => (
-                    <p key={e.id} className={`zs-log${e.outcome === "blocked" ? " off" : ""}`}>
-                      <em>第 {e.round} 轮</em>
-                      {e.line || e.text}
-                    </p>
-                  ))}
+                  <div ref={stageEndRef} />
                 </div>
 
-                <div className="zc-input">
-                  <div className="zc-foot">
-                    <button className="zc-mini" disabled={!!busy || t?.state !== "friends"} onClick={() => void sever()}>
-                      销毁传音符
-                    </button>
-                    <span className="zc-hint">
-                      {t?.state === "friends"
-                        ? "断了之后冷期内递不过去——传音是把行踪递过去的事。"
-                        : "只有通着的才有符可销毁。"}
-                    </span>
+                <div className="zc-input zi-input-wrap">
+                  <div className="zi-input-row">
+                    <textarea
+                      className="zc-field zi-textarea"
+                      rows={2}
+                      value={input}
+                      placeholder={`对${active}说出你的来意或动作（Enter 发送推演，Shift+Enter 换行）…`}
+                      maxLength={320}
+                      disabled={!!busy}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          void sendTurn();
+                        }
+                      }}
+                    />
+                    <div className="zi-input-btns">
+                      <button
+                        type="button"
+                        className="zc-btn"
+                        disabled={!!busy || !input.trim()}
+                        onClick={() => void sendTurn()}
+                      >
+                        {busy === "turn" ? "推演中…" : "发送推演"}
+                      </button>
+                      {activeScene && activeScene.status === "active" && activeScene.turns.length > 0 && !forceNew && (
+                        <button
+                          type="button"
+                          className="zc-mini zi-confirm-btn"
+                          disabled={!!busy}
+                          onClick={() => void confirmSettle()}
+                          title="由大模型结合刚才全部互动过程与条件给出最终落定"
+                        >
+                          {busy === "settle" ? "判定中…" : "确认落定"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {msg && <p className="zc-msg">{msg}</p>}
                 </div>
@@ -799,129 +672,97 @@ export function SocialPanel({ open, sessionId, sagaId, initialWith, onClose, onO
             )}
           </section>
         </div>
-
-        {/* 详情页（2026-11-29）：行内只留一句结果，这一页才做推演。
-            同一个面板内覆盖一层，不新开窗口、不改路由——点「✕」就回到往来。 */}
-        {detailFor && (
-          <div className="zc-detail" role="dialog" aria-modal="true" aria-label="这一件的经过">
-            <div className="zc-detail-head">
-              <span className="zc-detail-t">经 过</span>
-              <button className="zc-x" onClick={() => setDetailFor(null)} title="回到往来">✕</button>
-            </div>
-            <p className="zc-detail-line">
-              {detailFor.actor}
-              {detailFor.target && detailFor.target !== detailFor.actor ? ` → ${detailFor.target}` : ""}
-              {detailFor.result ? `：${detailFor.result}` : ""}
-            </p>
-            {detailFor.reason && <p className="zc-detail-note">他为什么这么做：{detailFor.reason}</p>}
-            {detailEx ? (
-              <>
-                {detailEx.summary && <p className="zc-detail-sum">{detailEx.summary}</p>}
-                {detailEx.stages.length > 0 ? (
-                  <ol className="zc-detail-stages">
-                    {detailEx.stages.map((s, i) => <li key={i}>{s}</li>)}
-                  </ol>
-                ) : (
-                  <p className="zc-detail-text">{detailEx.text}</p>
-                )}
-              </>
-            ) : (
-              <button className="zc-detail-gen" disabled={!!expanding} onClick={() => void expandOutcome(detailFor)}>
-                {expanding ? "正在推演…" : "生成这段经过"}
-              </button>
-            )}
-            <p className="zc-detail-foot">只写这一段怎么发生的，写进当事人的记忆；结果不会因此变。</p>
-          </div>
-        )}
       </div>
     </div>
   );
 }
 
 /**
- * 紧凑版：给人物卡的「交互」页签用。
- * 与整页是同一份数据、同一批动作——只是不重复渲染左列与流水。
+ * 紧凑版：给人物卡的「交互」页签用，直接走同一套 LLM 推演接口。
  */
 export function SocialActions({
   sessionId,
   name,
   onOpenChat,
-  onAct,
 }: {
   sessionId: string | null;
   name: string;
   onOpenChat?: (name: string) => void;
-  /** 动作写进正文（2026-11-28）；没有它就退回旧接口（兼容旧调用方） */
   onAct?: (text: string) => void;
 }) {
   const [data, setData] = useState<Payload | null>(null);
-  const [subject, setSubject] = useState("");
+  const [topic, setTopic] = useState(INTERACT_TOPICS[0].label);
+  const [input, setInput] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!sessionId || !name) return;
     const res = await fetch(
       `/api/game/world/social?sessionId=${encodeURIComponent(sessionId)}&with=${encodeURIComponent(name)}`
     );
     const d = await res.json().catch(() => null);
     if (d?.ok) setData(d as Payload);
-  };
+  }, [sessionId, name]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, name]);
+  }, [load]);
 
-  const call = async (verb: Verb) => {
-    if (!sessionId) return;
-    if (!subject.trim() && (verb.id === "talk" || verb.id === "ally" || verb.id === "warn")) {
-      setMsg(`先写一句要${verb.label}的话。`);
-      return;
-    }
-    if ((verb.id === "post" || verb.id === "mail") && !subject.trim()) {
-      setMsg(`先写${verb.id === "post" ? "帖子" : "信"}的内容。`);
-      return;
-    }
-    // 动手的事直接进正文：点一下就是替玩家写下这一句，不再"提交→等结算"
-    if (onAct && NARRATED_VERBS.has(verb.id)) {
-      onAct(actedLine(verb.id, name, subject));
-      setSubject("");
-      setMsg("已经写进正文了——关掉面板就能看。");
-      return;
-    }
-    setBusy(verb.id);
+  const scenes = (data?.interactScenes || []).filter((s) => s.with === name);
+  const activeScene = scenes.find((s) => s.status === "active") || null;
+  const displayScene = activeScene || (scenes.length ? scenes[scenes.length - 1] : null);
+
+  const sendTurn = async () => {
+    if (!sessionId || !input.trim() || busy) return;
+    setBusy("turn");
     setMsg(null);
     try {
-      // 传音走「实时聊天」那条链：一句话发出去，当场流式生成他的回话。
-      // 其余动作（切磋/交手/递帖…）走交互接口——两边用的是同一批函数，不是两套。
-      if (verb.id === "talk") {
-        const res = await fetch("/api/game/world/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId, with: name, text: subject.trim() }),
-        });
-        if (!res.ok) {
-          const d = await res.json().catch(() => null);
-          setMsg(d?.error || "没发出去");
-          return;
-        }
-        await res.text(); // 吃干流（气泡在往来界面看，这里只要结果落库）
-        setMsg("说完了。去往来里看他的回话。");
-        setSubject("");
-        await load();
-        return;
-      }
       const res = await fetch("/api/game/world/social", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sessionId, action: "call", verb: verb.id, with: name,
-          text: subject.trim() || undefined, subject: subject.trim() || undefined,
+          sessionId,
+          action: "interact_turn",
+          with: name,
+          sceneId: activeScene?.id,
+          topic: activeScene?.topic || topic,
+          text: input.trim(),
         }),
       });
       const d = await res.json().catch(() => null);
-      setMsg(d?.ok ? d.note : d?.error || "没成");
+      if (!res.ok || !d?.ok) {
+        setMsg(d?.error || "没递出去");
+        return;
+      }
+      setInput("");
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmSettle = async () => {
+    if (!sessionId || !activeScene || busy) return;
+    setBusy("settle");
+    setMsg(null);
+    try {
+      const res = await fetch("/api/game/world/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId,
+          action: "interact_settle",
+          with: name,
+          sceneId: activeScene.id,
+          settleReason: "player_confirm",
+        }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) {
+        setMsg(d?.error || "落定失败");
+        return;
+      }
       await load();
     } finally {
       setBusy(null);
@@ -946,50 +787,84 @@ export function SocialActions({
   };
 
   const t = data?.target;
-  const verbs = data?.verbs || [];
 
   return (
     <div className="zs-compact">
       <p className="zs-state">
         {t ? `${t.bondLabel} · ${t.stateLabel} · ${t.coLocated ? "在跟前" : "不在此处"}` : "…"}
-        {t?.hisMotive ? ` · 他：${t.hisMotive.reason}` : ""}
       </p>
 
       {t?.state === "pending-in" && (
         <div className="zc-req" style={{ marginBottom: 6 }}>
           <span className="min-w-0 flex-1 truncate">他递了{data?.ticket || "传音符"}过来</span>
-          <button className="zc-mini" disabled={!!busy} onClick={() => void respond(true)}>应</button>
-          <button className="zc-mini" disabled={!!busy} onClick={() => void respond(false)}>不应</button>
+          <button className="zc-mini" disabled={!!busy} onClick={() => void respond(true)}>
+            应
+          </button>
+          <button className="zc-mini" disabled={!!busy} onClick={() => void respond(false)}>
+            不应
+          </button>
         </div>
       )}
 
-      <input
-        className="zc-field"
-        value={subject}
-        placeholder="要说的话 / 群名"
-        maxLength={200}
-        onChange={(e) => setSubject(e.target.value)}
-        style={{ marginBottom: 8 }}
-      />
+      {!activeScene && (
+        <div className="zi-topics compact" style={{ marginBottom: 6 }}>
+          {INTERACT_TOPICS.map((tp) => (
+            <button
+              key={tp.id}
+              type="button"
+              className={`zi-topic${topic === tp.label ? " on" : ""}`}
+              onClick={() => setTopic(tp.label)}
+            >
+              {tp.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      <div className="zs-grid">
-        {verbs.map((v) => (
-          <button
-            key={v.id}
-            className={`zs-verb${v.allowed ? "" : " off"}`}
-            disabled={!v.allowed || !!busy}
-            title={v.allowed ? v.hint : v.reason}
-            onClick={() => void call(v)}
-          >
-            <b>{v.label}</b>
-            <i>{shortWhy(v)}</i>
+      {displayScene && (
+        <div className="zi-compact-turns">
+          {displayScene.turns.slice(-4).map((turn) => (
+            <p key={turn.id} className={`zp-thread-l${turn.by === "player" ? " me" : ""}`}>
+              <span>{turn.by === "player" ? "你" : name}：</span>
+              {turn.text}
+            </p>
+          ))}
+          {displayScene.verdict && (
+            <p className="zi-compact-verdict">
+              【{OUTCOME_LABEL[displayScene.verdict.outcome].text}】{displayScene.verdict.summary}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="flex gap-1.5" style={{ marginTop: 6 }}>
+        <input
+          className="zc-field"
+          value={input}
+          placeholder={`对${name}开口或试探…`}
+          maxLength={200}
+          disabled={!!busy}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void sendTurn();
+            }
+          }}
+        />
+        <button className="zc-btn shrink-0" disabled={!!busy || !input.trim()} onClick={() => void sendTurn()}>
+          {busy === "turn" ? "…" : "推演"}
+        </button>
+        {activeScene && activeScene.turns.length > 0 && (
+          <button className="zc-mini shrink-0" disabled={!!busy} onClick={() => void confirmSettle()}>
+            落定
           </button>
-        ))}
+        )}
       </div>
 
       {onOpenChat && (
         <button className="zc-btn" style={{ marginTop: 8 }} onClick={() => onOpenChat(name)}>
-          看往来记录
+          打开传音
         </button>
       )}
       {msg && <p className="zc-msg">{msg}</p>}

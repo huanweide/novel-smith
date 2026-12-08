@@ -148,6 +148,17 @@ describe("剧情推进节奏", () => {
     expect(advice.nextMove).toContain("药庐旧案");
   });
 
+  it("旧账没有章位时不把本章轮次误当跨章停滞，建立章位后才判断", () => {
+    const ledger = emptyLedger();
+    ledger.storylines = [{
+      id: "main1", type: "main", title: "药庐旧案", description: "", status: "active", order: -1,
+      sevenElements: { origin: "", process: "", result: "" }, events: [],
+      createdRound: 1, updatedRound: 2,
+    }];
+    const advice = buildRuleDirectorAdvice(ledger, { chapterIndex: 2, round: 2 });
+    expect(advice.pace).toBe("steady");
+  });
+
   it("因果种子与伏笔同体时，导演拿到的是伏笔账 id，界面才能反查", () => {
     const ledger = emptyLedger();
     ledger.storylines = [{

@@ -45,6 +45,8 @@ import {
 } from "@/core/game/world-social";
 import { normalizeDrives, resolveVerb, type SocialDrive } from "@/core/game/world-drive";
 import { runSocialRound, summarizeRound, explainTowardPlayer } from "@/core/game/world-social-round";
+import { applyNpcMessages, buildRelayBatchPrompt, parseRelayBatchAnswer } from "@/core/game/world-relay";
+import { activeHeat } from "@/core/game/chat-delta";
 import type { ChatMemo } from "@/core/game/world-chat";
 import { appendEvent, buildMemorySummaryPrompt, cleanMemoryText, kindOfSocialVerb, shouldSummarize } from "@/core/game/world-memory";
 import {
@@ -66,6 +68,18 @@ import {
   REQUESTABLE_BONDS,
   type BondRequestContext,
 } from "@/core/game/world-betroth";
+import { normalizePromises, type ChatPromise } from "@/core/game/world-promise";
+import { makeOffer } from "@/core/game/world-offer";
+import type { GameItem } from "@/core/game/types";
+import {
+  buildInteractSettlePrompt,
+  buildInteractTurnPrompt,
+  normalizeInteractScenes,
+  parseInteractSettleAnswer,
+  parseInteractTurnAnswer,
+  type InteractScene,
+  type InteractVerdict,
+} from "@/core/game/world-interact";
 import { loadScene } from "@/lib/game-scene";
 
 function stableSeed(s: string): number {
@@ -123,7 +137,7 @@ async function applyLiveToSheets(
 
 type Body = {
   sessionId?: string;
-  action?: "call" | "respond" | "sever" | "bond" | "request-bond" | "unbind" | "step";
+  action?: "call" | "respond" | "sever" | "bond" | "request-bond" | "unbind" | "step" | "interact_turn" | "interact_settle";
   verb?: SocialVerbId;
   with?: string;
   text?: string;
@@ -134,6 +148,10 @@ type Body = {
   bond?: BondKind;
   /** 关系请求：玩家开口说的话（可空，空则由模型替他想一句开场） */
   words?: string;
+  /** LLM 推演互动场次与收口理由 */
+  sceneId?: string;
+  topic?: string;
+  settleReason?: "player_confirm" | "auto_exit";
 };
 
 /**
@@ -213,6 +231,7 @@ async function loadSocialContext(sessionId: string) {
     links,
     seededCreated: seeded.created,
     hasItem,
+    rawItems: rawItems as GameItem[],
     sheets,
     skin: resolveSkin(undefined),
   };
@@ -314,6 +333,7 @@ export async function GET(req: NextRequest) {
         playerOnly: !!v.verb.playerOnly,
       })),
       log: log.slice(-24).map((e) => ({ ...e, line: describeSocialLog(e) })),
+      interactScenes: normalizeInteractScenes(ctx.ext.interactScenes).filter((s) => !withName || s.with === withName),
       budget: normalizeBudget(ctx.ext.agentBudget),
     });
   } catch (e) {
@@ -708,6 +728,10 @@ export async function POST(req: NextRequest) {
         events: events.slice(-8).map((e) => ({ text: e.text, place: e.place, round: e.round })),
         budget: normalizeBudget(C.ext.agentBudget),
         hasItem: C.hasItem,
+        npcEvents: C.ext.npcEvents,
+        grudges: (C.ext.moods || [])
+          .map((m) => ({ npc: m.name, heat: activeHeat(C.ext.moods, m.name, round + 1), round: m.round }))
+          .filter((g) => g.heat >= 6),
       });
 
       links = result.links;
@@ -896,6 +920,35 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // 第 3/4 期：若存在待传话/裂变种子，走至多 1 次轻量打包调用
+      if (result.relaySeeds?.length) {
+        try {
+          const pr = buildRelayBatchPrompt(result.relaySeeds);
+          const rawRelay = await completeText(pr.system, pr.user, { temperature: 0.7, maxTokens: 320 }).catch(() => "");
+          const relayedMsgs = parseRelayBatchAnswer(rawRelay, round + 1);
+          if (relayedMsgs.length) {
+            const applied = applyNpcMessages({
+              messages: relayedMsgs,
+              heard: C.ext.heard,
+              events: C.ext.npcEvents,
+              round: round + 1,
+              seed: C.seed,
+            });
+            for (const ev of applied.events.slice(-(applied.applied.length))) {
+              liveFacts.push({
+                line: ev.line,
+                kind: ev.kind,
+                who: ev.who,
+                knownBy: ev.knownBy,
+                round: ev.round,
+                weight: ev.weight,
+                seed: C.seed,
+              });
+            }
+          }
+        } catch { /* 轻调用失败静默降级 */ }
+      }
+
       // ── P3-4：长期记忆惰性总结（攒够 3 条 notable 才写一次） ─────────────
       // 与 live 二选一：一次「推进一拍」总共 ≤2 次模型调用，这是硬闸门。
       // 玩家打开了 live，就让他那边的世界先动；没开，才轮到记忆维护。
@@ -962,6 +1015,293 @@ export async function POST(req: NextRequest) {
         incoming: links
           .filter((l) => l.status === "pending" && l.requestedBy !== me && (l.a === me || l.b === me))
           .map((l) => ({ from: otherSide(l, me), round: l.round, ticket: l.ticket })),
+      });
+    }
+
+    // ── LLM 推演互动：多轮对手戏 + 三轨收口落账 ──────────────────────────
+    const applyInteractVerdict = async (scene: InteractScene, verdict: InteractVerdict) => {
+      if (verdict.relationDelta !== 0 && C.session.sagaId) {
+        await applyLiveToSheets(C.session.sagaId, {}, [{ npc: target, level: verdict.relationDelta }]);
+      }
+      if (verdict.bondChange) {
+        if (verdict.bondChange.action === "set") {
+          const r = ensureBondLink(links, {
+            a: me,
+            b: target,
+            bond: verdict.bondChange.kind,
+            round,
+            ticket: ticketFor(),
+          });
+          links = r.links;
+        } else if (verdict.bondChange.action === "dissolve") {
+          links = setBond(links, { a: me, b: target, bond: "acquaintance" });
+        }
+      }
+      if (verdict.linkAction === "accept") {
+        const resL = respondLink(links, { by: me, other: target, accept: true, round });
+        links = resL.links;
+      } else if (verdict.linkAction === "sever") {
+        const resL = severLink(links, { by: me, other: target, round, reason: verdict.summary });
+        links = resL.links;
+      }
+
+      log = [
+        ...log,
+        {
+          id: `soc-int-${scene.id}-${round}`,
+          round,
+          actor: me,
+          target,
+          verb: "talk" as SocialVerbId,
+          text: `${me}与${target}互动（${scene.topic}）：${verdict.summary}`,
+          outcome: verdict.outcome === "refused" ? ("blocked" as const) : ("ok" as const),
+          knownBy: [me, target],
+        },
+      ].slice(-80);
+
+      const memoSummary = verdict.handoffToStory
+        ? `${verdict.summary}（未了伏笔：${verdict.handoffToStory}）`
+        : verdict.summary;
+      const newMemos: ChatMemo[] = [
+        {
+          id: `memo-int-${scene.id}`,
+          npc: target,
+          threadId: `interact:${scene.id}`,
+          round,
+          fact: memoSummary.slice(0, 140),
+          weight: verdict.bondChange || verdict.handoffToStory ? "notable" : "minor",
+        },
+      ];
+
+      const evText = `${me}与${target}就「${scene.topic}」交涉：${verdict.summary}`.slice(0, 120);
+      const fresh = await prisma.gameSession.findUnique({
+        where: { id: sessionId },
+        select: { extensions: true },
+      });
+      const latest = fresh?.extensions ?? C.ext;
+      const latestParsed = parseExtensions(latest);
+
+      const evs = appendEvent(latestParsed.npcEvents, {
+        round,
+        line: evText,
+        kind: "talk",
+        who: [me, target],
+        weight: verdict.bondChange || verdict.outcome === "escalated" ? "notable" : "minor",
+        knownBy: [me, target],
+      });
+
+      let nextPromises: ChatPromise[] = normalizePromises(latestParsed.promises);
+      if (verdict.promiseText) {
+        nextPromises = [
+          ...nextPromises,
+          {
+            id: `prm-int-${scene.id}`,
+            by: verdict.outcome === "accepted" ? target : me,
+            to: verdict.outcome === "accepted" ? me : target,
+            what: verdict.promiseText.slice(0, 40),
+            madeRound: round,
+            dueRound: round + 6,
+            assumedDue: true,
+            condition: { social: "talk" },
+            status: "open" as const,
+            knownBy: [me, target],
+          },
+        ].slice(-40);
+      }
+
+      let nextOffers = latestParsed.offers || [];
+      if (verdict.offerItem) {
+        const mk = makeOffer({
+          npc: target,
+          dir: "give",
+          item: verdict.offerItem,
+          note: verdict.summary,
+          round,
+          seed: C.seed,
+          items: C.rawItems,
+          playerName: me,
+        });
+        if (mk.offer) nextOffers = [...nextOffers, mk.offer].slice(-12);
+      }
+
+      const settledScene: InteractScene = { ...scene, status: "settled", verdict };
+      const existingScenes = normalizeInteractScenes(latestParsed.interactScenes);
+      const mergedScenes = [
+        ...existingScenes.filter((s) => s.id !== settledScene.id),
+        settledScene,
+      ].slice(-16);
+
+      const nextExt = mergeExtensions(latest, {
+        links,
+        socialLog: log,
+        chatMemos: [...(latestParsed.chatMemos || []), ...newMemos].slice(-60),
+        npcEvents: evs,
+        promises: nextPromises,
+        ...(nextOffers.length ? { offers: nextOffers } : {}),
+        interactScenes: mergedScenes,
+      });
+      await prisma.gameSession.update({ where: { id: sessionId }, data: { extensions: nextExt as any } });
+      return { settledScene, mergedScenes };
+    };
+
+    const buildCtxForTarget = () => {
+      const sheet = (C.sheets[target] || {}) as Record<string, unknown>;
+      const rel = describeRelation(links, me, target);
+      const temperRaw = sheet.personality || sheet.temper || sheet.character || sheet.traits;
+      const personality =
+        typeof temperRaw === "string"
+          ? temperRaw
+          : Array.isArray(temperRaw)
+          ? temperRaw.map((x) => String(x)).join("、")
+          : "";
+      const realm = typeof sheet.realm === "string" ? sheet.realm : typeof sheet.level === "string" ? sheet.level : "";
+      const role = typeof sheet.role === "string" ? sheet.role : "";
+      const memoryBrief = typeof sheet.memory === "string" ? sheet.memory.slice(-240) : "";
+      return {
+        playerName: me,
+        targetName: target,
+        coLocated: C.present.includes(target),
+        place: C.places.current || "",
+        relationLevel: Number(C.relMap[target]?.level ?? 0),
+        bondLabel: rel.bondLabel,
+        linkStateLabel: rel.label,
+        personality,
+        role,
+        realm,
+        memoryBrief,
+        round,
+      };
+    };
+
+    if (action === "interact_turn") {
+      if (!target) return NextResponse.json({ ok: false, error: "要指定互动对象" }, { status: 400 });
+      const playerText = String(body.text || body.subject || "").trim();
+      if (!playerText) return NextResponse.json({ ok: false, error: "先说一句或写明来意" }, { status: 400 });
+
+      const allScenes = normalizeInteractScenes(C.ext.interactScenes);
+      let scene =
+        (body.sceneId ? allScenes.find((s) => s.id === body.sceneId && s.with === target) : undefined) ||
+        allScenes.find((s) => s.with === target && s.status === "active");
+
+      if (!scene || scene.status === "settled") {
+        scene = {
+          id: `int_${target}_${Date.now().toString(36)}`,
+          with: target,
+          topic: String(body.topic || "交谈").trim().slice(0, 30) || "交谈",
+          startedRound: round,
+          turns: [],
+          status: "active",
+        };
+      }
+
+      const playerTurn = {
+        id: `it_p_${Date.now().toString(36)}`,
+        by: "player" as const,
+        text: playerText.slice(0, 600),
+        round,
+      };
+      const baseCtx = buildCtxForTarget();
+      const prompt = buildInteractTurnPrompt({
+        ...baseCtx,
+        topic: scene.topic,
+        turns: scene.turns,
+        playerInput: playerTurn.text,
+      });
+
+      const rawAns = await completeText(prompt.system, prompt.user, { temperature: 0.72, maxTokens: 420 }).catch(() => "");
+      const parsed = parseInteractTurnAnswer(rawAns, round);
+      const npcTurn = {
+        id: `it_n_${(Date.now() + 1).toString(36)}`,
+        by: "npc" as const,
+        text: parsed.reply,
+        round,
+      };
+      const updatedScene: InteractScene = {
+        ...scene,
+        turns: [...scene.turns, playerTurn, npcTurn].slice(-16),
+      };
+
+      if (parsed.readyToSettle && parsed.verdict) {
+        const { settledScene, mergedScenes } = await applyInteractVerdict(updatedScene, parsed.verdict);
+        const refreshed = await loadSocialContext(sessionId);
+        return NextResponse.json({
+          ok: true,
+          scene: settledScene,
+          interactScenes: mergedScenes.filter((s) => s.with === target),
+          target: refreshed ? targetFor({
+            links, drives, me, target, present: refreshed.present, relationLevel: Number(refreshed.relMap[target]?.level ?? 0),
+          }) : stateOf(),
+          log: log.slice(-24).map((e) => ({ ...e, line: describeSocialLog(e) })),
+        });
+      }
+
+      const fresh = await prisma.gameSession.findUnique({ where: { id: sessionId }, select: { extensions: true } });
+      const latest = fresh?.extensions ?? C.ext;
+      const latestParsed = parseExtensions(latest);
+      const mergedScenes = [
+        ...normalizeInteractScenes(latestParsed.interactScenes).filter((s) => s.id !== updatedScene.id),
+        updatedScene,
+      ].slice(-16);
+      const nextExt = mergeExtensions(latest, { interactScenes: mergedScenes });
+      await prisma.gameSession.update({ where: { id: sessionId }, data: { extensions: nextExt as any } });
+
+      return NextResponse.json({
+        ok: true,
+        scene: updatedScene,
+        interactScenes: mergedScenes.filter((s) => s.with === target),
+        target: stateOf(),
+        log: log.slice(-24).map((e) => ({ ...e, line: describeSocialLog(e) })),
+      });
+    }
+
+    if (action === "interact_settle") {
+      if (!target) return NextResponse.json({ ok: false, error: "要指定互动对象" }, { status: 400 });
+      const allScenes = normalizeInteractScenes(C.ext.interactScenes);
+      const scene =
+        (body.sceneId ? allScenes.find((s) => s.id === body.sceneId && s.with === target) : undefined) ||
+        allScenes.find((s) => s.with === target && s.status === "active");
+
+      if (!scene || scene.status === "settled" || scene.turns.length === 0) {
+        return NextResponse.json({
+          ok: true,
+          scene: scene || null,
+          interactScenes: allScenes.filter((s) => s.with === target),
+          target: stateOf(),
+          log: log.slice(-24).map((e) => ({ ...e, line: describeSocialLog(e) })),
+        });
+      }
+
+      const settledBy = body.settleReason === "auto_exit" ? "auto_exit" : "player_confirm";
+      const baseCtx = buildCtxForTarget();
+      const prompt = buildInteractSettlePrompt({
+        ...baseCtx,
+        topic: scene.topic,
+        turns: scene.turns,
+        settledBy,
+      });
+      const rawVerdict = await completeText(prompt.system, prompt.user, { temperature: 0.55, maxTokens: 420 }).catch(() => "");
+      const verdict = parseInteractSettleAnswer(rawVerdict, round, settledBy);
+
+      const withClosing: InteractScene = verdict.npcClosing
+        ? {
+            ...scene,
+            turns: [
+              ...scene.turns,
+              { id: `it_c_${Date.now().toString(36)}`, by: "npc" as const, text: verdict.npcClosing, round },
+            ].slice(-16),
+          }
+        : scene;
+
+      const { settledScene, mergedScenes } = await applyInteractVerdict(withClosing, verdict);
+      const refreshed = await loadSocialContext(sessionId);
+      return NextResponse.json({
+        ok: true,
+        scene: settledScene,
+        interactScenes: mergedScenes.filter((s) => s.with === target),
+        target: refreshed ? targetFor({
+          links, drives, me, target, present: refreshed.present, relationLevel: Number(refreshed.relMap[target]?.level ?? 0),
+        }) : stateOf(),
+        log: log.slice(-24).map((e) => ({ ...e, line: describeSocialLog(e) })),
       });
     }
 

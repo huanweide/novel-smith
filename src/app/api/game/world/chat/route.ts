@@ -30,14 +30,18 @@ import { prisma } from "@/lib/prisma";
 import { classifyError } from "@/lib/api-error";
 import { parseExtensions, serializeExtensions, mergeExtensions, type GameExtensions } from "@/core/game/session-extensions";
 import { normalizeThreads, openThread, pushOutgoing, appendNpcReply, advanceThreads, speakingAvailability, type RemoteThread } from "@/core/game/world-inbox";
-import { pickGroupResponders, groupMemosByNpc } from "@/core/game/world-chat";
+import { pickGroupResponders, groupMemosByNpc, memoFromDelta, mergeMemos, type ChatMemo } from "@/core/game/world-chat";
 import { appendEvent, buildMemoryBlock } from "@/core/game/world-memory";
+import { applyNpcMessages } from "@/core/game/world-relay";
+import { expireOffers, normalizeOffers, offersWith, type PendingOffer } from "@/core/game/world-offer";
+import { normalizeRumors, type ItemRumor } from "@/core/game/world-rumor";
+import type { GameItem } from "@/core/game/types";
 import { buildChatVoiceBlock, deriveCoreFallback } from "@/core/game/role-voice";
 import { canChat, type ContactLink } from "@/core/game/world-contacts";
 import { BOND_LABEL, detectBond, friendList } from "@/core/game/world-social";
 import { selectKnownEvents, normalizeWorldEvents } from "@/core/game/world-events";
 import {
-  activeMood, applyChatDelta, buildDeltaExtractPrompt, buildDeltaInstruction, createDeltaStripper,
+  activeHeat, activeMood, applyChatDelta, buildDeltaExtractPrompt, buildDeltaInstruction, createDeltaStripper,
   normalizeMoods, parseChatDelta, parseDeltaObject,
   type MoodState,
 } from "@/core/game/chat-delta";
@@ -144,7 +148,7 @@ export async function POST(req: NextRequest) {
       where: { sessionId },
       orderBy: { round: "desc" },
       take: 3,
-      select: { round: true, narrative: true },
+      select: { round: true, narrative: true, items: true },
     }).catch(() => [] as Array<{ round: number; narrative: string }>),
   ]);
   let coLocated = false;
@@ -204,13 +208,14 @@ export async function POST(req: NextRequest) {
   if (!isGroup) {
     const gate = canChat(links, me, peer);
     if (!gate.allowed && !coLocated) {
-      const sinceLast = existing ? round - (existing.lastRound || 0) : 99;
-      if (sinceLast >= 2) {
-        letterArrives = true; // 上一封到了：这封当回信处理
-      } else {
-        needLetter = true;
-        letterReason = "他不在你身边，传音递不过去——这封信只能走驿站。";
-      }
+      return json(
+        {
+          ok: false,
+          needAcquaint: true,
+          error: `你们还未互通传音（与${peer}还不认识），请先设法结识。`,
+        },
+        403
+      );
     }
   }
 
@@ -236,6 +241,9 @@ export async function POST(req: NextRequest) {
       moods: MoodState[];
       promises: ChatPromise[];
       heard: HeardEntry[];
+      chatMemos: ChatMemo[];
+      offers: PendingOffer[];
+      itemRumors: ItemRumor[];
       socialLog: NonNullable<GameExtensions["socialLog"]>;
     }) => Partial<GameExtensions>
   ) => {
@@ -250,6 +258,9 @@ export async function POST(req: NextRequest) {
           moods: normalizeMoods(latest.moods as MoodState[] | undefined),
           promises: normalizePromises(latest.promises as ChatPromise[] | undefined),
           heard: normalizeHeard(latest.heard as HeardEntry[] | undefined),
+          chatMemos: latest.chatMemos || [],
+          offers: normalizeOffers(latest.offers),
+          itemRumors: normalizeRumors(latest.itemRumors),
           socialLog: latest.socialLog || [],
         })
       : {};
@@ -336,7 +347,11 @@ export async function POST(req: NextRequest) {
       : rawPersona;
     // 心情：引擎态优先于人物卡手写的那句（手写是设定，引擎态是"刚才聊出来的"）
     const moodNow = activeMood(moodList, speaker, round);
+    const heatNow = activeHeat(moodList, speaker, round);
     const persona = withCore && moodNow ? { ...withCore, mood: moodNow } : withCore;
+    const angerPrompt = heatNow > 0
+      ? `你此刻气极了（怒气 ${heatNow}/10）${heatNow >= 8 ? "——回复惜字如金，不超过两句，或直接输出 <<DELTA>>{\"mood\":\"冷漠\",\"toward\":-3,\"silent\":true} 冷处理不回。" : "——语气带着火气，别轻易陪笑。"}`
+      : "";
     // 三层记忆（2026-11-23）：长期记忆全带 + 经历流三档筛（≤400 字）。
     // 这是"是他本人"和"token 可控"的统一解——不是全塞，是按这段对话筛。
     const memBlock = buildMemoryBlock({
@@ -348,9 +363,12 @@ export async function POST(req: NextRequest) {
       round,
     });
     // P1：还没了的事 + 他跟你提过的人。两块都短，但是"他记得"的证据。
-    const promiseBlock = renderPromisesForPrompt({
+    const rawPromiseBlock = renderPromisesForPrompt({
       promises: promiseList, speaker, viewer: me, round, limit: 3,
     });
+    const promiseBlock = rawPromiseBlock
+      ? `${rawPromiseBlock}\n（提示：以上只是你们之前聊过或应下的事，并非必须照办的死命令——请结合眼下局势与你的人设语感，自行决定还提不提、照不照办、改口还是干脆觉得早没必要提；若明确取消或改口，可用 resolve_promise 更新。）`
+      : "";
     const heardBlock = renderHeardForPrompt({ heard: heardList, speaker, limit: 4 });
     /**
      * 「你和他谈过什么」（2026-11-26 修静默失效）：chatMemos 一直在写，
@@ -383,6 +401,7 @@ export async function POST(req: NextRequest) {
       ...(promiseBlock ? [promiseBlock] : []),
       ...(heardBlock ? [heardBlock] : []),
       ...(memoBlock ? [memoBlock] : []),
+      ...(angerPrompt ? [angerPrompt] : []),
       // 尾巴记录：位置放最后，权重最高，且它永远不进玩家视野（流式就被切掉）
       buildDeltaInstruction(),
     ].join("\n");
@@ -415,12 +434,19 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  let clientClosed = false;
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      const send = (obj: unknown) => {
+        if (clientClosed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+        } catch {
+          clientClosed = true;
+        }
+      };
       const ac = new AbortController();
-      req.signal?.addEventListener("abort", () => ac.abort());
 
       let anyFallback = false;
       let repliedThread = withMine;
@@ -445,12 +471,13 @@ export async function POST(req: NextRequest) {
         try {
           const llmConfig = await getEffectiveConfig();
           const client = createLLMClient(llmConfig);
+          const speakerHeat = activeHeat(moodList, speaker, round);
           const it = client.chatStream({
             model: llmConfig.writerModel,
             messages: [{ role: "system", content: systemFor(speaker) }, ...historyFor(repliedThread.messages)],
             temperature: 0.9,
-            // 尾巴记录要多花几十个 token（私聊 600→760），否则台词写到一半就被截断
-            maxTokens: isGroup ? 320 : 760,
+            // 尾巴记录要多花几十个 token（私聊 600→760）；高怒气 >=8 时收紧到 320
+            maxTokens: isGroup || speakerHeat >= 8 ? 320 : 760,
             signal: ac.signal,
           });
           for await (const chunk of it) {
@@ -513,6 +540,15 @@ export async function POST(req: NextRequest) {
           ...(deltaErr ? { error: deltaErr } : {}),
         });
 
+        const isSilent = !!(deltaObj && deltaObj.silent !== undefined && deltaObj.silent !== false && deltaObj.silent !== 0 && deltaObj.silent !== "");
+        if (isSilent) {
+          const silentReason = typeof deltaObj?.silent === "string" && deltaObj.silent.trim()
+            ? deltaObj.silent.trim().slice(0, 60)
+            : "他冷着脸，没有回复";
+          send({ type: "silent", from: speaker, reason: silentReason });
+          continue;
+        }
+
         let texts = parsed.text
           .split(/\n+/)
           .map((l) => l
@@ -542,6 +578,11 @@ export async function POST(req: NextRequest) {
       const towardBy: Record<string, number> = {};
       let promisesAfter: ChatPromise[] = promiseList;
       let heardAfter: HeardEntry[] = heardList;
+      let offersAfter: PendingOffer[] = normalizeOffers(ext.offers);
+      let writtenMemo = "";
+      const currentItems: GameItem[] = Array.isArray((recentRows?.[0] as any)?.items)
+        ? ((recentRows[0] as any).items as GameItem[])
+        : [];
       const newCards: string[] = [];
       try {
         // 经历流（2026-11-23）：他跟你谈过话，这件事要留在两个人的记忆里。
@@ -553,6 +594,9 @@ export async function POST(req: NextRequest) {
           let moods = latest.moods;
           let promises = latest.promises;
           let heard = latest.heard;
+          let chatMemos = latest.chatMemos;
+          let offers = expireOffers(latest.offers, round);
+          let itemRumors = latest.itemRumors;
 
           // ① 尾巴增量落地：白名单 + 假分量丢弃（身份/修为/生死/物品都不走这条路）
           for (const d of deltas) {
@@ -567,12 +611,51 @@ export async function POST(req: NextRequest) {
               moods,
               heard,
               events,
+              offers,
+              items: currentItems,
+              itemRumors,
             });
             events = r.events;
             moods = r.moods;
             promises = r.promises;
             heard = r.heard;
+            offers = r.offers;
+            itemRumors = r.itemRumors;
+            const m = memoFromDelta({
+              speaker: d.speaker,
+              viewer: me,
+              round,
+              threadId: repliedThread.id,
+              delta: d.delta,
+              toward: r.toward,
+            });
+            if (m) {
+              chatMemos = mergeMemos(chatMemos, [m]);
+              writtenMemo = m.fact;
+            }
             if (r.toward) towardBy[d.speaker] = (towardBy[d.speaker] || 0) + r.toward;
+            if (r.confides?.length) {
+              const relayed = applyNpcMessages({
+                messages: r.confides.map((c) => ({
+                  from: d.speaker,
+                  to: c.to,
+                  what: c.what,
+                  round,
+                  kind: "confide",
+                })),
+                heard,
+                events,
+                round,
+                seed,
+              });
+              heard = relayed.heard;
+              events = relayed.events;
+              if (r.toward <= -4 || (r.anger ?? 0) >= 6) {
+                for (const m of relayed.applied) {
+                  towardBy[m.to] = (towardBy[m.to] || 0) - 2;
+                }
+              }
+            }
             notes.push(...r.notes);
             rejected.push(...r.rejected);
           }
@@ -612,7 +695,8 @@ export async function POST(req: NextRequest) {
 
           promisesAfter = promises;
           heardAfter = heard;
-          return { npcEvents: events, moods, promises, heard };
+          offersAfter = offers;
+          return { npcEvents: events, moods, promises, heard, chatMemos, offers, itemRumors };
         });
 
         // 听闻 → 人物卡（2026-11-23 用户改口径：没有英雄名册，都是角色卡）。
@@ -657,6 +741,8 @@ export async function POST(req: NextRequest) {
             id: p.id, by: p.by, what: p.what, dueRound: p.dueRound, status: p.status,
             line: describePromise(p),
           })),
+          offers: offersWith(offersAfter, peer, 6).filter((o) => o.status === "pending"),
+          ...(writtenMemo ? { memo: writtenMemo } : {}),
         },
         thread: {
           id: repliedThread.id,
@@ -667,10 +753,17 @@ export async function POST(req: NextRequest) {
           resolved: repliedThread.resolved,
         },
       });
-      controller.close();
+      if (!clientClosed) {
+        try {
+          controller.close();
+        } catch {
+          clientClosed = true;
+        }
+      }
     },
     cancel() {
-      /* 前端断开：已落库的那一句不会丢 */
+      /* 前端切人或关窗不打断后台 LLM 推演与落库 */
+      clientClosed = true;
     },
   });
 

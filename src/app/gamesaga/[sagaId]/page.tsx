@@ -440,9 +440,7 @@ function SagaDetailInner() {
   const autoEndRef = useRef<string | null>(null);
   /** 超字数提示：同一章只提醒一次，给玩家「为什么马上要收尾」的迹象 */
   const endHintRef = useRef<string | null>(null);
-  // BGM / 音效总开关（持久化在 gameAudio 里，设置页用同一个键）。
-  // 先 null、挂载后再读，避免 SSR 默认「开」把用户已关掉的设置覆盖回去。
-  const [audioOn, setAudioOn] = useState<boolean | null>(null);
+  const prevModalOpenRef = useRef(false);
   // ── 战斗 / 切磋模块（2026-12-05）：独立于正文流，结束后以卡片接在正文最后 ──
   const [battles, setBattles] = useState<BattleRecord[]>([]);
   const [activeBattle, setActiveBattle] = useState<BattleRecord | null>(null);
@@ -878,22 +876,20 @@ function SagaDetailInner() {
     toastInfo("本章已超过 3000 字：再行动一轮会自动收尾归档，也可以点「结束本章」立即收尾");
   }, [status, totalWords, activeChapter]);
 
-  // 游戏页 BGM：进入时古风，战斗打开时切战鼓；离开页面停止
-  useEffect(() => {
-    gameAudio.arm();
-    gameAudio.start("game");
-    return () => gameAudio.stop();
-  }, []);
-  useEffect(() => {
-    setAudioOn(!gameAudio.getMuted());
-  }, []);
-  useEffect(() => {
-    if (audioOn === null) return;
-    gameAudio.setMuted(!audioOn);
-  }, [audioOn]);
+  // 战斗状态联动切曲：进入战斗切战鼓，退出回到常规曲目（全站音乐条接管播放，离开游戏不断歌）
   useEffect(() => {
     gameAudio.setMode(activeBattle ? "battle" : "game");
+    return () => {
+      gameAudio.setMode("game");
+    };
   }, [activeBattle]);
+  useEffect(() => {
+    const anyModal = showChat || showSocial || familyOpen;
+    if (anyModal && !prevModalOpenRef.current) {
+      gameAudio.playSfx("modal");
+    }
+    prevModalOpenRef.current = anyModal;
+  }, [showChat, showSocial, familyOpen]);
 
   /**
    * 视觉验收用：?demo=dice 直接摆一张落定的检定卡。
@@ -1216,6 +1212,7 @@ function SagaDetailInner() {
             .catch(() => {});
         }
         setTurns([{ round: 1, playerAction: "开始本章", narrative: done.narrative || "" }]);
+        gameAudio.playSfx("story");
         load(); // 刷新章节列表（会话状态）
       });
     } catch (e: any) {
@@ -1594,6 +1591,7 @@ function SagaDetailInner() {
           const inView = r.top < window.innerHeight && r.bottom > 0;
           if (!inView) el.scrollIntoView({ behavior: "smooth", block: "start" });
         }, 80);
+        gameAudio.playSfx("story");
         load();
       });
       return true;
@@ -2625,7 +2623,7 @@ function SagaDetailInner() {
       )}
 
       {/* 顶栏：纸本薄条（不是暗色玻璃） */}
-      <div className="relative z-10 mb-0 flex shrink-0 items-center justify-between gap-3 border-b border-[var(--nv-border-2)] px-4 py-1.5">
+      <div className="relative z-40 mb-0 flex shrink-0 items-center justify-between gap-3 border-b border-[var(--nv-border-2)] px-4 py-1.5">
         <div className="flex min-w-0 items-center gap-3">
           {/* 退出游戏：用户反馈「进去退不出去」——从 16px 图标改为带文字的明显按钮 */}
           <button
@@ -2785,7 +2783,8 @@ function SagaDetailInner() {
                 });
                 if (!res.ok) throw new Error();
                 toastSuccess(mode === "tabletop" ? "跑团检定已开启：对抗行动将掷骰定结果" : "已切换为自由叙事模式");
-                load();
+                gameAudio.playSfx("story");
+        load();
               } catch {
                 toastError("切换失败");
               }
@@ -2796,21 +2795,6 @@ function SagaDetailInner() {
             <option value="free">自由叙事（无骰子）</option>
             <option value="tabletop">跑团检定（对抗掷骰）</option>
           </select>
-          {/* 古风 BGM / 音效开关（设置页也可调音量） */}
-          <button
-            onClick={async () => {
-              // 喇叭兼自检：点一下先开声音，再直接播一声；没声会说明原因
-              if (audioOn !== true) setAudioOn(true);
-              const r = await gameAudio.testSound();
-              if (r.ok) toastSuccess("已播放测试音——听到就说明声音正常");
-              else toastError(`没有声音：${r.reason || "音频未解锁"}`);
-            }}
-            className="zm-topctl"
-            aria-pressed={audioOn === true}
-            title="喇叭：点一下开声音并播放测试音；没声会告诉你原因（设置页可调音量）"
-          >
-            🔊 {audioOn === null ? "…" : audioOn ? "开" : "关"}
-          </button>
           {/* 战录：切磋入口在人物卡（⚔），正文打起来自动接战；这里只回看 */}
           <button
             onClick={openLastBattle}
@@ -2833,7 +2817,8 @@ function SagaDetailInner() {
                   if (!res.ok) throw new Error();
                   const label = e.target.value === "easy" ? "简单（无限重骰）" : e.target.value === "real" ? "真实（不可重骰）" : "困难（3 次重骰）";
                   toastSuccess(`难度已调为${label}`);
-                  load();
+                  gameAudio.playSfx("story");
+        load();
                 } catch {
                   toastError("切换失败");
                 }
@@ -4076,14 +4061,14 @@ function SagaDetailInner() {
           </div>
           <div className="zm-edge-track"><i style={{ height: `${Math.max(3, Math.min(100, plotProgress))}%` }} /></div>
           <div className="zm-edge-pg">{cnNum(Math.max(1, round))}</div>
-          <div className="zm-edge-group zm-edge-group-private" aria-label="家室与墨灵">
+          <div className="zm-edge-group zm-edge-group-private" aria-label="关系与墨灵">
             <button
               type="button"
               className={`zm-edge-btn zm-edge-btn-family${familyOpen ? " on" : ""}`}
               onClick={() => { setShowRightDrawer(false); setShowPushDrawer(false); setShowChat(false); setShowSocial(false); setAssistantOpen(false); setFamilyOpen(true); }}
-              title="家室 · 道侣、儿女与成长时间线"
-              aria-label="打开家室人物册"
-            ><small>家室</small></button>
+              title="关系 · 家谱、亲密关系、个人关系与儿女"
+              aria-label="打开关系谱册"
+            ><small>关系</small></button>
             <button
               type="button"
               className={`zm-edge-btn zm-edge-btn-spirit${assistantOpen ? " on" : ""}`}
@@ -4751,7 +4736,7 @@ function SagaDetailInner() {
 
       <Modal open={familyOpen} onClose={() => setFamilyOpen(false)} bare labelledBy="family-modal-title" panelClassName="nv-wb nv-family-modal w-full max-w-[900px] h-[88vh] flex flex-col overflow-hidden">
         <div className="nv-wb-head shrink-0">
-          <h2 id="family-modal-title" className="nv-wb-title"><Icon name="bookmarked" size={17} /> 家室人物册</h2>
+          <h2 id="family-modal-title" className="nv-wb-title"><Icon name="bookmarked" size={17} /> 关系谱册</h2>
           <button className="nv-wb-x" onClick={() => setFamilyOpen(false)} aria-label="关闭" title="关闭"><Icon name="x" size={15} /></button>
         </div>
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">

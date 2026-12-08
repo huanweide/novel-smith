@@ -206,6 +206,8 @@ export interface SagaWorldCard {
   vital?: boolean;
   /** 生图版本：改名或换外观时 +1，前端据此失效缓存（同角色卡 avatarVersion） */
   avatarVersion?: number;
+  /** 第 6 期：物品气运与禁忌（玩家真正获得时由物品卡判定产生） */
+  aura?: string;
   /** 玩家手写的生图提示词（同角色卡 avatarPrompt） */
   avatarPrompt?: string;
 }

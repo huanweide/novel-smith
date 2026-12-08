@@ -71,6 +71,20 @@ describe("describeWorldBeat：每轮最多一条，且只在够格时出现", ()
     ).toEqual([]);
   });
 
+  it("本轮正文在场的人，其异地状态旁白不得与正文同屏矛盾", () => {
+    const got = describeWorldBeat([
+      ev({ id: "zhou", text: "周捕头在矿道闭门不出，谁也不见", place: "矿道", knownBy: ["周捕头"] }),
+    ], { place: "药庐", people: ["周捕头"], presentNames: ["周捕头"] });
+    expect(got).toEqual([]);
+  });
+
+  it("没有点名在场时，熟人的异地事件仍可正常播报", () => {
+    const got = describeWorldBeat([
+      ev({ id: "zhou", text: "周捕头在矿道闭门不出，谁也不见", place: "矿道", knownBy: ["周捕头"] }),
+    ], { place: "药庐", people: ["周捕头"], presentNames: [] });
+    expect(got).toHaveLength(1);
+  });
+
   it("确定性：同一批事件同一顺序，跑两次结果一致", () => {
     const input = [
       ev({ id: "a", text: "甲", place: "临江渡", round: 3 }),
