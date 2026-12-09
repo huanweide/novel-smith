@@ -385,6 +385,7 @@
       <a href="#capabilities">核心能力</a>
       <a href="#continuity">长篇连续性</a>
       <a href="#gamebook">游戏本</a>
+      <a href="#living-world">传音江湖</a>
       <a href="#explore">探讨</a>
       <a href="#desktop">桌面版</a>
       <a href="#install">安装</a>
@@ -399,7 +400,7 @@
 <header class="hero-wrap" id="top">
   <div class="hero">
     <div class="hero-mark" aria-hidden="true">说书人</div>
-    <div class="hero-kicker">AI 长篇写作工坊 · 本地优先 · v3.3.0</div>
+    <div class="hero-kicker">AI 长篇写作工坊 · 本地优先 · v3.5.0</div>
     <h1>你说，它讲；<br>一章一章，<br>把<em>长篇</em>说完整。</h1>
     <p class="hero-lead">
       写到第 100 章，人设不崩、伏笔不忘、跨章矛盾能查。写完还能<strong>走进你自己写的那本书</strong>，用第一人称活在那个世界里。
@@ -429,7 +430,7 @@
     <div class="stats-inner">
       <div class="stat"><em></em><b data-count="100">100</b><span>章之后，仍记得第 3 章埋的线</span></div>
       <div class="stat"><em></em><b data-count="15">15</b><span>类世界书，写完自动归档，不用手建</span></div>
-      <div class="stat"><em></em><b data-count="4826">4826</b><span>项自动化测试，每次发版全量跑</span></div>
+      <div class="stat"><em></em><b data-count="4962">4962</b><span>项自动化测试，每次发版全量跑</span></div>
       <div class="stat"><em></em><b data-count="0">0</b><span>字节稿件离开本机</span></div>
     </div>
   </div>
@@ -444,6 +445,7 @@
       <a href="#capabilities">核心能力</a>
       <a href="#continuity">长篇连续性</a>
       <a href="#gamebook">游戏本</a>
+      <a href="#living-world">传音江湖</a>
       <a href="#explore">探讨模式</a>
       <a href="#themes">界面主题</a>
       <a href="#data">模型与数据</a>
@@ -499,8 +501,8 @@
           <div class="card"><div class="no">02</div><h3>全书互审</h3><p>跨章比对设定事实，抓「第 3 章送人了、第 9 章又回到抽屉」这种单章看不出的漂移。</p></div>
           <div class="card"><div class="no">03</div><h3>设定自己长出来</h3><p>每章写完自动抽取人物、地点、势力，建成角色卡和世界书，15 类自动分类。</p></div>
           <div class="card"><div class="no">04</div><h3>探讨模式</h3><p>先聊清楚再出卡；收卡不跳步，Agent 记得你选过谁、还缺什么，旧卡可讨论后迭代覆盖。</p></div>
-          <div class="card"><div class="no">05</div><h3>游戏本模式</h3><p>把书变成可走进去的世界：分区嵌套地图、人物卡、动作只是「试着去做」，后果由正文决定。</p></div>
-          <div class="card"><div class="no">06</div><h3>本地优先</h3><p>单一 SQLite 文件，无账号、无云、无遥测；模型 Key 也只存在本机。</p></div>
+          <div class="card"><div class="no">05</div><h3>游戏本与活人江湖</h3><p>走进自己的书：分区地图、人物卡、结识制传音、关系网裂变与多轮对手戏，后果由正文落笔。</p></div>
+          <div class="card"><div class="no">06</div><h3>本地优先与离线氛围</h3><p>单一 SQLite 文件，无账号、无云、无遥测；CC0 古风配乐与交互音效可离线播放、独立静音。</p></div>
         </div>
         <div class="shot-pair">
           <figure><img src="screenshots/explore.png" alt="探讨模式：和 AI 聊设定，收下候选卡"><figcaption>探讨模式：聊到能落地，再收成卡。</figcaption></figure>
@@ -545,6 +547,25 @@
           <img src="screenshots/saga.png" alt="游戏本：左侧世界、中间正文、右侧人物卡与行囊">
           <figcaption>游戏本正文：你说要做什么，世界按自己的规则回应。</figcaption>
         </figure>
+      </section>
+
+      <section class="doc reveal" id="living-world">
+        <div class="eyebrow">LIVING WORLD</div>
+        <h2>传音不是邮箱，话会长出脚。</h2>
+        <p class="lead">
+          陌生人不能凭空收到你的传音：先在剧情里设法结识，由 AI 结合交集、性格与眼前处境推演对方愿不愿意来往。认识之后，聊过的事会被记住，并成为正文的参考。
+        </p>
+        <ul class="checklist">
+          <li><strong>关系网裂变</strong>：你做过的事可能经他的嘴传给他身边的人，但不一定原样复述——会变成吐槽、流言，甚至夹带敌意，怎么传由每个人的人设决定。</li>
+          <li><strong>NPC 主动往来</strong>：相熟的人会因好感、需求或约定主动递帖子；NPC 之间也会私下递话、托人带信。</li>
+          <li><strong>多轮对手戏</strong>：切磋、赠礼、拜师、结道侣、了断恩怨，先按人设真实过招，结果由过程表现和双方条件共同推演，不再点按钮过条件。</li>
+          <li><strong>关系谱册</strong>：家谱、亲密关系、师徒结义、同门盟友与仇敌统一收拢，点开人名直达人物卡。</li>
+          <li><strong>伏笔而非弹窗</strong>：目的、约定、传闻先记在账上，由正文决定何时演出；时机不合适就继续伏着，不会突然跳出战斗或申请框。</li>
+        </ul>
+        <div class="shot-pair">
+          <figure><img src="screenshots/game-chat.png" alt="传音：微信式会话、联络人与结识推演"><figcaption>传音：会话、联络人、递名帖，陌生人先结识。</figcaption></figure>
+          <figure><img src="screenshots/game-sheet.png" alt="人物志：立绘、属性、关系与行装"><figcaption>人物志：他的欲望、底牌与关系，都有处可看。</figcaption></figure>
+        </div>
       </section>
 
       <section class="doc reveal" id="explore">
@@ -601,8 +622,8 @@
           <img src="screenshots/desktop-scene.png" alt="说书人桌面版：Windows 窗口、桌面图标与自动更新提示">
         </div>
         <div class="desktop-meta">
-          <span>Storyloom-3.3.0-setup.exe · 装完自动更新</span>
-          <span>Storyloom-3.3.0.zip · 解压即用</span>
+          <span>Storyloom-3.5.0-setup.exe · 装完自动更新</span>
+          <span>Storyloom-3.5.0.zip · 解压即用</span>
           <span>作品存于本机 SQLite</span>
         </div>
       </section>
@@ -619,7 +640,7 @@ cd novel-smith
 npm install
 npm run dev</code></pre>
         <h3>只想先看看界面</h3>
-        <p>在线体验站可以直接点，AI 功能需要你自己填 Key。</p>
+        <p>本页就是静态产品预览，往下翻有真实截图廊；想动手试一个真实功能，可以打开<a href="../" style="color:var(--cinnabar)">去 AI 味检测演示</a>——纯静态规则引擎，不要 Key、不上传文字。完整写作与 AI 生成请下载桌面版或本地运行。</p>
       </section>
 
       <section class="doc reveal" id="faq">
@@ -632,6 +653,10 @@ npm run dev</code></pre>
         <details>
           <summary>我的稿子会被上传吗？</summary>
           <p>作品存在本机 SQLite，不上传。使用云端模型时，生成所需的提示词会发给你配置的模型服务商；用本地 Ollama 则完全不出本机。</p>
+        </details>
+        <details>
+          <summary>游戏本里的 NPC 会记得聊天内容吗？</summary>
+          <p>聊出的约定、遭遇、关系变化会进入记忆账，并作为后续正文的参考；NPC 之间还会私下递话，同一件事经不同人的嘴可能变成不同的说法。目的与传闻先作为伏笔存在，由正文决定何时演出，不会突然弹出战斗或申请框。</p>
         </details>
         <details>
           <summary>必须自己有 API Key 吗？</summary>

@@ -104,7 +104,7 @@
 - **五档主题** → 全端统一切换，配色过对比度守卫；
 - **一键导出** → TXT / Markdown / HTML / EPUB / DOCX。
 
-先不装，**打开[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**看界面和完整流程：建项目、导设定、跑本地规则都能操作；**AI 生成正文需要你在「设置」里填自己的 API Key**。这是共用演示实例，数据不保证长期保存——要留住私密稿件，按「免费云端部署」自建实例，或一行命令本地跑。
+先不装，**[翻一遍真实界面预览](https://huanweide.github.io/novel-smith/site/)**：首页、小说工作台、游戏本传音与人物志都是实际运行截图；想动手试，可以打开**[去 AI 味检测](https://huanweide.github.io/novel-smith/)**——它跑的是项目里真实的本地规则引擎，纯静态、不要 Key、不上传文字。完整写作与 AI 生成请下载桌面版或本地运行。
 
 **全程你的文字归你**：本地跑一个字节不出本机；云端部署时数据在你自己的 Turso 库里。
 
@@ -116,7 +116,7 @@
 
 ## 界面一览
 
-真实运行截图，不是概念图。**[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)**里可以直接玩到同样的界面（AI 生成需自填 Key）。
+真实运行截图，不是概念图。**[官网界面廊](https://huanweide.github.io/novel-smith/site/)**还有更多页面；所有截图都来自本地实际运行的版本。
 
 ### 门口先分岔：写成一本书，还是走进一个世界
 
@@ -199,7 +199,7 @@
   Round 6  一键导出     → TXT / Markdown / HTML / EPUB / DOCX
 ```
 
-**生成正文、拆书、角色与世界书管理要写数据库文件**：本地跑写你电脑上的 SQLite；云端部署写你自己的 Turso 库（见「免费云端部署」）。[在线体验站](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W)是共用演示实例：可建项目、可走流程，但 AI 生成需自填 Key，数据也不保证保存——别把私密稿件留在那。
+**生成正文、拆书、角色与世界书管理要写数据库文件**：本地跑写你电脑上的 SQLite；云端部署写你自己的 Turso 库（见「免费云端部署」）。不要把未发表稿件放进任何公共演示实例——本地运行或部署到你自己的库，数据才在你手里。
 
 ### 哪些功能不需要 API Key
 
@@ -419,14 +419,14 @@ export function detectNegativeParallel(text: string, offset = 0): AiTraceHit[] {
 export const PARAGRAPH_RULES = [/* ...既有规则, */ detectNegativeParallel] as const;
 ```
 
-规则写好后 `npm test` 会跑全部 4826 个用例守住既有行为。模板类扩展（大纲 / 风格卡 / 角色卡）直接往 `templates/` 目录提即可。
+规则写好后 `npm test` 会跑全部 4962 个用例守住既有行为。模板类扩展（大纲 / 风格卡 / 角色卡）直接往 `templates/` 目录提即可。
 
 ---
 
 ## 路线图
 
 - [x] 本地 SQLite 单文件架构（零配置、无需 Docker）
-- [x] 在线体验站零门槛试用（免安装；AI 生成需自填 Key）
+- [x] 官网产品介绍 + 真实截图廊 + 纯静态本地规则演示（GitHub Pages，零成本、不上传稿件）
 - [x] 分层记忆引擎 + 事件分级衰减
 - [x] 自动填表管线 + 世界书 15 类分类器
 - [x] 批量写作两段流（先章纲后正文）

@@ -22,6 +22,12 @@ a:hover { text-decoration: underline; }
 .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 60px; }
 
 header h1 { font-size: 26px; margin: 0 0 8px; }
+.brand-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 22px; }
+.brand { color: var(--txt); font-size: 15px; font-weight: 700; letter-spacing: .04em; }
+.brand b { color: var(--accent); font-weight: 600; letter-spacing: .12em; font-size: 11px; margin-left: 4px; }
+.brand:hover { text-decoration: none; opacity: .86; }
+.back-site { font-size: 13px; color: var(--dim); white-space: nowrap; }
+.back-site:hover { color: var(--accent); }
 .badge-demo {
   font-size: 12px; vertical-align: middle;
   background: rgba(110,168,254,.15); color: var(--accent);

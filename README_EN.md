@@ -113,7 +113,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 **Maybe hold off if:**
 
 - You just want one prompt to spit out an entire novel (that isn't realistic, and we deliberately don't do it);
-- You don't want to run anything locally or touch `npm` — start with the [live demo](https://wbapp-fhrzoayg7znry5aqqsyov8.app.workbuddy.host/?sharecode=BU3MJIO66W) to explore the UI and workflow (create projects, import settings, run local checks); **AI generation needs your own API key in Settings**, and the shared demo instance does not guarantee data persistence — to keep private drafts, run locally or deploy your own instance (below);
+- You don't want to run anything locally or touch `npm` — browse the **[static UI preview](https://huanweide.github.io/novel-smith/site/)** (real screenshots), or try the **[AI-trace detector](https://huanweide.github.io/novel-smith/)**, a fully static demo of the real local rule engine (no key, no upload). For the full writing workflow and AI generation, download the desktop app or run it locally;
 - You only write one-off short copy, social posts, or similar throwaway text.
 
 **Current version: v3.5.0** · zero-config local SQLite · 17 built-in starter presets · 4962 tests · 5 themes · MIT licensed
