@@ -859,7 +859,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
       {/* 右下角署名：GitHub + 作者 */}
       <footer className="fixed bottom-3 right-4 z-20 text-[11px] text-[var(--nv-text-muted)]">
         <a
-          href="https://github.com/huanweide/novel-smith"
+          href="https://github.com/huanweide/storyloom-ai"
           target="_blank"
           rel="noreferrer"
           className="hover:text-[var(--nv-text-primary)] transition-colors"

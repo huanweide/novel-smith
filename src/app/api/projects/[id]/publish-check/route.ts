@@ -114,7 +114,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     })
     .join("\n\n") +
     "\n\n---\n\n" +
-    "本书由 novel-smith（https://github.com/huanweide/novel-smith）辅助创作。";
+    "本书由说书人 Storyloom（https://github.com/huanweide/storyloom-ai）辅助创作。";
 
   const escapeHtml = (s: string) =>
     (s || "")

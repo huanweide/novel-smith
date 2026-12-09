@@ -1,6 +1,6 @@
 <!-- badges -->
 
-[![License](https://img.shields.io/github/license/huanweide/novel-smith)](LICENSE) [![CI](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml) [![Stars](https://img.shields.io/github/stars/huanweide/novel-smith)](https://github.com/huanweide/novel-smith/stargazers) [![Website](https://img.shields.io/badge/website-Storyloom-C8442B)](https://huanweide.github.io/novel-smith/site/) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/novel-smith/pulls)
+[![License](https://img.shields.io/github/license/huanweide/storyloom-ai)](LICENSE) [![CI](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml) [![Stars](https://img.shields.io/github/stars/huanweide/storyloom-ai)](https://github.com/huanweide/storyloom-ai/stargazers) [![Website](https://img.shields.io/badge/website-Storyloom-C8442B)](https://huanweide.github.io/novel-smith/site/) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/storyloom-ai/pulls)
 
 <!-- /badges -->
 
@@ -16,7 +16,7 @@ A local-first, open-source AI fiction workshop on a single SQLite file: tiered m
 <p>
   <a href="https://huanweide.github.io/novel-smith/site/"><b>Website</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/huanweide/novel-smith/releases/latest"><b>Desktop app</b></a>
+  <a href="https://github.com/huanweide/storyloom-ai/releases/latest"><b>Desktop app</b></a>
   &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a>
   &nbsp;·&nbsp;
@@ -29,7 +29,7 @@ A local-first, open-source AI fiction workshop on a single SQLite file: tiered m
 
 </div>
 
-> ⚡ **Don't want to install Node or touch a terminal?** Grab the desktop build, double-click to install → [GitHub Releases · latest](https://github.com/huanweide/novel-smith/releases/latest) (installer only; updates itself after install). It is unsigned, so Windows SmartScreen will flag it on first run — just click **More info → Run anyway**.
+> ⚡ **Don't want to install Node or touch a terminal?** Grab the desktop build, double-click to install → [GitHub Releases · latest](https://github.com/huanweide/storyloom-ai/releases/latest) (installer only; updates itself after install). It is unsigned, so Windows SmartScreen will flag it on first run — just click **More info → Run anyway**.
 
 ---
 
@@ -113,7 +113,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 **Maybe hold off if:**
 
 - You just want one prompt to spit out an entire novel (that isn't realistic, and we deliberately don't do it);
-- You don't want to run anything locally or touch `npm` — browse the **[static UI preview](https://huanweide.github.io/novel-smith/site/)** (real screenshots), or try the **[AI-trace detector](https://huanweide.github.io/novel-smith/)**, a fully static demo of the real local rule engine (no key, no upload). For the full writing workflow and AI generation, download the desktop app or run it locally;
+- You don't want to run anything locally or touch `npm` — open the **[static UI preview](https://huanweide.github.io/novel-smith/)** to click through the home screen, novel workspace, first-person gamebook and WeChat-style chat (built-in sample data; no AI calls, no input saved), or browse the **[product site](https://huanweide.github.io/novel-smith/site/)** for real screenshots. For the full writing workflow and AI generation, download the desktop app or run it locally;
 - You only write one-off short copy, social posts, or similar throwaway text.
 
 **Current version: v3.5.0** · zero-config local SQLite · 17 built-in starter presets · 4962 tests · 5 themes · MIT licensed
@@ -133,7 +133,7 @@ Then open `http://localhost:3001` in your browser.
 ### Step by step
 
 ```bash
-git clone https://github.com/huanweide/novel-smith.git
+git clone https://github.com/huanweide/storyloom-ai.git
 cd novel-smith
 cp .env.example .env          # local SQLite by default, no edits needed
 npm install                   # installs dependencies, including native better-sqlite3
@@ -216,8 +216,8 @@ MIT licensed — see [LICENSE](LICENSE).
 
 🔨 If this workshop helped you finish a story, **give it a Star** so more long-form writers can find it.
 
-[![Star](https://img.shields.io/github/stars/huanweide/novel-smith?style=social)](https://github.com/huanweide/novel-smith/stargazers)
+[![Star](https://img.shields.io/github/stars/huanweide/storyloom-ai?style=social)](https://github.com/huanweide/storyloom-ai/stargazers)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=huanweide/novel-smith&type=Date)](https://star-history.com/#huanweide/novel-smith&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=huanweide/storyloom-ai&type=Date)](https://star-history.com/#huanweide/storyloom-ai&Date)
 
 > Storyloom · an AI long-form writing workshop · Local-First · your data stays yours

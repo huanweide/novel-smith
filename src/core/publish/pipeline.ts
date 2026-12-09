@@ -252,7 +252,7 @@ export function buildAttributionHtml(opts: {
     `  <h2 style="font-size:1.1em;color:#333;">关于本书</h2>`,
     `  <p>《${title}》　作者：${author}</p>`,
     `  <p>本书按「${escapeHtml(preset.label)}」的格式规范排版导出。</p>`,
-    '  <p>本书使用 <a href="https://github.com/huanweide/novel-smith" style="color:#888;">novel-smith</a> 辅助创作——一款本地优先、数据不上云的 AI 小说创作平台。</p>',
+    '  <p>本书使用 <a href="https://github.com/huanweide/storyloom-ai" style="color:#888;">说书人 Storyloom</a> 辅助创作——一款本地优先、数据不上云的 AI 长篇写作工坊。</p>',
     "</section>",
   ].join("\n");
 }

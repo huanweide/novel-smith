@@ -8,7 +8,7 @@ Only the latest version of this repository receives security updates.
 
 If you discover a security vulnerability, please report it **privately** and responsibly:
 
-- Open a private Security Advisory: https://github.com/huanweide/novel-smith/security/advisories/new
+- Open a private Security Advisory: https://github.com/huanweide/storyloom-ai/security/advisories/new
 - Or contact the maintainer directly.
 
 Please **do not** open a public issue for security vulnerabilities until a fix has been released.

@@ -1,10 +1,10 @@
 <!-- badges -->
 
-[![License](https://img.shields.io/github/license/huanweide/novel-smith)](LICENSE)
-[![CI](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/novel-smith/actions/workflows/ci.yml)
-[![Stars](https://img.shields.io/github/stars/huanweide/novel-smith)](https://github.com/huanweide/novel-smith/stargazers)
+[![License](https://img.shields.io/github/license/huanweide/storyloom-ai)](LICENSE)
+[![CI](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml)
+[![Stars](https://img.shields.io/github/stars/huanweide/storyloom-ai)](https://github.com/huanweide/storyloom-ai/stargazers)
 [![官网 · 说书人](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-%E8%AF%B4%E4%B9%A6%E4%BA%BA-C8442B)](https://huanweide.github.io/novel-smith/site/)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/novel-smith/pulls)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/storyloom-ai/pulls)
 
 <!-- /badges -->
 
@@ -20,7 +20,7 @@
 <p>
   <a href="https://huanweide.github.io/novel-smith/site/"><b>官网</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/huanweide/novel-smith/releases/latest"><b>桌面版下载</b></a>
+  <a href="https://github.com/huanweide/storyloom-ai/releases/latest"><b>桌面版下载</b></a>
   &nbsp;·&nbsp;
   <a href="#快速开始"><b>快速开始</b></a>
   &nbsp;·&nbsp;
@@ -104,7 +104,7 @@
 - **五档主题** → 全端统一切换，配色过对比度守卫；
 - **一键导出** → TXT / Markdown / HTML / EPUB / DOCX。
 
-先不装，**[翻一遍真实界面预览](https://huanweide.github.io/novel-smith/site/)**：首页、小说工作台、游戏本传音与人物志都是实际运行截图；想动手试，可以打开**[去 AI 味检测](https://huanweide.github.io/novel-smith/)**——它跑的是项目里真实的本地规则引擎，纯静态、不要 Key、不上传文字。完整写作与 AI 生成请下载桌面版或本地运行。
+先不装，**[打开静态界面预览](https://huanweide.github.io/novel-smith/)**：首页两道门、小说工作台、第一人称游戏本、微信式传音都能点着看，人物剧情为内置示例，不调 AI、不保存输入；**[产品官网](https://huanweide.github.io/novel-smith/site/)**有完整介绍与真实截图。完整写作与 AI 生成请下载桌面版或本地运行。
 
 **全程你的文字归你**：本地跑一个字节不出本机；云端部署时数据在你自己的 Turso 库里。
 
@@ -238,7 +238,7 @@
 
 > 不想装 Node、不想敲命令？直接下桌面版，双击就开。
 
-- **下载地址**：[GitHub Releases · 最新版](https://github.com/huanweide/novel-smith/releases/latest)
+- **下载地址**：[GitHub Releases · 最新版](https://github.com/huanweide/storyloom-ai/releases/latest)
 - 两个包任选：
   - `Storyloom-<版本>-setup.exe`（安装版）—— 双击安装，自动建桌面 / 开始菜单快捷方式，**装完自动更新**（推荐）。
   - `Storyloom-<版本>.zip`（便携版）—— **解压即用、免安装**，可以放 U 盘随身带；代价是收不到自动更新，想升级时下载新 zip 覆盖即可。
@@ -262,7 +262,7 @@ npm run dev:db     # 生成 .env → 建本地数据库表 → 启动
 ### 手动分步
 
 ```bash
-git clone https://github.com/huanweide/novel-smith.git
+git clone https://github.com/huanweide/storyloom-ai.git
 cd novel-smith
 cp .env.example .env          # 默认即用本地 SQLite，无需手改
 npm install                   # 安装依赖（含 better-sqlite3 原生模块）
@@ -547,8 +547,8 @@ MIT License — 详见 [LICENSE](LICENSE)
 
 🔨 如果这个工坊帮你把故事写了出来，**点个 Star** 让更多写长篇的人看见它。
 
-[![Star](https://img.shields.io/github/stars/huanweide/novel-smith?style=social)](https://github.com/huanweide/novel-smith/stargazers)
+[![Star](https://img.shields.io/github/stars/huanweide/storyloom-ai?style=social)](https://github.com/huanweide/storyloom-ai/stargazers)
 
-[![Star History Chart](https://api.star-history.com/svg?repos=huanweide/novel-smith&type=Date)](https://star-history.com/#huanweide/novel-smith&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=huanweide/storyloom-ai&type=Date)](https://star-history.com/#huanweide/storyloom-ai&Date)
 
 > 说书人 Storyloom · AI 长篇写作工坊 · 本地优先 · 数据自有

@@ -140,7 +140,7 @@ describe("buildAttributionHtml —— 署名页", () => {
     const html = buildAttributionHtml({ projectTitle: "新城龙陨", authorName: "瑞宝宝", platform: "fanqie" });
     expect(html).toContain("新城龙陨");
     expect(html).toContain("瑞宝宝");
-    expect(html).toContain("huanweide/novel-smith");
+    expect(html).toContain("huanweide/storyloom-ai");
     expect(html).toContain("番茄小说");
   });
 

@@ -80,7 +80,7 @@ export async function POST(
   if (includeAttribution) {
     readme =
       `《${project.name || "未命名作品"}》章节分卷导出\n` +
-      `本书使用 novel-smith（https://github.com/huanweide/novel-smith）辅助创作。\n` +
+      `本书使用说书人 Storyloom（https://github.com/huanweide/storyloom-ai）辅助创作。\n` +
       `导出平台规范：${platform}　章节数：${chapters.length}　总字数：${totalWords}\n` +
       `每章为独立 .txt 文件，可直接批量上传平台后台。`;
   }

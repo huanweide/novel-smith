@@ -26,7 +26,7 @@ directories:
 publish:
   provider: github
   owner: huanweide
-  repo: novel-smith
+  repo: storyloom-ai
 # 关键修复：asar 关闭。
 # 实测 electron-builder 26 + @electron/asar 在本机打出的 app.asar 头部带前导反斜杠（\package.json），
 # 导致 Electron 运行时无法解析 main 字段 → 主进程静默退出、窗口打不开、/api/health 无响应。

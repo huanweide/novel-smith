@@ -7,7 +7,7 @@
 ## 一、先把项目跑起来（3 步）
 
 ```bash
-git clone https://github.com/huanweide/novel-smith.git
+git clone https://github.com/huanweide/storyloom-ai.git
 cd novel-smith
 npm run dev:db          # 自动生成 .env → 建本地 SQLite 库 → 启动
 ```
