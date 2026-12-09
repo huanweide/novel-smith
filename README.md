@@ -3,7 +3,7 @@
 [![License](https://img.shields.io/github/license/huanweide/storyloom-ai)](LICENSE)
 [![CI](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml)
 [![Stars](https://img.shields.io/github/stars/huanweide/storyloom-ai)](https://github.com/huanweide/storyloom-ai/stargazers)
-[![官网 · 说书人](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-%E8%AF%B4%E4%B9%A6%E4%BA%BA-C8442B)](https://huanweide.github.io/novel-smith/site/)
+[![官网 · 说书人](https://img.shields.io/badge/%E5%AE%98%E7%BD%91-%E8%AF%B4%E4%B9%A6%E4%BA%BA-C8442B)](https://huanweide.github.io/storyloom-ai/site/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/storyloom-ai/pulls)
 
 <!-- /badges -->
@@ -18,7 +18,7 @@
 单文件 SQLite 零上传，自带「小说写作」与「第一人称游戏本」双模式：写到第 100 章伏笔不忘，走进书里还能和 NPC 微信传音、多轮对手戏过招。</p>
 
 <p>
-  <a href="https://huanweide.github.io/novel-smith/site/"><b>官网</b></a>
+  <a href="https://huanweide.github.io/storyloom-ai/site/"><b>官网</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/huanweide/storyloom-ai/releases/latest"><b>桌面版下载</b></a>
   &nbsp;·&nbsp;
@@ -104,7 +104,7 @@
 - **五档主题** → 全端统一切换，配色过对比度守卫；
 - **一键导出** → TXT / Markdown / HTML / EPUB / DOCX。
 
-先不装，**[打开静态界面预览](https://huanweide.github.io/novel-smith/)**：首页两道门、小说工作台、第一人称游戏本、微信式传音都能点着看，人物剧情为内置示例，不调 AI、不保存输入；**[产品官网](https://huanweide.github.io/novel-smith/site/)**有完整介绍与真实截图。完整写作与 AI 生成请下载桌面版或本地运行。
+先不装，**[打开静态界面预览](https://huanweide.github.io/storyloom-ai/)**：首页两道门、小说工作台、第一人称游戏本、微信式传音都能点着看，人物剧情为内置示例，不调 AI、不保存输入；**[产品官网](https://huanweide.github.io/storyloom-ai/site/)**有完整介绍与真实截图。完整写作与 AI 生成请下载桌面版或本地运行。
 
 **全程你的文字归你**：本地跑一个字节不出本机；云端部署时数据在你自己的 Turso 库里。
 
@@ -116,7 +116,7 @@
 
 ## 界面一览
 
-真实运行截图，不是概念图。**[官网界面廊](https://huanweide.github.io/novel-smith/site/)**还有更多页面；所有截图都来自本地实际运行的版本。
+真实运行截图，不是概念图。**[官网界面廊](https://huanweide.github.io/storyloom-ai/site/)**还有更多页面；所有截图都来自本地实际运行的版本。
 
 ### 门口先分岔：写成一本书，还是走进一个世界
 

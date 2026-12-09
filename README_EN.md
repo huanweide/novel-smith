@@ -1,6 +1,6 @@
 <!-- badges -->
 
-[![License](https://img.shields.io/github/license/huanweide/storyloom-ai)](LICENSE) [![CI](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml) [![Stars](https://img.shields.io/github/stars/huanweide/storyloom-ai)](https://github.com/huanweide/storyloom-ai/stargazers) [![Website](https://img.shields.io/badge/website-Storyloom-C8442B)](https://huanweide.github.io/novel-smith/site/) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/storyloom-ai/pulls)
+[![License](https://img.shields.io/github/license/huanweide/storyloom-ai)](LICENSE) [![CI](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/huanweide/storyloom-ai/actions/workflows/ci.yml) [![Stars](https://img.shields.io/github/stars/huanweide/storyloom-ai)](https://github.com/huanweide/storyloom-ai/stargazers) [![Website](https://img.shields.io/badge/website-Storyloom-C8442B)](https://huanweide.github.io/storyloom-ai/site/) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/huanweide/storyloom-ai/pulls)
 
 <!-- /badges -->
 
@@ -14,7 +14,7 @@
 A local-first, open-source AI fiction workshop on a single SQLite file: tiered memory keeps chapter 100 faithful to chapter 3, while Gamebook Mode lets you talk to NPCs via WeChat-style messaging and multi-turn LLM roleplay.</p>
 
 <p>
-  <a href="https://huanweide.github.io/novel-smith/site/"><b>Website</b></a>
+  <a href="https://huanweide.github.io/storyloom-ai/site/"><b>Website</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/huanweide/storyloom-ai/releases/latest"><b>Desktop app</b></a>
   &nbsp;·&nbsp;
@@ -113,7 +113,7 @@ Export to TXT, Markdown, HTML, EPUB, or DOCX — all packaged locally.
 **Maybe hold off if:**
 
 - You just want one prompt to spit out an entire novel (that isn't realistic, and we deliberately don't do it);
-- You don't want to run anything locally or touch `npm` — open the **[static UI preview](https://huanweide.github.io/novel-smith/)** to click through the home screen, novel workspace, first-person gamebook and WeChat-style chat (built-in sample data; no AI calls, no input saved), or browse the **[product site](https://huanweide.github.io/novel-smith/site/)** for real screenshots. For the full writing workflow and AI generation, download the desktop app or run it locally;
+- You don't want to run anything locally or touch `npm` — open the **[static UI preview](https://huanweide.github.io/storyloom-ai/)** to click through the home screen, novel workspace, first-person gamebook and WeChat-style chat (built-in sample data; no AI calls, no input saved), or browse the **[product site](https://huanweide.github.io/storyloom-ai/site/)** for real screenshots. For the full writing workflow and AI generation, download the desktop app or run it locally;
 - You only write one-off short copy, social posts, or similar throwaway text.
 
 **Current version: v3.5.0** · zero-config local SQLite · 17 built-in starter presets · 4962 tests · 5 themes · MIT licensed
