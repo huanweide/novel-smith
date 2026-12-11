@@ -176,9 +176,11 @@ export async function POST(req: NextRequest) {
 
     // 返回给前端的，只有**这个人该知道的**。不知道的事连字段都不给——
     // 否则前端只要渲染出来，就变成全世界共有信息了。
-    const viewerName = "";
+    // 2026-12-12：这里原本写死 `viewerName = ""`，与 GET 是同一个错——
+    // 没有名字，玩家亲手做的事也会被判「尚不知情」。playAs 上面已查到，别再吞掉。
+    const viewerName = playAs;
     const viewerPlace = places.current || "";
-    const known = selectKnownEvents(events, { name: viewerName, place: viewerPlace, acquaintances: [] }, {
+    const known = selectKnownEvents(events, { name: viewerName, place: viewerPlace, acquaintances: peopleNames }, {
       atRound: round,
       maxItems: 20,
       budgetChars: 3200,
@@ -220,13 +222,37 @@ export async function GET(req: NextRequest) {
     if (!sessionId) return NextResponse.json({ ok: false, error: "缺少 sessionId" }, { status: 400 });
     const session = await prisma.gameSession.findUnique({
       where: { id: sessionId },
-      select: { id: true, currentRound: true, extensions: true },
+      select: { id: true, sagaId: true, currentRound: true, extensions: true, states: { orderBy: { round: "desc" }, take: 1, select: { entities: true } } },
     });
     if (!session) return NextResponse.json({ ok: false, error: "找不到这个会话" }, { status: 404 });
     const ext = parseExtensions(session.extensions);
     const places = normalizePlaces(ext.places);
     const events = ext.worldEvents ? normalizeWorldEvents(ext.worldEvents) : [];
-    const known = selectKnownEvents(events, { name: "", place: places.current || "", acquaintances: [] }, {
+    // 只读也要带玩家身份：可见性判定靠名字，不靠猜（与 POST 同源）。
+    const playAs = session.sagaId
+      ? ((await prisma.gameSaga.findUnique({ where: { id: session.sagaId }, select: { playAsName: true } }))?.playAsName || "").trim()
+      : "";
+    const entities = ((session.states[0]?.entities as unknown as Array<{ name: string; type: string }>) || []);
+    const peopleNames = entities
+      .filter((e) => e.type === "character" && e.name && e.name !== playAs)
+      .map((e) => e.name);
+    /**
+     * 面板的可见性判定必须带玩家名字（2026-12-12 真机打回）。
+     *
+     * 原来这里传的是 `name: ""`——等于告诉判定「这局没有玩家」：
+     * `viewer.name && event.knownBy.includes(viewer.name)` 永假，
+     * 「认识的人在事发地」那条也因为 acquaintances 传空而永假，
+     * 于是**玩家自己刚在别处做完的事**（「你与林舟动了手」）在面板上被标成
+     * 「不在某处 · 尚不知情 · 第 6 轮起」——开世看世界面板时满屏「尚不知情」。
+     *
+     * playAs 上面已经为「主角不进意图池」查过了，这里不该再吞掉它：
+     * 数据有、消费端不读，就是静默失效。
+     */
+    const known = selectKnownEvents(events, {
+      name: playAs,
+      place: places.current || "",
+      acquaintances: peopleNames,
+    }, {
       atRound: session.currentRound || 0,
       maxItems: 20,
       budgetChars: 3200,
