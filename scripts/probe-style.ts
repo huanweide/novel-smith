@@ -22,6 +22,7 @@ import {
   normalizeGameStyle,
 } from "../src/core/game/style-channels";
 import { injectNarrativeStyle, narrativeStyleFromConfig } from "../src/core/game/narrative-style";
+import { normalizeCustomStyleEntries, renderCustomStyleEntry } from "../src/core/style-spec";
 
 async function main() {
   const argId = process.argv[2];
@@ -68,9 +69,19 @@ async function main() {
     return;
   }
 
-  const src = narrativeStyleFromConfig((proj.llmConfig || {}) as Record<string, unknown>);
+  // 文风卡：量化规格的载体（创意工坊套用写这里），正文链路必须一起读
+  const card = await prisma.styleCard
+    .findFirst({ where: { projectId: saga!.projectId! }, orderBy: { updatedAt: "desc" } })
+    .catch(() => null);
+
+  const src = {
+    ...narrativeStyleFromConfig((proj.llmConfig || {}) as Record<string, unknown>),
+    card: card as never,
+  };
   console.log(`\n──── 叙事文风（项目《${proj.name}》，与小说模式同一份配置）────`);
-  console.log(`模板 ${src.templateId || "未选"} · 层级 ${src.layer} · 笔记 ${(src.customStyleNotes || "").length} 字 · 禁用词 ${(src.customForbiddenPatterns || []).length} 条`);
+  console.log(
+    `模板 ${src.templateId || "未选"} · 层级 ${src.layer} · 笔记 ${(src.customStyleNotes || "").length} 字 · 禁用词 ${(src.customForbiddenPatterns || []).length} 条 · 文风卡 ${card ? "有" : "无"}`,
+  );
   const whereMap: Record<string, string> = {
     system: "系统提示词末尾",
     depth2: "系统提示词前段（系统上下文）",
@@ -85,7 +96,23 @@ async function main() {
     }
     console.log(`  ${layer.padEnd(7)} → ${r.blocks} 块 / ${r.chars} 字 → ${whereMap[layer]}`);
   }
-  console.log("（四档的实际文本与上面战斗笔法同样格式，这里只量落点，不重复打印。）");
+
+  // 全文：让作者一眼看见模型到底收到多长一段，而不是只看一个字数
+  const full = injectNarrativeStyle({ system: "", action: "" }, { ...src, layer: "system" });
+  const text = (full.system || full.action).trim();
+  console.log(`\n──── 实际注入全文（${text.length} 字 / ${full.blocks} 块）────`);
+  console.log(text.slice(0, 1200) + (text.length > 1200 ? `\n…（还有 ${text.length - 1200} 字）` : ""));
+
+  // 自定义条目：逐条看它落到哪一层
+  const list = normalizeCustomStyleEntries((src as any).entries);
+  if (list.length) {
+    console.log(`\n──── 自定义提示词条目（${list.length} 条）────`);
+    for (const e of list) {
+      const block = renderCustomStyleEntry(e);
+      console.log(`· [${e.layer}] ${e.title} → ${block.length} 字`);
+      console.log(block.slice(0, 300) + (block.length > 300 ? "…" : ""));
+    }
+  }
 }
 
 main()

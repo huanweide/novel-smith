@@ -19,7 +19,7 @@ import { STYLE_TEMPLATES, getTemplate } from "@/core/templates";
 import {
   NARRATIVE_STYLE_LAYERS,
   injectNarrativeStyle,
-  type NarrativeStyleSource,
+  renderNarrativeStyleText,
 } from "@/core/game/narrative-style";
 import {
   STYLE_CHANNELS,
@@ -33,7 +33,14 @@ import {
   type GameStyleConfig,
   type StyleChannel,
 } from "@/core/game/style-channels";
-import { buildStyleBlocks as buildNarrativeBlocks, renderStyleBlocks } from "@/core/agents/style-injection";
+import {
+  normalizeCustomStyleEntries,
+  parseStylePayload,
+  renderCustomStyleEntry,
+  type CustomStyleEntry,
+  type EntryLayer,
+  type StyleCardLike,
+} from "@/core/style-spec";
 
 interface Props {
   open: boolean;
@@ -64,8 +71,17 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
   // ── 叙事文风（小说模式移植）──
   const [narrative, setNarrative] = useState<NarrativeForm>(EMPTY_NARRATIVE);
   const [savedNarrative, setSavedNarrative] = useState<NarrativeForm>(EMPTY_NARRATIVE);
+  /** 项目文风卡：十二项量化规格的载体。套用工坊后必须重读，否则预览与生产都少一半 */
+  const [card, setCard] = useState<StyleCardLike | null>(null);
+  /** 自定义提示词条目：JSON 或纯文本，每条自带标题与层级 */
+  const [entries, setEntries] = useState<CustomStyleEntry[]>([]);
+  const [savedEntries, setSavedEntries] = useState<CustomStyleEntry[]>([]);
+  const [newTitle, setNewTitle] = useState("");
+  const [newLayer, setNewLayer] = useState<EntryLayer>("system");
+  const [newRaw, setNewRaw] = useState("");
   const [presets, setPresets] = useState<any[]>([]);
   const [loadingPresets, setLoadingPresets] = useState(false);
+  const [applying, setApplying] = useState<string | null>(null);
   const [narrativeMsg, setNarrativeMsg] = useState("");
   const [savingNarrative, setSavingNarrative] = useState(false);
 
@@ -92,6 +108,16 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
           };
           setNarrative(v);
           setSavedNarrative(v);
+          const list = normalizeCustomStyleEntries((d as any).customStyleEntries);
+          setEntries(list);
+          setSavedEntries(list);
+        })
+        .catch(() => {});
+      // 文风卡：量化规格（句长/配比/语气/词汇）。没有它，预览就只有一段散文
+      fetch(`/api/projects/${encodeURIComponent(projectId)}/stylecard`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (alive && d && d.card) setCard(d.card as StyleCardLike);
         })
         .catch(() => {});
     }
@@ -135,15 +161,17 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
     };
   }, [open, tab]);
 
-  /** 叙事文风预览：与后端同一条 buildStyleBlocks / renderStyleBlocks，字数与内容一致 */
+  /** 叙事文风预览：与后端同一条注入函数，分两侧显示——哪条落在哪边一目了然 */
   const narrativePreview = useMemo(() => {
-    const blocks = buildNarrativeBlocks({
-      templateId: narrative.templateId,
-      customStyleNotes: narrative.customStyleNotes,
-      customForbidden: narrative.customForbiddenPatterns,
-    });
-    return { text: renderStyleBlocks(blocks), blocks: blocks.length };
-  }, [narrative]);
+    const r = injectNarrativeStyle(
+      { system: "", action: "" },
+      { ...narrative, card, entries },
+    );
+    const parts: string[] = [];
+    if (r.system.trim()) parts.push(`【注入到系统提示词侧】\n${r.system.trim()}`);
+    if (r.action.trim()) parts.push(`【注入到本轮指令侧】\n${r.action.trim()}`);
+    return { text: parts.join("\n\n"), blocks: r.blocks, chars: r.chars };
+  }, [narrative, card, entries]);
 
   const narrativeWhere = NARRATIVE_STYLE_LAYERS.find((l) => l.key === narrative.styleInjectionLayer)?.hint || "";
 
@@ -151,7 +179,8 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
 
   if (!open) return null;
 
-  const narrativeDirty = JSON.stringify(narrative) !== JSON.stringify(savedNarrative);
+  const narrativeDirty =
+    JSON.stringify({ ...narrative, entries }) !== JSON.stringify({ ...savedNarrative, entries: savedEntries });
   const dirty = JSON.stringify(cfg) !== JSON.stringify(saved);
 
   const saveNarrative = async () => {
@@ -167,6 +196,7 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
           customStyleNotes: narrative.customStyleNotes,
           customForbiddenPatterns: narrative.customForbiddenPatterns,
           styleInjectionLayer: narrative.styleInjectionLayer,
+          customStyleEntries: entries,
         }),
       });
       const d = await res.json().catch(() => null);
@@ -175,16 +205,26 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
         return;
       }
       setSavedNarrative(narrative);
+      setSavedEntries(entries);
       setNarrativeMsg(
-        `已保存。下一轮正文按「${narrativeWhere || "所选位置"}」注入，共 ${narrativePreview.blocks} 块 / ${narrativePreview.text.length} 字。`,
+        `已保存。下一轮正文按「${narrativeWhere || "所选位置"}」注入，共 ${narrativePreview.blocks} 块 / ${narrativePreview.chars} 字。`,
       );
     } finally {
       setSavingNarrative(false);
     }
   };
 
-  /** 套用工坊预设：合并进风格笔记（追加，不覆盖），随后由玩家点保存 */
-  const applyPreset = (preset: any) => {
+  /**
+   * 套用工坊预设（2026-12-12 修正）。
+   *
+   * 旧做法只把 styleDescription 拼进笔记——预设 JSON 里另外十项量化规格
+   * （句长 20、短句 40%、对话 35%、描写 30%、动作 28%、内心 18%、语气、词汇）
+   * 一条都没落库。现在两件事一起做：
+   *   ① 描述进笔记（定性说明，玩家能看见、能改）；
+   *   ② 走 /api/presets/[id]/apply 写文风卡（完整规格，正文注入读它）。
+   * 只做 ① 就是「套用了但文风只有一段话」。
+   */
+  const applyPreset = async (preset: any) => {
     const content: any = preset?.content || {};
     const body = String(content.styleDescription || preset?.description || "").trim();
     if (!body) {
@@ -196,7 +236,54 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
       ...prev,
       customStyleNotes: prev.customStyleNotes ? `${prev.customStyleNotes}\n\n${added}` : added,
     }));
-    setNarrativeMsg(`已把「${preset.title}」并入风格笔记，点「保存文风」后生效。`);
+
+    if (!projectId) return;
+    setApplying(preset.id);
+    setNarrativeMsg("正在套用完整文风规格…");
+    try {
+      const res = await fetch(`/api/presets/${encodeURIComponent(preset.id)}/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) {
+        setNarrativeMsg(`文风卡套用失败：${d?.error || "未知错误"}`);
+        return;
+      }
+      const c = await fetch(`/api/projects/${encodeURIComponent(projectId)}/stylecard`)
+        .then((r) => r.json())
+        .catch(() => null);
+      if (c?.card) setCard(c.card as StyleCardLike);
+      setNarrativeMsg(
+        `已写入「${preset.title}」的文风卡（覆盖原卡，可在创意工坊撤销）。量化规格已在下方预览；点「保存文风」后层级与笔记一并生效。`,
+      );
+    } finally {
+      setApplying(null);
+    }
+  };
+
+  /** 加入一条自定义提示词（JSON 或纯文本） */
+  const addEntry = () => {
+    const parsed = parseStylePayload(newRaw);
+    if (parsed.kind === "empty") {
+      setNarrativeMsg(parsed.note || "这段没有可注入的内容。");
+      return;
+    }
+    if (entries.length >= 12) {
+      setNarrativeMsg("最多 12 条——再多会挤垮正文预算。");
+      return;
+    }
+    const e: CustomStyleEntry = {
+      id: `e_${Date.now().toString(36)}`,
+      title: newTitle.trim() || "自定义提示词",
+      layer: newLayer,
+      raw: newRaw.trim(),
+    };
+    setEntries((prev) => [...prev, e]);
+    setNewTitle("");
+    setNewRaw("");
+    setNarrativeMsg(parsed.note ? `${parsed.note} 已加入列表，点「保存文风」后生效。` : "已加入列表，点「保存文风」后生效。");
   };
 
   const saveCombat = async () => {
@@ -380,19 +467,20 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
                         </div>
                       </div>
                       <button
-                        onClick={() => applyPreset(p)}
-                        disabled={!projectId}
+                        onClick={() => void applyPreset(p)}
+                        disabled={!projectId || applying === p.id}
                         style={{
                           padding: "3px 10px",
                           fontSize: 10.5,
-                          cursor: projectId ? "pointer" : "not-allowed",
+                          cursor: !projectId || applying === p.id ? "not-allowed" : "pointer",
+                          opacity: !projectId || applying === p.id ? 0.6 : 1,
                           border: "1px solid var(--zm-zhu, #9B3A2C)",
                           background: "transparent",
                           color: "var(--zm-zhu, #9B3A2C)",
                           flexShrink: 0,
                         }}
                       >
-                        套用
+                        {applying === p.id ? "套用中…" : "套用"}
                       </button>
                     </div>
                   ))}
@@ -433,6 +521,129 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
                     清空笔记
                   </button>
                 )}
+              </div>
+
+              {/* ═══ 自定义提示词：可传入 JSON，也可普通提示词，各自选层级 ═══ */}
+              <div style={{ marginTop: 16, borderTop: "1px solid var(--nv-border-2)", paddingTop: 12 }}>
+                <label style={{ display: "block", fontSize: 11.5, color: "var(--nv-text-secondary)", marginBottom: 4 }}>
+                  自定义提示词（JSON 或普通文本）
+                </label>
+                <p style={{ fontSize: 10.5, lineHeight: 1.7, color: "var(--nv-text-tertiary)", margin: "0 0 8px" }}>
+                  可整段粘工坊预设的 JSON（自动拆成句法、配比、语气、词汇等指令）；也可直接写普通提示词。
+                  每条自带标题与注入位置，标题只作标签，不改写内容。
+                </p>
+
+                {entries.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 8 }}>
+                    {entries.map((e) => (
+                      <div
+                        key={e.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          border: "1px solid var(--nv-border-2)",
+                          padding: "5px 8px",
+                          fontSize: 11,
+                        }}
+                      >
+                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {e.title}
+                        </span>
+                        <span style={{ fontSize: 10, color: "var(--nv-text-tertiary)", flexShrink: 0 }}>
+                          {NARRATIVE_STYLE_LAYERS.find((l) => l.key === e.layer)?.label || e.layer}
+                        </span>
+                        <button
+                          onClick={() => setEntries((prev) => prev.filter((x) => x.id !== e.id))}
+                          style={{ fontSize: 10.5, color: "var(--zm-zhu, #9B3A2C)", background: "none", border: 0, cursor: "pointer", flexShrink: 0 }}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                  <input
+                    value={newTitle}
+                    onChange={(ev) => setNewTitle(ev.target.value)}
+                    placeholder="标题（只是标签）"
+                    maxLength={40}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      padding: "5px 8px",
+                      fontSize: 11.5,
+                      background: "var(--nv-surface-2)",
+                      color: "var(--nv-text-primary)",
+                      border: "1px solid var(--nv-border-2)",
+                    }}
+                  />
+                  <select
+                    value={newLayer}
+                    onChange={(ev) => setNewLayer(ev.target.value as EntryLayer)}
+                    style={{
+                      padding: "5px 6px",
+                      fontSize: 11,
+                      background: "var(--nv-surface-2)",
+                      color: "var(--nv-text-primary)",
+                      border: "1px solid var(--nv-border-2)",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {NARRATIVE_STYLE_LAYERS.map((l) => (
+                      <option key={l.key} value={l.key}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <textarea
+                  value={newRaw}
+                  onChange={(ev) => setNewRaw(ev.target.value)}
+                  rows={3}
+                  maxLength={4000}
+                  placeholder={'粘 JSON：{"styleDescription":"…","avgSentenceLength":20,…}\n或直接写：对白短，不写内心独白。'}
+                  style={{
+                    width: "100%",
+                    resize: "vertical",
+                    padding: 8,
+                    border: "1px solid var(--nv-border-2)",
+                    background: "var(--nv-surface-2)",
+                    color: "var(--nv-text-primary)",
+                    fontSize: 11,
+                    lineHeight: 1.6,
+                  }}
+                />
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                  <button
+                    onClick={addEntry}
+                    disabled={!newRaw.trim()}
+                    style={{
+                      padding: "4px 12px",
+                      fontSize: 11,
+                      cursor: newRaw.trim() ? "pointer" : "not-allowed",
+                      opacity: newRaw.trim() ? 1 : 0.5,
+                      border: "1px solid var(--zm-zhu, #9B3A2C)",
+                      background: "transparent",
+                      color: "var(--zm-zhu, #9B3A2C)",
+                    }}
+                  >
+                    加入列表
+                  </button>
+                  {newRaw.trim() && (() => {
+                    const p = parseStylePayload(newRaw);
+                    return (
+                      <span style={{ fontSize: 10.5, color: "var(--nv-text-tertiary)" }}>
+                        {p.kind === "json"
+                          ? "识别为文风 JSON，将拆成量化指令"
+                          : p.note || `按普通提示词注入（${newRaw.trim().length} 字）`}
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -479,10 +690,10 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
               >
                 <b style={{ color: "var(--nv-text-primary)" }}>当前生效</b>
                 {"　"}
-                {savedNarrative.customStyleNotes.trim() || getTemplate(savedNarrative.templateId)?.stylePrompt
+                {savedNarrative.customStyleNotes.trim() || getTemplate(savedNarrative.templateId)?.stylePrompt || savedEntries.length > 0
                   ? `${getTemplate(savedNarrative.templateId)?.name || savedNarrative.templateId} · ${
                       NARRATIVE_STYLE_LAYERS.find((l) => l.key === savedNarrative.styleInjectionLayer)?.label || "系统提示词"
-                    }`
+                    }${card ? " · 文风卡" : ""}${savedEntries.length ? ` · 自定义 ${savedEntries.length} 条` : ""}`
                   : "未设置文风（按原有笔法写）"}
                 {narrativeDirty && <span style={{ color: "var(--zm-zhu, #9B3A2C)" }}>　（有未保存改动）</span>}
               </div>

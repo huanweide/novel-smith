@@ -65,6 +65,11 @@ describe("正文链路：文风真的拼进本轮 user 消息，并回报 applie
     expect(src).toMatch(/select: \{ llmConfig: true \}/);
   });
 
+  it("同时也读 StyleCard——量化规格在卡里，只读 llmConfig 就只剩一段散文", () => {
+    expect(src).toMatch(/prisma\.styleCard\s*\.findFirst\(\{ where: \{ projectId: styleRow\.projectId \}/);
+    expect(src).toMatch(/card: \(card \|\| null\) as never/);
+  });
+
   it("叙事文风落在两条消息上：system 与本轮 action 都可能被改", () => {
     expect(src).toMatch(/finalSystemPrompt = injected\.system/);
     expect(src).toMatch(/narrativeAction = injected\.action/);
@@ -98,9 +103,20 @@ describe("战斗链路：独立 system 不读 voicePrompt，所以必须单独�
 describe("前端面板：预览与生产同源，保存走同一个 op", () => {
   const src = read("components/game/saga/GameStylePanel.tsx");
 
-  it("叙事文风预览调小说模式的同一对函数（buildStyleBlocks + renderStyleBlocks）", () => {
-    expect(src).toMatch(/buildStyleBlocks as buildNarrativeBlocks/);
-    expect(src).toMatch(/renderStyleBlocks\(blocks\)/);
+  it("叙事文风预览调 injectNarrativeStyle（与生产同一函数，含文风卡与自定义条目）", () => {
+    expect(src).toMatch(/injectNarrativeStyle\(\s*\{ system: "", action: "" \}/);
+    expect(src).toMatch(/\/api\/projects\/\$\{encodeURIComponent\(projectId\)\}\/stylecard/);
+  });
+
+  it("自定义提示词：JSON 与普通文本都收，各自带标题与层级", () => {
+    expect(src).toMatch(/parseStylePayload\(newRaw\)/);
+    expect(src).toMatch(/customStyleEntries: entries/);
+    expect(src).toMatch(/setNewLayer/);
+  });
+
+  it("套用工坊必须走 apply 写文风卡——只拼笔记会丢掉十项量化规格", () => {
+    expect(src).toMatch(/\/api\/presets\/\$\{encodeURIComponent\(preset\.id\)\}\/apply/);
+    expect(src).toMatch(/已写入「\$\{preset\.title\}」的文风卡/);
   });
 
   it("叙事文风保存走 /api/projects/[id]/style —— 与小说模式同一接口", () => {

@@ -1728,12 +1728,25 @@ async function* runLockedTurn(
       .findUnique({ where: { id: session.sagaId }, select: { projectId: true } })
       .catch(() => null);
     if (styleRow?.projectId) {
-      const proj = await prisma.project
-        .findUnique({ where: { id: styleRow.projectId }, select: { llmConfig: true } })
-        .catch(() => null);
+      /**
+       * 两处一起读（2026-12-12）：`llmConfig` 给模板与笔记，`StyleCard` 给量化规格。
+       * 创意工坊套用后十二项规格落在 StyleCard，正文链路若只读 llmConfig，
+       * 就只有一段散文进提示词——这就是「文风怎么这么短」的根子。
+       */
+      const [proj, card] = await Promise.all([
+        prisma.project
+          .findUnique({ where: { id: styleRow.projectId }, select: { llmConfig: true } })
+          .catch(() => null),
+        prisma.styleCard
+          .findFirst({ where: { projectId: styleRow.projectId }, orderBy: { updatedAt: "desc" } })
+          .catch(() => null),
+      ]);
       const injected = injectNarrativeStyle(
         { system: systemPrompt, action: narrativeAction },
-        narrativeStyleFromConfig((proj?.llmConfig || {}) as Record<string, unknown>),
+        {
+          ...narrativeStyleFromConfig((proj?.llmConfig || {}) as Record<string, unknown>),
+          card: (card || null) as never,
+        },
       );
       if (injected.blocks > 0) {
         finalSystemPrompt = injected.system;
@@ -4092,12 +4105,21 @@ export async function* processGameStart(
   let openingSystem = systemPrompt;
   let openingUserFinal = finalUserPrompt;
   if (sagaProjectId) {
-    const proj = await prisma.project
-      .findUnique({ where: { id: sagaProjectId }, select: { llmConfig: true } })
-      .catch(() => null);
+    // 与正文链路同源：模板/笔记来自 llmConfig，量化规格来自 StyleCard
+    const [proj, card] = await Promise.all([
+      prisma.project
+        .findUnique({ where: { id: sagaProjectId }, select: { llmConfig: true } })
+        .catch(() => null),
+      prisma.styleCard
+        .findFirst({ where: { projectId: sagaProjectId }, orderBy: { updatedAt: "desc" } })
+        .catch(() => null),
+    ]);
     const inj = injectNarrativeStyle(
       { system: systemPrompt, action: finalUserPrompt },
-      narrativeStyleFromConfig((proj?.llmConfig || {}) as Record<string, unknown>),
+      {
+        ...narrativeStyleFromConfig((proj?.llmConfig || {}) as Record<string, unknown>),
+        card: (card || null) as never,
+      },
     );
     if (inj.blocks > 0) {
       openingSystem = inj.system;

@@ -13,6 +13,7 @@ import { safeJoin } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
 import { getApprovedCharacters, getApprovedLore } from "@/lib/approved-cards";
 import { getTemplate } from "@/core/templates";
+import { formatStyleDescription, formatStyleSpec } from "@/core/style-spec";
 import { ALL_WORLD_CATEGORIES, WORLD_CATEGORY_LABELS } from "@/lib/world-category-classifier";
 import type { BuildConfig } from "@/core/explore/types";
 import { PLOT_STRUCTURE_LABEL } from "@/core/explore/types";
@@ -298,50 +299,27 @@ function buildLoreSection(loreEntries: any[], loreCap: number, maxPerCat: number
   return lines.join("\n");
 }
 
-/** 风格卡段（字段齐全，不变）。 */
+/**
+ * 风格卡段（2026-12-12 重写）。
+ *
+ * 原实现把 avgSentenceLength / 比例 / 语气键名逐条罗列，且语气与词汇用英文键
+ * （`warmth(45%)、modernRatio(75%)`）——模型看不懂键名，只会照抄。
+ * 现在统一走 `core/style-spec` 的中文可执行指令，并把原先漏掉的
+ * shortSentenceRatio / longSentenceRatio / lexicalFeatures 补上。
+ * 与游戏正文注入、面板预览共用同一份渲染，不出现「三处口径」。
+ */
 function buildStyleSection(styleCard: Record<string, unknown> | null): string | null {
   if (!styleCard) return null;
-  const s = styleCard;
-  const sParts: string[] = [];
-  sParts.push(`\n# 文风设定`);
+  const sParts: string[] = [`\n# 文风设定`];
 
-  if (s.styleDescription) sParts.push(`- 文风描述：${s.styleDescription}`);
-  const POV_MAP: Record<string, string> = {
-    first_person: "第一人称（「我」的视角，代入感强）",
-    third_person_limited: "第三人称限知（单角色视角，仅展现其感知）",
-    third_person_omniscient: "第三人称全知（上帝视角，跨越多角色心理）",
-    second_person: "第二人称（「你」的视角，沉浸式互动）",
-  };
-  const rawPov = (s.povType as string) || "";
-  const pov = POV_MAP[rawPov] || rawPov;
-  if (pov) sParts.push(`- 叙事视角：${pov}`);
-  if (s.narrativeDistance) sParts.push(`- 叙事距离：${s.narrativeDistance}`);
-  if (s.avgSentenceLength) sParts.push(`- 平均句长：${s.avgSentenceLength}字`);
+  const desc = formatStyleDescription(styleCard as never);
+  if (desc) sParts.push(`- 文风描述：${desc}`);
 
-  const ratios: string[] = [];
-  if (s.dialogueRatio !== undefined) ratios.push(`对话${Math.round((s.dialogueRatio as number) * 100)}%`);
-  if (s.descriptionRatio !== undefined) ratios.push(`描写${Math.round((s.descriptionRatio as number) * 100)}%`);
-  if (s.actionRatio !== undefined) ratios.push(`动作${Math.round((s.actionRatio as number) * 100)}%`);
-  if (s.innerThoughtRatio !== undefined) ratios.push(`内心${Math.round((s.innerThoughtRatio as number) * 100)}%`);
-  if (ratios.length) sParts.push(`- 叙事比例：${ratios.join(" / ")}`);
+  const spec = formatStyleSpec(styleCard as never);
+  if (spec) sParts.push(spec);
 
-  if (s.tonalMarkers && typeof s.tonalMarkers === "object") {
-    const tones = Object.entries(s.tonalMarkers as Record<string, number>)
-      .filter(([, v]) => v > 0.15)
-      .sort(([, a], [, b]) => b - a)
-      .map(([k, v]) => `${k}(${Math.round(v * 100)}%)`).join("、");
-    if (tones) sParts.push(`- 语气标记：${tones}`);
-  }
-
-  if (s.lexicalFeatures && typeof s.lexicalFeatures === "object") {
-    const lex = Object.entries(s.lexicalFeatures as Record<string, number>)
-      .filter(([, v]) => v > 0.1)
-      .sort(([, a], [, b]) => b - a)
-      .map(([k, v]) => `${k}(${Math.round(v * 100)}%)`).join("、");
-    if (lex) sParts.push(`- 词汇特征：${lex}`);
-  }
-
-  if (s.sampleText) sParts.push(`- 风格样本：${String(s.sampleText).slice(0, 400)}`);
+  const sample = styleCard.sampleText;
+  if (sample) sParts.push(`- 风格样本：${String(sample).slice(0, 400)}`);
 
   return sParts.join("\n");
 }

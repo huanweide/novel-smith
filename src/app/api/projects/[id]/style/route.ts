@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { STYLE_TEMPLATES, getTemplate } from "@/core/templates";
 import { syncGlobalPrompt } from "@/core/sync-global-prompt";
 import { normalizeLayer } from "@/core/agents/style-injection";
+import { normalizeCustomStyleEntries } from "@/core/style-spec";
 
 /**
  * GET /api/projects/[id]/style
@@ -36,6 +37,8 @@ export async function GET(
       customStyleNotes: (config.customStyleNotes as string) || "",
       /** 文风注入的层级槽位（2026-12-11）：system / depth2 / depth1 / depth0 */
       styleInjectionLayer: (config.styleInjectionLayer as string) || "system",
+      /** 自定义提示词条目（2026-12-12）：JSON 或纯文本，各自带标题与层级 */
+      customStyleEntries: normalizeCustomStyleEntries(config.customStyleEntries),
       dimensions: (config.dimensions as Record<string, number>) || {},
       povType: (config.povType as string) || "",
       template: template || null,
@@ -99,6 +102,10 @@ export async function PUT(
       customStyleNotes: body.customStyleNotes ?? (currentConfig.customStyleNotes as string) ?? "",
       // 层级必须过白名单，非法值回落 system——不让坏数据把文风注入弄丢
       styleInjectionLayer: normalizeLayer(body.styleInjectionLayer ?? currentConfig.styleInjectionLayer ?? "system"),
+      // 自定义条目同样过白名单：标题截断、层级归位、脏条目丢弃
+      customStyleEntries: normalizeCustomStyleEntries(
+        body.customStyleEntries ?? currentConfig.customStyleEntries,
+      ),
       dimensions: body.dimensions ?? (currentConfig.dimensions as Record<string, number>) ?? {},
       povType: body.povType ?? (currentConfig.povType as string) ?? "",
     };

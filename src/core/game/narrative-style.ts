@@ -19,13 +19,15 @@
  * 硬套会得到一个没人读的对象——那正是上次文风断链的形状。
  */
 
+import { getTemplate } from "@/core/templates";
 import {
   STYLE_LAYERS,
-  buildStyleBlocks as buildNarrativeBlocks,
   normalizeLayer,
   renderStyleBlocks,
+  type StyleBlock,
   type StyleLayer,
 } from "@/core/agents/style-injection";
+import { formatStyleDescription, formatStyleSpec, normalizeCustomStyleEntries, renderCustomStyleEntry, type CustomStyleEntry, type EntryLayer, type StyleCardLike } from "@/core/style-spec";
 
 export type NarrativeStyleSource = {
   templateId?: string;
@@ -33,6 +35,16 @@ export type NarrativeStyleSource = {
   customForbiddenPatterns?: string[];
   layer?: string;
   temperature?: number;
+  /**
+   * 项目文风卡（2026-12-12）。创意工坊套用后落在这里，
+   * 十二项量化规格必须进提示词——否则套用只带进一段散文，用户看到的就是「文风怎么这么短」。
+   */
+  card?: StyleCardLike | null;
+  /**
+   * 自定义提示词条目（2026-12-12 用户令）：JSON 或纯文本，每条自带标题与层级。
+   * 与主文风并存：主文风管整本书的基调，条目是作者临时加的硬要求。
+   */
+  entries?: CustomStyleEntry[];
 };
 
 /**
@@ -51,7 +63,49 @@ export function narrativeStyleFromConfig(cfg: Record<string, unknown> | null | u
     customForbiddenPatterns: forbidden.slice(0, 40),
     layer: typeof c.styleInjectionLayer === "string" ? c.styleInjectionLayer : "system",
     temperature: typeof c.temperature === "number" ? c.temperature : undefined,
+    entries: normalizeCustomStyleEntries(c.customStyleEntries),
   };
+}
+
+/**
+ * 组装文风文本：模板 → 量化规格 → 文风描述 → 禁用词 → 作者笔记 → 节奏与对白。
+ *
+ * 为什么规格排在描述前面：规格是硬约束（句长、配比、语气），描述是定性说明。
+ * 顺序反了，模型会把描述当主调、把数字当注释。
+ *
+ * 去重：工坊套用时会把 styleDescription 拼进笔记（小说模式既有做法），
+ * 这里若发现笔记已含该描述的开头，就不再单独出一块——同一段话念两遍，模型会加倍用力。
+ */
+export function renderNarrativeStyleText(src: NarrativeStyleSource): { text: string; blocks: number } {
+  const template = src.templateId ? getTemplate(src.templateId) : undefined;
+  const blocks: StyleBlock[] = [];
+
+  if (template?.stylePrompt) {
+    blocks.push({ label: `文风模板——${template.name}——最高优先级`, text: template.stylePrompt });
+  }
+
+  const spec = formatStyleSpec(src.card);
+  if (spec) blocks.push({ label: "文风规格（量化）", text: spec });
+
+  const desc = formatStyleDescription(src.card);
+  const notes = (src.customStyleNotes || "").trim();
+  if (desc && !(notes.length > 0 && notes.includes(desc.slice(0, 24)))) {
+    blocks.push({ label: "文风描述", text: desc });
+  }
+
+  const forbidden = [...(template?.forbiddenPatterns || []), ...(src.customForbiddenPatterns || [])];
+  if (forbidden.length > 0) {
+    blocks.push({
+      label: "🚫 绝对禁用词/句式——以下表达不得出现在正文中",
+      text: forbidden.map((p) => `- 禁止：${p}`).join("\n"),
+    });
+  }
+
+  if (notes) blocks.push({ label: "作者风格笔记", text: notes });
+  if (template?.pacingGuide) blocks.push({ label: "节奏指引", text: template.pacingGuide });
+  if (template?.dialogueGuide) blocks.push({ label: "对话指引", text: template.dialogueGuide });
+
+  return { text: renderStyleBlocks(blocks), blocks: blocks.length };
 }
 
 export type NarrativeStyleResult = {
@@ -81,15 +135,21 @@ export function injectNarrativeStyle(
   src: NarrativeStyleSource,
 ): NarrativeStyleResult {
   const layer = normalizeLayer(src.layer);
-  const blocks = buildNarrativeBlocks({
-    templateId: src.templateId,
-    customStyleNotes: src.customStyleNotes,
-    customForbidden: src.customForbiddenPatterns,
-    temperature: src.temperature,
-  });
-  const text = renderStyleBlocks(blocks);
+  const { text, blocks } = renderNarrativeStyleText(src);
 
-  if (!text.trim()) {
+  /**
+   * 按层分桶（2026-12-12）：自定义条目各带层级，不能一律塞进主层级。
+   * 同层里「主文风在后」——它是最新调过的那份，放得离生成更近。
+   */
+  const buckets: Record<EntryLayer, string[]> = { system: [], depth2: [], depth1: [], depth0: [] };
+  for (const e of src.entries || []) {
+    const t = renderCustomStyleEntry(e);
+    if (t.trim()) buckets[e.layer].push(t);
+  }
+  const extra = Object.values(buckets).reduce((n, list) => n + list.length, 0);
+  if (text.trim()) buckets[layer].push(text);
+
+  if (!text.trim() && extra === 0) {
     return {
       system: parts.system,
       action: parts.action,
@@ -100,20 +160,19 @@ export function injectNarrativeStyle(
     };
   }
 
-  let system = parts.system;
-  let action = parts.action;
-  if (layer === "system") system = `${system}\n\n${text}`;
-  else if (layer === "depth2") system = `${text}\n\n${system}`;
-  else if (layer === "depth1") action = `${text}\n\n${action}`;
-  else action = `${action}\n\n${text}`;
+  const system = [...buckets.depth2, parts.system, ...buckets.system].filter((s) => s && s.trim()).join("\n\n");
+  const action = [...buckets.depth1, parts.action, ...buckets.depth0].filter((s) => s && s.trim()).join("\n\n");
+
+  const chars = [...buckets.system, ...buckets.depth2, ...buckets.depth1, ...buckets.depth0]
+    .reduce((n, s) => n + s.length, 0);
 
   return {
     system,
     action,
     layer,
-    blocks: blocks.length,
-    chars: text.length,
-    where: LAYER_LABEL[layer],
+    blocks: blocks + extra,
+    chars,
+    where: extra > 0 ? `${LAYER_LABEL[layer]}（另有 ${extra} 条自定义按时分层注入）` : LAYER_LABEL[layer],
   };
 }
 
