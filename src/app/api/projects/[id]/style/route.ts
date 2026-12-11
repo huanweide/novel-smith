@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { STYLE_TEMPLATES, getTemplate } from "@/core/templates";
 import { syncGlobalPrompt } from "@/core/sync-global-prompt";
+import { normalizeLayer } from "@/core/agents/style-injection";
 
 /**
  * GET /api/projects/[id]/style
@@ -33,6 +34,8 @@ export async function GET(
       targetWordsPerSection: (config.targetWordsPerSection as number) ?? template?.targetWordsPerSection ?? 1000,
       customForbiddenPatterns: (config.customForbiddenPatterns as string[]) || [],
       customStyleNotes: (config.customStyleNotes as string) || "",
+      /** 文风注入的层级槽位（2026-12-11）：system / depth2 / depth1 / depth0 */
+      styleInjectionLayer: (config.styleInjectionLayer as string) || "system",
       dimensions: (config.dimensions as Record<string, number>) || {},
       povType: (config.povType as string) || "",
       template: template || null,
@@ -94,6 +97,8 @@ export async function PUT(
       targetWordsPerSection: body.targetWordsPerSection ?? (templateConfig.targetWordsPerSection as number | undefined) ?? (currentConfig.targetWordsPerSection as number | undefined) ?? 1000,
       customForbiddenPatterns: body.customForbiddenPatterns ?? (currentConfig.customForbiddenPatterns as string[]) ?? [],
       customStyleNotes: body.customStyleNotes ?? (currentConfig.customStyleNotes as string) ?? "",
+      // 层级必须过白名单，非法值回落 system——不让坏数据把文风注入弄丢
+      styleInjectionLayer: normalizeLayer(body.styleInjectionLayer ?? currentConfig.styleInjectionLayer ?? "system"),
       dimensions: body.dimensions ?? (currentConfig.dimensions as Record<string, number>) ?? {},
       povType: body.povType ?? (currentConfig.povType as string) ?? "",
     };

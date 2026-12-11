@@ -8,6 +8,7 @@ import { getConsistencyBaselineReport } from "@/core/consistency/extractFacts";
 import { auditContextQuality } from "@/core/consistency/context-audit";
 import { analyzeMemoryInjection, DEFAULT_BUDGET } from "@/lib/memory-injector";
 import { assemblePrompt, countTokens } from "@/core/assembly";
+import { injectStyleIntoContext, STYLE_ENTRY_ID } from "@/core/agents/style-injection";
 import { getTemplate } from "@/core/templates";
 import { toAppStoryNode } from "@/core/story-node-bridge";
 
@@ -113,46 +114,24 @@ export async function POST(request: Request) {
       consistencyBaseline,
     });
 
-    // ── 注入文风模板（与 write 路由保持一致）──
+    // ── 文风注入：与生产写正文路由共用同一函数（2026-12-11）──
+    // 旧代码在这里手写注入，注释声称「与 write 路由保持一致」，实际 write 路由
+    // 只用了模板的温度与禁用词，stylePrompt 从未进入生产提示词——界面说注入了，
+    // 正文却没收到。现在两处都调 injectStyleIntoContext，预览＝生产。
     const llmConfig = (project.llmConfig || {}) as Record<string, unknown>;
     const templateId = (llmConfig.styleTemplateId as string) || "";
-    const template = getTemplate(templateId);
-    const customForbidden = (llmConfig.customForbiddenPatterns as string[]) || [];
-    const customStyleNotes = (llmConfig.customStyleNotes as string) || "";
-
-    const injectedSections: string[] = [];
-
-    if (template?.stylePrompt) {
-      const section = `【文风模板——${template.name}——最高优先级】\n${template.stylePrompt}`;
-      promptContext.systemPrompt += `\n\n${section}`;
-      injectedSections.push("✅ 文风模板 stylePrompt 已注入");
-    } else {
-      injectedSections.push("⚠️ 未找到模板或模板无 stylePrompt");
-    }
-
-    const allForbidden = [...(template?.forbiddenPatterns || []), ...customForbidden];
-    if (allForbidden.length > 0) {
-      promptContext.systemPrompt += `\n\n【🚫 绝对禁用词/句式——以下表达不得出现在正文中】\n${allForbidden.map((p) => `- 禁止：${p}`).join("\n")}`;
-      injectedSections.push(`✅ 禁用词已注入 (模板${template?.forbiddenPatterns?.length || 0}条 + 自定义${customForbidden.length}条 = ${allForbidden.length}条)`);
-    }
-
-    if (customStyleNotes) {
-      promptContext.systemPrompt += `\n\n【作者风格笔记】\n${customStyleNotes}`;
-      injectedSections.push(`✅ 自定义风格笔记已注入 (${customStyleNotes.length}字)`);
-    }
-
-    if (template?.pacingGuide) {
-      promptContext.systemPrompt += `\n\n【节奏指引】${template.pacingGuide}`;
-      injectedSections.push("✅ 节奏指引已注入");
-    }
-    if (template?.dialogueGuide) {
-      promptContext.systemPrompt += `\n\n【对话指引】${template.dialogueGuide}`;
-      injectedSections.push("✅ 对话指引已注入");
-    }
-
-    const effectiveTemp = (llmConfig.temperature as number) ?? template?.temperature ?? 0.85;
-    const effectiveTopP = (llmConfig.topP as number) ?? template?.topP ?? 0.95;
-    injectedSections.push(`✅ Temperature: ${effectiveTemp} | Top-P: ${effectiveTopP} | 每节字数: ${template?.targetWordsPerSection || "默认"}`);
+    const template = templateId ? getTemplate(templateId) : undefined;
+    const styleResult = injectStyleIntoContext(promptContext, {
+      templateId: (llmConfig.styleTemplateId as string) || "",
+      customForbidden: (llmConfig.customForbiddenPatterns as string[]) || [],
+      customStyleNotes: (llmConfig.customStyleNotes as string) || "",
+      temperature: llmConfig.temperature as number | undefined,
+      layer: (llmConfig.styleInjectionLayer as string) || "system",
+    });
+    const injectedSections: string[] = [...styleResult.injectedSections];
+    injectedSections.push(
+      `✅ Temperature: ${styleResult.effectiveTemp} | Top-P: ${styleResult.effectiveTopP} | 每节字数: ${styleResult.targetWords || "默认"}`,
+    );
 
     // 组装 Prompt（不实际发送）
     const contextWindowSize = parseInt(
@@ -292,20 +271,24 @@ export async function POST(request: Request) {
       templateInjection: {
         templateId: templateId || "未选择",
         templateName: template?.name || "无",
+        /** 层级：system / depth2 / depth1 / depth0 —— UI 要显示挂在哪个槽位 */
+        injectedLayer: styleResult.layer,
         injectedSections,
         systemPromptTokens: countTokens(promptContext.systemPrompt),
         systemPromptPreview: promptContext.systemPrompt.slice(0, 300),
-        // 为了方便验证，展示 systemPrompt 尾部（模板注入在这里）
-        // 验证标记：模板内容在 systemPrompt 中的位置
         templateVerification: {
-          templateLabelPos: promptContext.systemPrompt.indexOf("【文风模板"),
-          templateNamePos: promptContext.systemPrompt.indexOf(template?.name || "NONEXISTENT"),
-          forbiddenLabelPos: promptContext.systemPrompt.indexOf("【🚫 绝对禁用词"),
-          pacingLabelPos: promptContext.systemPrompt.indexOf("【节奏指引】"),
-          dialogueLabelPos: promptContext.systemPrompt.indexOf("【对话指引】"),
+          // 只有 system 层在 systemPrompt 里；depth 层在 forcedLore 伪词条里，
+          // 旧验证只看 systemPrompt，会把正确注入的 depth 层误报成「没注入」。
+          templateLabelPos: styleResult.layer === "system" ? promptContext.systemPrompt.indexOf("【文风模板") : -1,
+          templateNamePos: styleResult.layer === "system" ? promptContext.systemPrompt.indexOf(template?.name || "NONEXISTENT") : -1,
+          forbiddenLabelPos: styleResult.layer === "system" ? promptContext.systemPrompt.indexOf("【🚫 绝对禁用词") : -1,
+          pacingLabelPos: styleResult.layer === "system" ? promptContext.systemPrompt.indexOf("【节奏指引】") : -1,
+          dialogueLabelPos: styleResult.layer === "system" ? promptContext.systemPrompt.indexOf("【对话指引】") : -1,
           systemPromptLength: promptContext.systemPrompt.length,
-          // 如果 templateLabelPos === -1，说明模板没注入
-          templateInjected: promptContext.systemPrompt.indexOf("【文风模板") !== -1,
+          /** depth 槽位的实际落点：伪词条在强制注入列表中的位置 */
+          forcedLorePos: (promptContext.forcedLore || []).findIndex((e) => e.id === STYLE_ENTRY_ID),
+          injectedTextLength: styleResult.textLength,
+          templateInjected: styleResult.textLength > 0,
           forbiddenInjected: promptContext.systemPrompt.indexOf("【🚫 绝对禁用词") !== -1,
         },
       },

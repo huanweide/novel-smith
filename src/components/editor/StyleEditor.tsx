@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { STYLE_TEMPLATES, getTemplate } from "@/core/templates";
+import { buildStyleBlocks, renderStyleBlocks, normalizeLayer, type StyleLayer } from "@/core/agents/style-injection";
 import {
   scanForbiddenWordsEnhanced,
   groupMatchesByCategory,
@@ -91,6 +92,8 @@ interface StyleConfig {
   targetWordsPerSection: number;
   customForbiddenPatterns: string[];
   customStyleNotes: string;
+  /** 文风挂到哪一层提示词槽位：system / depth2 / depth1 / depth0 */
+  styleInjectionLayer: StyleLayer;
   dimensions: Record<string, number>;
   povType: string;
 }
@@ -105,11 +108,30 @@ export function StyleEditor({ projectId, currentStyleId, onSaved, onClose, chapt
   const [config, setConfig] = useState<StyleConfig>({
     styleTemplateId: currentStyleId || "custom",
     temperature: 0.85, topP: 0.95, targetWordsPerSection: 1000,
-    customForbiddenPatterns: [], customStyleNotes: "",
+    customForbiddenPatterns: [], customStyleNotes: "", styleInjectionLayer: "system",
     dimensions: { ...PRESET_DIMENSIONS.custom },
     povType: "",
   });
   const [newForbidden, setNewForbidden] = useState("");
+  /** 上次保存的快照：撤销改动回到这里，不写库（2026-12-11） */
+  const [savedConfig, setSavedConfig] = useState<StyleConfig | null>(null);
+  const [showInjection, setShowInjection] = useState(false);
+
+  /**
+   * 实际会注入的提示词文本——与生产路由共用 buildStyleBlocks / renderStyleBlocks，
+   * 所以这里看到的就是 LLM 会收到的，不是另一份「示意文案」。
+   */
+  const injectionText = useMemo(
+    () =>
+      renderStyleBlocks(
+        buildStyleBlocks({
+          templateId: config.styleTemplateId === "custom" ? "" : config.styleTemplateId,
+          customForbidden: config.customForbiddenPatterns,
+          customStyleNotes: config.customStyleNotes,
+        }),
+      ),
+    [config.styleTemplateId, config.customForbiddenPatterns, config.customStyleNotes],
+  );
 
   // ── 废词扫描状态 ──
   const [scanResult, setScanResult] = useState<ForbiddenReport | null>(null);
@@ -150,16 +172,19 @@ export function StyleEditor({ projectId, currentStyleId, onSaved, onClose, chapt
           const savedDimensions = data.dimensions || {};
           const templateId = data.styleTemplateId || "custom";
           const mergedDimensions = { ...(PRESET_DIMENSIONS[templateId] || PRESET_DIMENSIONS.custom), ...savedDimensions };
-          setConfig({
+          const loaded: StyleConfig = {
             styleTemplateId: templateId,
             temperature: data.temperature ?? 0.85,
             topP: data.topP ?? 0.95,
             targetWordsPerSection: data.targetWordsPerSection ?? 1000,
             customForbiddenPatterns: data.customForbiddenPatterns || [],
             customStyleNotes: data.customStyleNotes || "",
+            styleInjectionLayer: normalizeLayer(data.styleInjectionLayer),
             dimensions: mergedDimensions,
             povType: data.povType || "",
-          });
+          };
+          setConfig(loaded);
+          setSavedConfig(loaded);
         } else { setLoadError(data.error || "加载文风配置失败"); }
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
@@ -438,9 +463,47 @@ export function StyleEditor({ projectId, currentStyleId, onSaved, onClose, chapt
                 </div>
               </div>
 
+              {/* 注入位置（2026-12-11）：沿用小说模式已有的酒馆式 depth 槽位 */}
+              <div className="rounded-xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-3 space-y-2">
+                <label className="text-sm text-[var(--nv-text-tertiary)] block">
+                  <Icon name="pin" size={15} className="inline-block align-text-bottom shrink-0" /> 注入位置（提示词层级，默认系统提示词）
+                </label>
+                <p className="text-[10px] text-[var(--nv-text-muted)] leading-relaxed">
+                  此处选中的层级就是文风实际进入 LLM 提示词的位置；预览与写正文使用同一套注入逻辑。
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {([
+                    { key: "system" as StyleLayer, label: "系统提示词", hint: "默认" },
+                    { key: "depth2" as StyleLayer, label: "系统上下文", hint: "强制常驻" },
+                    { key: "depth1" as StyleLayer, label: "指令上方", hint: "强制常驻" },
+                    { key: "depth0" as StyleLayer, label: "正文前强效", hint: "强制常驻" },
+                  ]).map((l) => (
+                    <button key={l.key}
+                      onClick={() => setConfig({ ...config, styleInjectionLayer: l.key })}
+                      className={`text-center py-1.5 px-1 rounded-lg text-[11px] transition-colors border ${config.styleInjectionLayer === l.key ? "bg-[var(--nv-primary)] text-[var(--nv-text-primary)] border-[var(--nv-primary)]" : "bg-[var(--nv-surface-2)] text-[var(--nv-text-tertiary)] border-[var(--nv-border-2)] hover:bg-[var(--nv-surface-3)]"}`}
+                      title={`注入到${l.label}`}>
+                      <div className="font-medium">{l.label}</div>
+                      <div className="text-[9px] opacity-70 mt-0.5">{l.hint}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Button variant="outline" onClick={() => setShowInjection(!showInjection)}
+                    className="border-[var(--nv-border-2)] text-xs">
+                    {showInjection ? "收起实际提示词" : "查看实际注入的提示词"}
+                  </Button>
+                  <span className="text-[10px] text-[var(--nv-text-muted)] font-mono">{injectionText.length} 字</span>
+                </div>
+                {showInjection && (
+                  <pre className="whitespace-pre-wrap text-[10px] leading-relaxed bg-[var(--nv-surface-2)] border border-[var(--nv-border-2)] rounded-lg px-2.5 py-2 max-h-40 overflow-y-auto text-[var(--nv-text-secondary)]">
+{injectionText || "（暂无可注入内容：未选文风模板，且风格笔记与自定义禁用词为空）"}
+                  </pre>
+                )}
+              </div>
+
               {/* 自定义风格笔记 */}
               <div>
-                <label className="text-sm text-[var(--nv-text-tertiary)] mb-2 block"><Icon name="pencil" size={15} className="inline-block align-text-bottom shrink-0" /> 风格笔记（追加到 System Prompt）</label>
+                <label className="text-sm text-[var(--nv-text-tertiary)] mb-2 block"><Icon name="pencil" size={15} className="inline-block align-text-bottom shrink-0" /> 风格笔记（追加到选中层级）</label>
                 <textarea
                   className="w-full bg-[var(--nv-surface-2)] border border-[var(--nv-border-2)] rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:border-[var(--nv-primary)]"
                   rows={3}
@@ -665,6 +728,10 @@ export function StyleEditor({ projectId, currentStyleId, onSaved, onClose, chapt
             )}
           </div>
           <div className="flex gap-3">
+            <Button variant="outline" onClick={() => savedConfig && setConfig(savedConfig)} disabled={!savedConfig || saving}
+              className="border-[var(--nv-border-2)] text-xs" title="回到上次保存的文风设置，不写库">
+              撤销改动
+            </Button>
             <Button variant="outline" onClick={onClose} className="border-[var(--nv-border-2)] text-xs">取消</Button>
             <Button onClick={handleSave} disabled={saving} className="bg-[var(--nv-primary)] hover:brightness-110 text-xs">
               {saving ? "保存中…" : "保存文风"}
