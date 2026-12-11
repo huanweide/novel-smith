@@ -274,6 +274,18 @@ export function nextRollStats(prev: RollStats, actionKey: string, success: boole
   };
 }
 
+/**
+ * 生成这一次 d100。
+ *
+ * 2026-12-11：玩家可按停骰子，按停那一刻在**前端**掷出点数并随请求带回来（forcedD100）。
+ * 服务端只认这个数，绝不再抽一次——否则玩家看到 37、判定按 82，等于造假。
+ * 没有带点数时（正常自动落定）才在服务端掷，仍是本地规则层的事，与模型无关。
+ */
+export function pickD100(forced?: unknown): number {
+  if (Number.isInteger(forced) && Number(forced) >= 1 && Number(forced) <= 100) return Number(forced);
+  return 1 + Math.floor(Math.random() * 100);
+}
+
 /** d100 + 最终成功率 → 五档结果（COC 式：骰值≤成功率成功；压线=勉强；≤5 或压极限=大成功） */
 export function judgeRoll(d100: number, finalRate: number): {
   key: "critical_fail" | "fail" | "partial" | "success" | "critical_success";

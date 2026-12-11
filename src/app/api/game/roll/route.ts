@@ -8,13 +8,14 @@
  * 上下文与正文模型看齐：章纲、本章已发生、最近几轮行动、在场人、地点、关系、角色卡。
  * 不生成叙事、不更新 rollStats（正式行动确认时才落）——支持前端重骰。
  *
- * 入参：{ sagaId, sessionId?, actionType, actionText, target?, isReroll? }
+ * 入参：{ sagaId, sessionId?, actionType, actionText, target?, isReroll?, forcedD100? }
+ * forcedD100 = 玩家按停时前端已掷出的点数；服务端只裁定成功率与结论，绝不重掷。
  * 返回：{ ok, skipped?, d100, tier, label, successRate, reasons, eventGist, stages, stakes, rerollsLeft, rerollMax }
  */
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { arbitrateRoll, computeAdjustments, judgeRoll, type RollStats } from "@/core/game/roll-arbiter";
+import { arbitrateRoll, computeAdjustments, judgeRoll, pickD100, type RollStats } from "@/core/game/roll-arbiter";
 import { sheetBrief } from "@/core/game/background-leverage";
 
 /** 难度档 → 重骰上限（easy=Infinity 序列化用 -1 表示） */
@@ -29,7 +30,7 @@ const NO_ROLL_TYPES = new Set(["option", "observe", "rest", "pass"]);
 
 export async function POST(req: Request) {
   try {
-    const { sagaId, sessionId, actionType, actionText, target, isReroll } = await req.json();
+    const { sagaId, sessionId, actionType, actionText, target, isReroll, forcedD100 } = await req.json();
     if (!sagaId) return NextResponse.json({ error: "缺少 sagaId" }, { status: 400 });
     if (NO_ROLL_TYPES.has(actionType || "")) {
       return NextResponse.json({ ok: true, skipped: true, reason: "日常推进不检定" });
@@ -216,7 +217,8 @@ export async function POST(req: Request) {
 
     // 成功率与事件性上下限都在检定官内部完成（它读的是完整事件，不是身份分类表）
     const finalRate = verdict.finalRate;
-    const d100 = 1 + Math.floor(Math.random() * 100);
+    // 玩家按停时点数已在前台落定，这里必须沿用；否则屏幕上显示的点数与成败判定不是同一次。
+    const d100 = pickD100(forcedD100);
     const judged = judgeRoll(d100, finalRate);
 
     return NextResponse.json({

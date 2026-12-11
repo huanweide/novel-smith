@@ -3,7 +3,7 @@
  * arbitrateRoll 本体走 LLM 不在此测（mock 层收益低）；测动态调整/掷骰判定/状态机。
  */
 import { describe, it, expect } from "vitest";
-import { computeAdjustments, nextRollStats, judgeRoll, rateLabel } from "./roll-arbiter";
+import { computeAdjustments, nextRollStats, judgeRoll, pickD100, rateLabel } from "./roll-arbiter";
 
 describe("computeAdjustments —— 防退化三件套", () => {
   const key = "custom|偷袭老头|";
@@ -88,5 +88,32 @@ describe("rateLabel —— 成功率语义梯度", () => {
     expect(rateLabel(45)).toBe("五五之数偏凶险");
     expect(rateLabel(30)).toBe("希望渺茫");
     expect(rateLabel(10)).toBe("几乎不可能");
+  });
+});
+
+/**
+ * 按停骰子（2026-12-11）：玩家揭开骰盅时点数已经定了，服务端必须沿用，
+ * 不能自己再抽一次——否则屏幕上的 37 和判定用的 82 不是同一次投掷。
+ */
+describe("pickD100 —— 按停后沿用既定点数", () => {
+  it("合法点数原样沿用", () => {
+    expect(pickD100(37)).toBe(37);
+    expect(pickD100(1)).toBe(1);
+    expect(pickD100(100)).toBe(100);
+  });
+
+  it("越界、小数、字符串一律不认，回退到本地掷点", () => {
+    for (const bad of [0, 101, 37.5, "37", null, undefined, NaN]) {
+      const d = pickD100(bad);
+      expect(Number.isInteger(d) && d >= 1 && d <= 100).toBe(true);
+    }
+  });
+
+  it("不传点数时掷出 1-100（同一进程内多次会变，不是常量）", () => {
+    const seen = new Set<number>();
+    for (let i = 0; i < 200; i += 1) seen.add(pickD100());
+    expect(seen.size).toBeGreaterThan(1);
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(1);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(100);
   });
 });

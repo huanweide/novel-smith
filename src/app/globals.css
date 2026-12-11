@@ -1150,6 +1150,15 @@
   font-family: var(--zm-kai); font-size: 12px; letter-spacing: 0.14em;
   color: #8B7C64;
 }
+/* 按停骰子（2026-12-11）：给等待态一个出口，骰面立刻落定，成败随后补上 */
+.dice-stop {
+  margin-top: 2px;
+  border: 1px solid rgba(155, 58, 44, 0.55); border-radius: 999px;
+  padding: 6px 18px; font-family: var(--zm-kai); font-size: 12px; letter-spacing: 0.16em;
+  color: #9B3A2C; background: rgba(155, 58, 44, 0.05);
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.dice-stop:hover { background: var(--zm-zhu, #9B3A2C); color: #F7EEDD; }
 .dice-verdict {
   font-family: var(--zm-song, serif); font-size: 24px; letter-spacing: 0.16em;
   padding: 2px 16px 4px; border: 2px solid currentColor; border-radius: 4px;

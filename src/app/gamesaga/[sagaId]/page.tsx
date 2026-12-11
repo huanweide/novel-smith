@@ -178,6 +178,14 @@ interface TurnRec {
 /** 两段式骰子浮层状态 */
 interface DiceState {
   rolling: boolean;
+  /**
+   * 玩家按停时已经落定的点数（2026-12-11）。
+   * 点数在行动发出那一刻就掷好了，按停只是提前揭晓，不能重新掷——
+   * 否则「按停」就成了再抽一次，胜负由手速决定。
+   */
+  earlyD100?: number | null;
+  /** 裁决官超时：点数已定、成败未定，给「重新裁决」出口，不让玩家对着空骰盅干等 */
+  error?: string;
   result: {
     d100: number;
     label: string;
@@ -557,6 +565,10 @@ function SagaDetailInner() {
     toastInfo("还没有战斗记录——正文里真打起来会自动接入战斗舞台");
   };
   const streamRef = useRef<AbortController | null>(null);
+  /** 本次骰子已掷出的点数：提交时随请求带走，按停只揭晓不重掷 */
+  const earlyD100Ref = useRef<number | null>(null);
+  /** 玩家是否已按停：裁决回来后立刻落定，不再补走动画等待 */
+  const stoppedRef = useRef(false);
   /** 输入法组合态（2026-11-28）：compositionstart→end 之间的 Enter 不是发送键 */
   const composingRef = useRef(false);
   /** 正文滚动容器：生成时不打扰，生成完只跳到新内容的开头 */
@@ -1340,10 +1352,18 @@ function SagaDetailInner() {
   };
 
   // ── 事件裁决（第一段）：/api/game/roll 先判「这件事值不值得投骰」，再给整体走向 ──
-  const doRoll = async (isReroll: boolean) => {
+  const doRoll = async (isReroll: boolean, keepD100 = false) => {
     const p = pendingActionRef.current;
     if (!p) return;
     const startedAt = Date.now();
+    // 点数在行动发出时就定好：按停只是提前揭开骰盅，不改变这一掷。
+    // 服务端也会收到同一个数（forcedD100），屏幕上的点数与成败判定必须是同一次。
+    if (!keepD100) {
+      earlyD100Ref.current = 1 + Math.floor(Math.random() * 100);
+      stoppedRef.current = false;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
     gameAudio.rollStart();
     // 没声音多半是总开关被关了（存本机）——掷骰时提醒一次，别让人对着哑巴界面猜
     if (gameAudio.getMuted() && !mutedHintRef.current) {
@@ -1361,7 +1381,9 @@ function SagaDetailInner() {
           actionText: p.actionText,
           target: p.extra?.target,
           isReroll,
+          forcedD100: earlyD100Ref.current,
         }),
+        signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "掷骰失败");
@@ -1374,13 +1396,14 @@ function SagaDetailInner() {
         await runAction(p.actionType, p.actionText, p.selectedOption, undefined, p.extra, true);
         return;
       }
-      // 滚动动画至少走一小段再定格：请求本身已经耗时，不再死等 1.6 秒
-      // 抛入 + 翻滚一轮就落定：短、脆、快，不让人干等（请求耗时也算进去）
-      const wait = Math.max(620, 950 - (Date.now() - startedAt));
+      // 滚动动画至少走一小段再定格；玩家已经按停就不再补等动画，裁决一到立刻落定。
+      const wait = stoppedRef.current ? 0 : Math.max(620, 950 - (Date.now() - startedAt));
       setTimeout(() => {
         gameAudio.rollReveal(String(data.label || ""));
         setDice({
           rolling: false,
+          earlyD100: null,
+          error: undefined,
           result: {
             d100: data.d100,
             label: data.label,
@@ -1402,10 +1425,39 @@ function SagaDetailInner() {
         toastSuccess("本章已收束——想接着走，点上方「去下一章」");
         return;
       }
+      // 按停之后点数已经落定：无论超时还是失败都留住骰卡，给「重新裁决」出口。
+      // 直接 setDice(null) 会让玩家白按一次，行动还留在待处理里，下一次点什么都会被它挡住。
+      if (stoppedRef.current && earlyD100Ref.current !== null) {
+        setDice({
+          rolling: false,
+          earlyD100: earlyD100Ref.current,
+          error: controller.signal.aborted
+            ? "裁决官没有按时回复。点数已经落定，重新裁决即可看到成败。"
+            : `裁决官没能给出结论：${e.message || "未知原因"}。点数已经落定，重新裁决即可。`,
+          result: null,
+        });
+        return;
+      }
       toastError(e.message || "掷骰失败");
       pendingActionRef.current = null;
       setDice(null);
+    } finally {
+      clearTimeout(timeout);
     }
+  };
+
+  /** 按停骰子：停下动画、揭开已经掷好的点数；成败仍由裁决官核对 */
+  const stopDice = () => {
+    if (!dice?.rolling || earlyD100Ref.current === null) return;
+    stoppedRef.current = true;
+    setDice({ rolling: false, earlyD100: earlyD100Ref.current, error: undefined, result: null });
+  };
+
+  /** 重新裁决：沿用已经落定的点数，不重掷，胜负不由按键时机决定 */
+  const retryRoll = () => {
+    if (earlyD100Ref.current === null) return;
+    setDice({ rolling: false, earlyD100: earlyD100Ref.current, error: undefined, result: null });
+    void doRoll(false, true);
   };
 
   // ── 重骰：消耗次数重掷 ──
@@ -4548,7 +4600,8 @@ function SagaDetailInner() {
               <>
                 <DiceCubes3D rolling d100={0} />
                 <p className="dice-hint">两枚骰子正在骰盘里翻滚……</p>
-                <p className="dice-subhint">十位与个位落定，才揭晓这件事的走向</p>
+                <p className="dice-subhint">点数在投出时已经定下，按停可提前揭晓</p>
+                <button className="dice-stop" onClick={stopDice}>按停骰子</button>
               </>
             ) : dice.result ? (() => {
               const label = dice.result.label;
@@ -4613,7 +4666,18 @@ function SagaDetailInner() {
                   </div>
                 </>
               );
-            })() : null}
+            })() : dice.earlyD100 ? (
+              <>
+                <DiceCubes3D rolling={false} d100={dice.earlyD100} />
+                <p className="dice-hint">两骰已经落定 · {dice.earlyD100 === 100 ? "00 记作 100" : dice.earlyD100}</p>
+                <p className="dice-subhint">
+                  {dice.error ?? "裁决官正在核对这一次的成功率与成败……"}
+                </p>
+                {dice.error ? (
+                  <button className="dice-stop" onClick={retryRoll}>重新裁决</button>
+                ) : null}
+              </>
+            ) : null}
           </div>
         </div>
       )}
