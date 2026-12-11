@@ -45,6 +45,7 @@ import { ChapterExportCompare } from "@/components/game/saga/ChapterExportCompar
 import { Button } from "@/components/ui/button";
 import { LoadingDots } from "@/components/ui/States";
 import { Modal } from "@/components/ui/Modal";
+import { FloatingLayer } from "@/components/ui/floating-layer";
 import { confirmDialog, promptDialog, toastError, toastSuccess, toastInfo, toastSubtle } from "@/components/ui/toast";
 // 事件裁决交给检定官（/api/game/roll）：前端只排除「明显不是事件」的日常推进类型。
 import { gameAudio } from "@/components/game/saga/game-audio";
@@ -3035,7 +3036,7 @@ function SagaDetailInner() {
         </aside>
 
         {showLeftDrawer && (
-          <>
+          <FloatingLayer>
             <div className="zm-mask" onClick={() => setShowLeftDrawer(false)} />
             <div className="zm-drawer">
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--nv-border-2)] px-4 py-2.5">
@@ -3217,7 +3218,7 @@ function SagaDetailInner() {
             )}
           </div>
             </div>
-          </>
+          </FloatingLayer>
         )}
 
         {/* 中栏：版心 */}
@@ -4210,7 +4211,7 @@ function SagaDetailInner() {
 
         {/* 世界推演：单独的一扇窗。关掉时，页面上一点世界态都不剩。 */}
         {showPushDrawer && (
-          <>
+          <FloatingLayer>
             <div className="zm-mask" onClick={() => setShowPushDrawer(false)} />
             <div className="zm-drawer right wide">
               <WorldPushPanel
@@ -4222,11 +4223,11 @@ function SagaDetailInner() {
                 onClose={() => setShowPushDrawer(false)}
               />
             </div>
-          </>
+          </FloatingLayer>
         )}
 
         {showRightDrawer && (
-          <>
+          <FloatingLayer>
             <div className="zm-mask" onClick={() => setShowRightDrawer(false)} />
             <div className="zm-drawer right">
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--nv-border-2)] px-4 py-2.5">
@@ -4506,7 +4507,7 @@ function SagaDetailInner() {
             )}
           </div>
             </div>
-          </>
+          </FloatingLayer>
         )}
       </div>
 

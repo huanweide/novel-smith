@@ -15,6 +15,7 @@
  * 两者互不覆盖：叙事文风管「整本书怎么写」，战斗笔法管「打起来怎么打」。
  */
 import { useEffect, useMemo, useState } from "react";
+import { FloatingLayer } from "@/components/ui/floating-layer";
 import { STYLE_TEMPLATES, getTemplate } from "@/core/templates";
 import {
   NARRATIVE_STYLE_LAYERS,
@@ -333,7 +334,7 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
   const combatApplied = buildCombatBlocks(cfg, STYLE_CHANNELS).applied;
 
   return (
-    <>
+    <FloatingLayer>
       <div className="zm-mask" onClick={onClose} />
       <div className="zm-drawer right" style={{ width: "min(580px, 94vw)" }}>
         <div className="zc-head">
@@ -916,6 +917,6 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
           )}
         </div>
       </div>
-    </>
+    </FloatingLayer>
   );
 }

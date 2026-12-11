@@ -10,6 +10,7 @@
  *      不黑箱。人设在人物卡里改，这里只提示去哪改。
  */
 import { useEffect, useState } from "react";
+import { FloatingLayer } from "@/components/ui/floating-layer";
 import {
   DEFAULT_CHAT_VOICE_RULES, buildPersonaBlock,
 } from "@/core/game/role-voice";
@@ -90,7 +91,7 @@ export function VoicePromptPanel({ open, sessionId, sagaId, sheets: sheetsProp, 
   ].join("\n");
 
   return (
-    <>
+    <FloatingLayer>
       <div className="zm-mask" onClick={onClose} />
       <div className="zm-drawer right" style={{ width: "min(520px, 92vw)" }}>
         <div className="zc-head">
@@ -139,6 +140,6 @@ export function VoicePromptPanel({ open, sessionId, sagaId, sheets: sheetsProp, 
           </div>
         </div>
       </div>
-    </>
+    </FloatingLayer>
   );
 }

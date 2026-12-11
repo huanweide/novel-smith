@@ -4216,7 +4216,13 @@ main.zm-col > * { flex-shrink: 0; }
   color: var(--zm-ink); letter-spacing: 0.04em; white-space: nowrap;
   box-shadow: none; transition: border-color .18s, background .18s, color .18s;
   cursor: pointer;
+  /* 2026-12-12：这一排是「下拉框 + 按钮」混排，默认 shrink:1 会把 select
+     压到比文字还窄，原生下拉的文本与箭头叠在一起（真机截图「跑团检:定」）。
+     顶栏控件只允许整体换行，不允许各自被压扁。 */
+  flex-shrink: 0;
 }
+/* select 自带箭头占位，比按钮更需要宽度；过窄时截断而不是挤压 */
+select.zm-topctl { max-width: 220px; text-overflow: ellipsis; }
 .zm-topctl:hover { border-color: rgba(155, 58, 44, 0.45); color: var(--zm-ink); }
 .zm-topctl-on {
   background: var(--nv-creative-soft); color: var(--nv-creative);
