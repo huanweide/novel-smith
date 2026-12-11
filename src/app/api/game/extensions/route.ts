@@ -22,6 +22,7 @@ import { prisma } from "@/lib/prisma";
 import { addDeclaredFact, removeDeclaredFact } from "@/core/game/declare-fact";
 import { addGoal, removeGoal, toggleGoalDone } from "@/core/game/goals";
 import { parseExtensions, serializeExtensions, mergeExtensions } from "@/core/game/session-extensions";
+import { normalizeGameStyle } from "@/core/game/style-channels";
 import { classifyError } from "@/lib/api-error";
 
 async function loadSession(sessionId: string) {
@@ -78,6 +79,16 @@ export async function POST(req: NextRequest) {
         // 玩家自定义的说话方式/叙事语气提示词；空串＝清掉、回落默认。
         // 空串也要传（mergeExtensions 会覆盖成 ""，serialize 阶段丢掉＝清回落默认）
         patch = { voicePrompt: String(body?.text ?? "").trim().slice(0, 1200) };
+        break;
+      }
+      case "setGameStyle": {
+        /**
+         * 攻防文风（2026-12-11）。整份覆盖，不按键合并——
+         * 玩家在面板里可能同时清掉「攻」又改了「防」，按键合并会留下他明确删掉的那段。
+         * normalizeGameStyle 负责白名单 + 单段 300 字 + 总量 1200 字，空对象即清空。
+         */
+        const cfg = normalizeGameStyle(body?.style);
+        patch = { gameStyle: cfg as Record<string, string> };
         break;
       }
       case "addFact": {

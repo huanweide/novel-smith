@@ -29,6 +29,7 @@ import { RollTracePanel } from "@/components/game/saga/RollTracePanel";
 import { ChatCenter } from "@/components/game/saga/ChatCenter";
 import { SocialPanel } from "@/components/game/saga/SocialPanel";
 import { VoicePromptPanel } from "@/components/game/saga/VoicePromptPanel";
+import { GameStylePanel } from "@/components/game/saga/GameStylePanel";
 import { StoryWorkbench } from "@/components/game/saga/StoryWorkbench";
 import { CausalityDrawerPanel } from "@/components/game/saga/CausalityDrawerPanel";
 import { WorldWorkbench } from "@/components/game/saga/WorldWorkbench";
@@ -616,6 +617,13 @@ function SagaDetailInner() {
   const [showSocial, setShowSocial] = useState(false);
   // 说话方式 / 叙事语气：玩家可自定义，默认=我们的规则+那个人的人设
   const [showVoice, setShowVoice] = useState(false);
+  /**
+   * 攻防文风（2026-12-11）：四条通道的笔法。
+   * styleApplied 是引擎**真的拼进提示词**的那几段（SSE 回报），用来做监测显示——
+   * 不按配置猜：配置有、拼丢了才是真故障，界面必须看得出来。
+   */
+  const [showStyle, setShowStyle] = useState(false);
+  const [styleApplied, setStyleApplied] = useState<string[]>([]);
   const [socialWith, setSocialWith] = useState<string | undefined>(undefined);
 
   // 未读徽标：书口那个红点要真，不能靠"感觉有消息"。
@@ -1109,6 +1117,8 @@ function SagaDetailInner() {
     let buffer = "";
     let streamedText = "";
     let done: any = null;
+    // 新一轮开始先清掉上一轮的文风回报：留着旧值，等于屏幕上说「本轮用了攻防」而其实没有
+    setStyleApplied([]);
     while (true) {
       const { done: eof, value } = await reader.read();
       if (eof) break;
@@ -1125,6 +1135,9 @@ function SagaDetailInner() {
             scanGameMarks(event.content || "");
           } else if (event.type === "roll") {
             setRollInfo({ d100: event.d100, label: event.label, successRate: event.successRate, reasons: event.reasons });
+          } else if (event.type === "style") {
+            // 引擎回报「真的拼进去了」的通道（不是配置回显）
+            setStyleApplied(Array.isArray(event.channels) ? event.channels : []);
           } else if (event.type === "start_done" || event.type === "game_done") {
             done = event;
           } else if (event.type === "error") {
@@ -3392,8 +3405,27 @@ function SagaDetailInner() {
                       : status === "idle" && sessionEnded
                         ? "本章已收束（会话已结束）· 这本书还没完"
                         : saga.narrativeMode === "god" ? "上帝视角 · 目送" : saga.narrativeMode === "third" ? "小说镜头 · 旁观" : "沉浸扮演 · 在此"}
+                    {styleApplied.length > 0 && (
+                      <span
+                        className="ml-2 text-[10px] tracking-[0.12em] text-[var(--nv-text-tertiary)]"
+                        title="引擎本轮真的拼进提示词的文风通道"
+                      >
+                        文风 · {styleApplied.map((c) => (c === "attack" ? "攻" : c === "defense" ? "守" : c === "dialogue" ? "对话" : "正文")).join(" / ")}
+                      </span>
+                    )}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  {/* 自定义文风（2026-12-11）：攻 / 守 / 对话 / 正文四条笔法通道。
+                      攻防的落点是战斗推演那条独立链路——以前那里连 voicePrompt 都不读。 */}
+                  <Button
+                    onClick={() => setShowStyle(true)}
+                    className={`btn-ghost h-8 rounded-lg px-3.5 text-[13px] inline-flex items-center gap-1.5${showStyle ? " text-[var(--nv-creative)]" : ""}`}
+                    title="自定义文风：攻防、对话、正文的笔法"
+                    aria-expanded={showStyle}
+                  >
+                    <Icon name="palette" size={14} className="shrink-0" />
+                    自定义
+                  </Button>
                   {/* 阅读设置（第 23 项）：一颗「字」，开三档字号 / 三档行距。
                       只改正文排版，不动任何剧情逻辑；关掉即恢复默认。 */}
                   <div className="relative">
@@ -4711,6 +4743,14 @@ function SagaDetailInner() {
         sessionId={sessionId ?? ""}
         sagaId={sagaId}
         onClose={() => setShowVoice(false)}
+      />
+
+      {/* 自定义文风：叙事文风走小说模式同一份配置（模板/层级/工坊/笔记），战斗笔法管攻防 */}
+      <GameStylePanel
+        open={showStyle}
+        sessionId={sessionId ?? ""}
+        projectId={saga?.projectId ?? null}
+        onClose={() => setShowStyle(false)}
       />
 
       <PersonPanel

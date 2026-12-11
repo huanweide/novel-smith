@@ -28,6 +28,8 @@ import { validateStateProposal } from "./state-proposal";
 import { extractCausalitySeeds, markSeedTriggered, mergeSeeds } from "./causality-ledger";
 import { addDeclaredFact } from "./declare-fact";
 import { causalityOnly, EXT_CAPS, parseExtensions, serializeExtensions, mergeExtensions, inheritCrossChapterMemory } from "./session-extensions";
+import { buildStyleBlocks, channelsForAction, normalizeGameStyle } from "./style-channels";
+import { injectNarrativeStyle, narrativeStyleFromConfig } from "./narrative-style";
 // 自由模式三件套：动词表 / 好感账 / 拾取门槛
 import { BASE_VERBS, inferVerb } from "./verbs";
 // 世界层（2026-11-15）：真实时钟 / 地点账 / 后果三行。三件都是逻辑事，不含世界常识。
@@ -1180,6 +1182,12 @@ export async function* processGameTurn(input: GameActionInput, signal?: AbortSig
   label?: string;
   successRate?: number;
   reasons?: string[];
+  /** 文风监测（2026-12-11）：本轮**真的拼进提示词**的通道，不是配置回显 */
+  channels?: string[];
+  /** 叙事文风（小说模式移植）落在哪一档、几块、几字——0 块＝没设 */
+  narrativeLayer?: string;
+  narrativeBlocks?: number;
+  narrativeChars?: number;
   /** 尝试律回执：本轮结果档位与说明（未定＝没结算，界面须明确显示） */
   attemptOutcome?: string;
   attemptLabel?: string;
@@ -1265,6 +1273,12 @@ async function* runLockedTurn(
   label?: string;
   successRate?: number;
   reasons?: string[];
+  /** 文风监测（2026-12-11）：本轮**真的拼进提示词**的通道，不是配置回显 */
+  channels?: string[];
+  /** 叙事文风（小说模式移植）落在哪一档、几块、几字——0 块＝没设 */
+  narrativeLayer?: string;
+  narrativeBlocks?: number;
+  narrativeChars?: number;
   /** 尝试律回执：本轮结果档位与说明（未定＝没结算，界面须明确显示） */
   attemptOutcome?: string;
   attemptLabel?: string;
@@ -1414,8 +1428,18 @@ async function* runLockedTurn(
   const voiceBlock = buildNarrationVoiceBlock(
     typeof extNow.voicePrompt === "string" ? extNow.voicePrompt : ""
   );
+  /**
+   * 攻防文风（2026-12-11）：按本轮行动类型挑通道注入。
+   *
+   * 为什么不并进 voiceBlock：voice 是「怎么说话」，style 是「怎么描写」。
+   * 混成一段之后，玩家改「打斗要写实一点」会把说话方式也一起顶掉。
+   * 战斗一定攻防两段同时带——一轮里双方各出手一次，攻与防是同时发生的两类描写。
+   */
+  const styleCfg = normalizeGameStyle(extNow.gameStyle);
+  const styleChannels = channelsForAction(input.actionType || "custom", input.actionText || "");
+  const styleBlock = buildStyleBlocks(styleCfg, styleChannels);
   const basePrompt = personaBlock ? `${personaBlock}\n\n${buildGameSystemPrompt(ctx)}` : buildGameSystemPrompt(ctx);
-  const systemPrompt = voiceBlock ? `${basePrompt}\n\n${voiceBlock}` : basePrompt;
+  let systemPrompt = voiceBlock ? `${basePrompt}\n\n${voiceBlock}` : basePrompt;
   // 阿游 P1-1：从上一轮 states 取出所选选项文本，让 prompt 显式承接分支
   let selectedOptionText: string | undefined;
   if (input.selectedOption != null && session.states.length > 0) {
@@ -1682,18 +1706,70 @@ async function* runLockedTurn(
       : describeMarkHint(markHere, { place: normalizePlaces(extSnapshot.places).current })
     : "";
 
-  const userPrompt = personaAnchor + userPromptBase + rollBlock + (inspectTurn?.block || "") +
+  /**
+   * 叙事文风（小说模式移植，2026-12-11）。
+   *
+   * 数据源就是小说模式那一份：`Project.llmConfig` 里的 styleTemplateId /
+   * customStyleNotes / customForbiddenPatterns / styleInjectionLayer。
+   * 游戏模式不另存、不另设概念——工坊套用、模板、层级在小说模式怎么改，这里就怎么生效。
+   *
+   * 层级按酒馆 depth 语义落到两条消息上（system / 本轮 action），
+   * 不硬套 PromptContext.forcedLore：游戏模式的提示词不是它拼的，套了就是改了个没人读的对象。
+   * 没有 projectId 的世界＝读不到配置＝不注入，也不报错。
+   */
+  let narrativeInfo: ReturnType<typeof injectNarrativeStyle> | null = null;
+  let finalSystemPrompt = systemPrompt;
+  let narrativeAction = personaAnchor + userPromptBase + rollBlock + (inspectTurn?.block || "") +
     (markHint
       ? `\n\n【可观察事实｜只许这样写】${markHint}\n（不许写"你被通缉了""有人要害你""赏格"这类结论，也不要解释是谁干的。只写你看见的这几件事——要不要停下来看，是玩家自己的选择。）`
       : "");
+  if (session.sagaId) {
+    const styleRow = await prisma.gameSaga
+      .findUnique({ where: { id: session.sagaId }, select: { projectId: true } })
+      .catch(() => null);
+    if (styleRow?.projectId) {
+      const proj = await prisma.project
+        .findUnique({ where: { id: styleRow.projectId }, select: { llmConfig: true } })
+        .catch(() => null);
+      const injected = injectNarrativeStyle(
+        { system: systemPrompt, action: narrativeAction },
+        narrativeStyleFromConfig((proj?.llmConfig || {}) as Record<string, unknown>),
+      );
+      if (injected.blocks > 0) {
+        finalSystemPrompt = injected.system;
+        narrativeAction = injected.action;
+        narrativeInfo = injected;
+      }
+    }
+  }
+
+  /**
+   * 攻防笔法始终放在最后：它比总体文风更具体，离生成最近。
+   * 真机教训（尝试律那条）：模型会整块忽略长 system prompt 的尾随段。
+   */
+  const userPrompt = narrativeAction + (styleBlock.text ? `\n\n${styleBlock.text}` : "");
+
+  /**
+   * 监测（2026-12-11）：把**真的拼进去了**的通道与层级报给前端。
+   * 报 applied 而不是配置——配置里有、拼的时候被预算截掉，那是真故障；
+   * 界面若照配置回显「已注入」，等于帮着一起骗人。
+   */
+  if (styleBlock.applied.length || narrativeInfo) {
+    yield {
+      type: "style",
+      channels: styleBlock.applied,
+      narrativeLayer: narrativeInfo?.layer,
+      narrativeBlocks: narrativeInfo?.blocks,
+      narrativeChars: narrativeInfo?.chars,
+    };
+  }
 
   // 3. 获取 LLM 配置并创建客户端
   const llmConfig = await getEffectiveConfig();
   const client = createLLMClient(llmConfig);
-
   // 4. 流式生成
   const messages = [
-    { role: "system" as const, content: systemPrompt },
+    { role: "system" as const, content: finalSystemPrompt },
     { role: "user" as const, content: userPrompt },
   ];
 
@@ -3711,6 +3787,8 @@ export async function* processGameStart(
   let sagaSynopsis = "";
   let sagaChapterIndex = 0;
   let sagaChapterCount = 1;
+  /** 开场也要吃小说模式的文风配置（模板/笔记/层级），projectId 出 if 块要用 */
+  let sagaProjectId = "";
 
   if (isSaga) {
     const [chapter, saga] = await Promise.all([
@@ -3722,6 +3800,7 @@ export async function* processGameStart(
       return;
     }
     sagaPlayAs = { playAsCharacterId: saga.playAsCharacterId, playAsName: saga.playAsName };
+    sagaProjectId = saga.projectId || "";
     sagaNarrativeMode = effectiveNarrativeMode(
       ((saga as any).narrativeMode || "first") as "first" | "third" | "god",
       !!(saga as any).ensemble,
@@ -3937,9 +4016,12 @@ export async function* processGameStart(
     : chapterOutline
       ? `【开始游戏】根据章纲，为本章写一个开场。从"${chapterOutline.slice(0, 80)}..."开始，生成精彩的入场叙事。记住在叙事结束后给出 3-4 个编号选项。`
       : `【开始游戏】为本章写一个精彩的开场。描述场景、氛围和角色的初始状态，然后给出 3-4 个编号选项。`;
-  const userPrompt = sagaNarrativeMode === "god"
+  // 开场也算正文：玩家设了「正文叙事」笔法，第一段就该按他的写法写。
+  // 同正文链路，钉在 user 消息末尾（长 system 的尾随段会被整块忽略）。
+  const openingStyleText = buildStyleBlocks(normalizeGameStyle(openingCarriedExt?.gameStyle), ["narrative"]).text;
+  const userPrompt = (sagaNarrativeMode === "god"
     ? `${userPromptBase}\n\n（上帝视角：开场用全知群像写，不设「你」；给出的 3-4 个编号选项要写成「接下来可以怎么编排」的方向，例如：把镜头切到某人／让某事发生／同时推进两条线。）`
-    : userPromptBase;
+    : userPromptBase) + (openingStyleText ? `\n\n${openingStyleText}` : "");
 
   // 视角契约（三档）：first/third 需要扮演者；god 不扮演任何人，注入导演契约
   let personaName: string | null = null;
@@ -4003,11 +4085,30 @@ export async function* processGameStart(
   }`;
 
   // 4. 调用 LLM（流式，逐 token 产出）
+  /**
+   * 叙事文风（小说模式移植，2026-12-11）：开场也吃 Project.llmConfig 那一份，
+   * 层级照酒馆 depth 语义落到 system 或本轮 action。读不到项目＝不注入。
+   */
+  let openingSystem = systemPrompt;
+  let openingUserFinal = finalUserPrompt;
+  if (sagaProjectId) {
+    const proj = await prisma.project
+      .findUnique({ where: { id: sagaProjectId }, select: { llmConfig: true } })
+      .catch(() => null);
+    const inj = injectNarrativeStyle(
+      { system: systemPrompt, action: finalUserPrompt },
+      narrativeStyleFromConfig((proj?.llmConfig || {}) as Record<string, unknown>),
+    );
+    if (inj.blocks > 0) {
+      openingSystem = inj.system;
+      openingUserFinal = inj.action;
+    }
+  }
   const llmConfig = await getEffectiveConfig();
   const client = createLLMClient(llmConfig);
   const messages = [
-    { role: "system" as const, content: systemPrompt },
-    { role: "user" as const, content: finalUserPrompt },
+    { role: "system" as const, content: openingSystem },
+    { role: "user" as const, content: openingUserFinal },
   ];
 
   let fullResponse = "";

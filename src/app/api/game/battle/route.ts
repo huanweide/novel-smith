@@ -18,10 +18,41 @@ import type { BattleMove, BattleNewcomer, BattleRecord, BattleRound, BattleSide 
 import { mergeBattleNarrative } from "@/core/game/battle-narrative";
 import { combatConstraint } from "@/core/game/combat";
 import { buildPostBattleOptions } from "@/core/game/fallback-options";
+import { parseExtensions } from "@/core/game/session-extensions";
+import { buildStyleBlocks, normalizeGameStyle } from "@/core/game/style-channels";
 
 export const maxDuration = 120;
 
 type Sheet = Record<string, any>;
+
+/**
+ * 攻防文风（2026-12-11）。
+ *
+ * 为什么非得在这里单独读一次：战斗推演有自己的 system prompt，
+ * 正文链路的 `buildGameSystemPrompt` 一个字都不进来——玩家在「自定义」里
+ * 写的「打斗要写实」以前永远到不了这里。这就是「设了没处用」的静默失效。
+ *
+ * 读本场绑定的会话；读不到就当没设（宁可不注入，也不拿错会话的偏好乱改笔法）。
+ * 攻与防**同时**注入：一轮交锋里双方各出手一次，防守方与进攻方都在这一轮里。
+ */
+async function battleStyleBlock(sessionId?: string | null): Promise<string> {
+  if (!sessionId) return "";
+  const row = await prisma.gameSession
+    .findUnique({ where: { id: sessionId }, select: { extensions: true } })
+    .catch(() => null);
+  if (!row) return "";
+  const cfg = normalizeGameStyle(parseExtensions(row.extensions).gameStyle);
+  return buildStyleBlocks(cfg, ["attack", "defense"]).text;
+}
+
+/**
+ * 文风钉在**用户消息末尾**。
+ * 真机教训（尝试律那条）：模型会整块忽略长 system prompt 里的尾随段，
+ * 所以结构指令与笔法指令都放本轮 user 消息的最后——离生成最近。
+ */
+function withBattleStyle(prompt: string, style: string): string {
+  return style ? `${prompt}\n\n${style}` : prompt;
+}
 
 function cleanNames(v: unknown): string[] {
   return Array.from(
@@ -143,7 +174,7 @@ ${sheetText}
 【只输出这个 JSON】
 { "narration": "停手这一轮的正文（2-4段）", "result": "一句话停手结果（例如：双方停手，未分胜负，各自退开）", "moves": [] }`;
 
-  const raw = await completeText(system, prompt, { maxTokens: 1200, temperature: 0.8, json: true });
+  const raw = await completeText(system, withBattleStyle(prompt, await battleStyleBlock(battle.sessionId)), { maxTokens: 1200, temperature: 0.8, json: true });
   const parsed = JSON.parse(stripJson(raw));
   const narration = String(parsed?.narration || "").trim().slice(0, 2200);
   if (!narration) return null;
@@ -383,7 +414,7 @@ ${battle.mode === "spar"
   "newParticipants": [ { "name": "有名字的新突袭者", "side": "left|right", "reason": "为什么出手" } ]
 }`;
 
-    const raw = await completeText(system, prompt, { maxTokens: 1800, temperature: 0.85, json: true });
+    const raw = await completeText(system, withBattleStyle(prompt, await battleStyleBlock(battle.sessionId)), { maxTokens: 1800, temperature: 0.85, json: true });
     let parsed: any;
     try {
       parsed = JSON.parse(stripJson(raw));

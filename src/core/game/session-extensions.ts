@@ -18,6 +18,7 @@
 import type { CausalitySeed, CausalityType, DeclaredFact, PlayerGoal } from "./types";
 import type { FamilyLedger } from "./narrative/types";
 import { CAUSALITY_TYPES } from "./causality-ledger";
+import { isGameStyleEmpty, normalizeGameStyle } from "./style-channels";
 import { normalizeClock, type WorldClock } from "./world-clock";
 import { normalizeAssets, type PlaceAsset } from "./world-places";
 import { normalizePlaces, type PlaceState } from "./place-ledger";
@@ -143,6 +144,15 @@ export interface GameExtensions {
    * 空＝完全用默认；写了就追加到默认之后，角色人设始终在、不被覆盖。
    */
   voicePrompt?: string;
+  /**
+   * 攻防文风（2026-12-11）：四条通道各一段自定义笔法。
+   *
+   * 与 voicePrompt 的分工：voicePrompt 管「怎么说话」，这里管「怎么描写」——
+   * 战斗推演走的是独立链路（/api/game/battle），voicePrompt 到不了那里，
+   * 所以攻/防两段必须单独存、单独注入，否则界面上设了等于没设。
+   * 形状：{ narrative?: string; attack?: string; defense?: string; dialogue?: string }
+   */
+  gameStyle?: Record<string, string>;
   /**
    * NPC 经历流（2026-11-23）：他经历过什么、谁对谁做了什么、谁知道。
    *
@@ -377,6 +387,10 @@ export function parseExtensions(raw: unknown): GameExtensions {
   if (Object.prototype.hasOwnProperty.call(obj, "voicePrompt")) {
     const v = toStr((obj as any).voicePrompt, 1200);
     if (v) out.voicePrompt = v;
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, "gameStyle")) {
+    const gs = normalizeGameStyle((obj as any).gameStyle);
+    if (!isGameStyleEmpty(gs)) out.gameStyle = gs as Record<string, string>;
   }
   if (Object.prototype.hasOwnProperty.call(obj, "overflow")) {
     out.overflow = normalizeOverflow((obj as any).overflow);
@@ -641,6 +655,8 @@ export function serializeExtensions(ext: GameExtensions): GameExtensions {
   }
   const vp = toStr(ext.voicePrompt, 1200);
   if (vp) out.voicePrompt = vp;
+  const gs = normalizeGameStyle(ext.gameStyle);
+  if (!isGameStyleEmpty(gs)) out.gameStyle = gs as Record<string, string>;
   return out;
 }
 
@@ -702,6 +718,8 @@ export function inheritCrossChapterMemory(raw: unknown): Partial<GameExtensions>
     declaredFacts: ext.declaredFacts || [],
     // 玩家写的说话方式/叙事语气是全局偏好，必须跟着走
     ...(ext.voicePrompt ? { voicePrompt: ext.voicePrompt } : {}),
+    // 攻防文风同理：换章之后「打斗要怎么写」不该被重置（真机换章即丢过一次）
+    ...(!isGameStyleEmpty(ext.gameStyle) ? { gameStyle: ext.gameStyle } : {}),
     // 世界发生过的事（宗门被屠这种）跨章仍该被角色记得
     worldEvents: tail(ext.worldEvents, 60),
     ...(ext.itemRumors?.length ? { itemRumors: tail(ext.itemRumors, 8) } : {}),
