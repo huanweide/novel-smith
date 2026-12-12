@@ -1,0 +1,63 @@
+# GitHub Pages 自动部署 —— 产品本体静态界面预览 + 官网
+#
+# 发布内容：
+#   /        产品界面静态预览（demo/public：首页 / 小说工作台 / 游戏本 / 传音，纯静态、内置示例）
+#   /site/   产品官网（docs/site）
+#
+# 定位：给访客「不安装就能点一点界面」的预览。不调 AI、不写数据库、不收集输入；
+#       完整写作与生成能力请下载桌面版或本地运行。
+#
+# 触发策略：只在预览/官网内容变动时重建发布。
+
+name: Deploy Pages (Static Preview + Site)
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - "demo/public/**"
+      - "docs/site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+# Pages 官方要求：id-token 用于签发部署令牌，pages 用于写 Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时间只跑一次部署
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+        with:
+          # 首次运行时仓库还没建 Pages 站点，默认 enablement=false 会报 404；
+          # 打开后由本 action 自动把 Pages 启用为 GitHub Actions 构建模式。
+          enablement: true
+
+      # 把自包含官网复制进发布目录，线上地址 /site/
+      - name: Bundle landing site
+        run: |
+          mkdir -p demo/public/site
+          cp -r docs/site/. demo/public/site/
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: demo/public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

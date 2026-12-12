@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · aixiaoshuojia.cn</title>
+<style>
+  :root { --canvas: #0b1220; --canvas-ink: #7d899c; --canvas-ink-strong: #e6ebf5; --canvas-panel: rgba(20,30,50,.94); --canvas-line: rgba(148,163,184,.18); }
+  :root {
+    /* 取值来源：站点 :root 变量 + 样式表（首屏为 SPA，抓图为空，故以代码值为准） */
+    --taste-void:   #020617;   /* 页底 */
+    --taste-deep:   #0f172a;   /* 深面/侧栏 */
+    --taste-card:   #1e293b;   /* 卡片 */
+    --taste-line:   #334155;   /* 1px 边线 */
+    --taste-ink:    #f8fafc;
+    --taste-ink-2:  #94a3b8;
+    --taste-ink-3:  #64748b;
+    --taste-primary:#8b5cf6;   /* 紫 */
+    --taste-primary-dark:#7c3aed;
+    --taste-secondary:#06b6d4; /* 青 */
+    --taste-sans: "Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    --taste-serif: "Noto Serif SC","Songti SC",serif;
+    --taste-mono: ui-monospace,"Cascadia Mono",Consolas,monospace;
+    --taste-radius: 12px;
+    --taste-ease: cubic-bezier(.4,0,.2,1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · aixiaoshuojia.cn（云笔 AI 小说写作助手）
+Source:   https://aixiaoshuojia.cn/ · 2026-12-12（SPA 首屏抓图为空，数值取自其 :root 与样式表 = 代码优先）
+Feels:    深海军蓝的夜，紫到青的一道光；卡片是磨砂的板，字小、行紧、按钮会发光
+Rules:    - 底 #020617，深面 #0f172a，卡片 #1e293b，1px 边线 #334155；文字 #f8fafc / #94a3b8 / #64748b
+          - 主色 #8b5cf6（hover #7c3aed），辅色 #06b6d4；渐变只出现在主按钮与标题关键词上
+          - 正文 14/22，微标签 11–12px 加 0.02em 字距；标题 600–700，不用衬线
+          - 圆角 12（卡片）/ 9999（胶囊）；阴影是紫光晕，不是灰投影
+          - 过渡 150–200ms cubic-bezier(.4,0,.2,1)，只改颜色与透明度
+Swaps:    Noto Sans SC 本机可能缺 → 系统中文字体栈；Noto Serif SC 仅用于少量引用
+Avoid:    纯黑 #000、白色大标题、灰投影、超过 2 个强调色、>16px 的正文
+-->
+
+<template id="palette" data-name="Palette · 夜底、磨砂板、紫与青" data-w="680">
+  <style>
+    :host { display:block; background:var(--taste-void); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .wrap { padding:24px; }
+    .strip { display:flex; height:96px; border-radius:10px; overflow:hidden; border:1px solid var(--taste-line); }
+    .keys { display:grid; grid-template-columns:repeat(3,1fr); gap:12px 16px; margin-top:18px; }
+    .k { font:400 12px/17px var(--taste-mono); display:grid; grid-template-columns:10px 1fr; gap:8px; }
+    .k i { width:10px; height:10px; border-radius:3px; margin-top:3px; border:1px solid rgba(255,255,255,.14); }
+    .k b { font-weight:400; }
+    .k span { display:block; color:var(--taste-ink-2); font-family:var(--taste-sans); font-size:11.5px; }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:44;background:#020617"></div>
+      <div style="flex:20;background:#0f172a"></div>
+      <div style="flex:16;background:#1e293b"></div>
+      <div style="flex:7;background:#8b5cf6"></div>
+      <div style="flex:5;background:#06b6d4"></div>
+      <div style="flex:4;background:#94a3b8"></div>
+      <div style="flex:4;background:#334155"></div>
+    </div>
+    <div class="keys">
+      <div class="k"><i style="background:#020617"></i><div><b>#020617</b><span>页底 · 44%</span></div></div>
+      <div class="k"><i style="background:#0f172a"></i><div><b>#0f172a</b><span>深面/侧栏 · 20%</span></div></div>
+      <div class="k"><i style="background:#1e293b"></i><div><b>#1e293b</b><span>卡片 · 16%</span></div></div>
+      <div class="k"><i style="background:#8b5cf6"></i><div><b>#8b5cf6</b><span>主操作/渐变起点 · 7%</span></div></div>
+      <div class="k"><i style="background:#06b6d4"></i><div><b>#06b6d4</b><span>辅色/渐变终点 · 5%</span></div></div>
+      <div class="k"><i style="background:#94a3b8"></i><div><b>#94a3b8</b><span>次级文字 · 4%</span></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · 一个思源黑，一个等宽" data-w="620">
+  <style>
+    :host { display:block; background:var(--taste-void); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .wrap { padding:24px; }
+    .aa { font:700 64px/1 var(--taste-sans); letter-spacing:-.02em; }
+    .row { display:flex; justify-content:space-between; align-items:baseline; padding:10px 0; border-top:1px solid var(--taste-line); font-size:13px; }
+    .row span:last-child { color:var(--taste-ink-3); font:400 11px/1 var(--taste-mono); }
+    .meta { color:var(--taste-ink-2); font-size:12px; margin-top:14px; }
+  </style>
+  <div class="wrap">
+    <div class="aa">Aa</div>
+    <div class="meta" style="margin:10px 0 14px">Noto Sans SC · 400 / 500 / 700 · 标题进 700，正文 400</div>
+    <div class="row"><span>正文 14/22 · 0 · 400</span><span>body</span></div>
+    <div class="row"><span>微标签 11/16 · 0.02em · 500 大写</span><span>label</span></div>
+    <div class="row" style="font-family:var(--taste-mono)"><span>0123456789 · ui-monospace</span><span>num</span></div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · 从 hero 到标签" data-w="720">
+  <style>
+    :host { display:block; background:var(--taste-void); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .wrap { padding:24px; }
+    .l { display:grid; grid-template-columns:1fr auto; gap:14px; align-items:baseline; padding:8px 0; border-bottom:1px dashed rgba(148,163,184,.14); }
+    .l small { color:var(--taste-ink-3); font:400 10.5px/1 var(--taste-mono); white-space:nowrap; }
+    .h1 { font:700 40px/1.2 var(--taste-sans); letter-spacing:-.02em; }
+    .h2 { font:700 28px/1.3 var(--taste-sans); }
+    .h3 { font:600 20px/1.4 var(--taste-sans); }
+    .lead { font:400 16px/1.7 var(--taste-sans); color:var(--taste-ink-2); }
+    .body { font:400 14px/1.6 var(--taste-sans); color:var(--taste-ink-2); }
+    .tag { font:500 11px/1.4 var(--taste-sans); letter-spacing:.02em; color:var(--taste-ink-3); text-transform:uppercase; }
+  </style>
+  <div class="wrap">
+    <div class="l"><span class="h1">先造一个世界</span><small>hero · 700 · 40/48 · -.02em</small></div>
+    <div class="l"><span class="h2">六大核心能力</span><small>h2 · 700 · 28/36</small></div>
+    <div class="l"><span class="h3">AI 智能续写</span><small>h3 · 600 · 20/28</small></div>
+    <div class="l"><span class="lead">基于你的文风与设定，自动生成后续内容。</span><small>lead · 400 · 16/27</small></div>
+    <div class="l"><span class="body">每段 300 字，保持人物语气与视角；可一键换成古风或冷叙事。</span><small>body · 400 · 14/22</small></div>
+    <div class="l"><span class="tag">2000+ 模板</span><small>label · 500 · 11/16 · .02em</small></div>
+  </div>
+</template>
+
+<template id="signature" data-name="Signature · 紫到青的光从标题走到按钮" data-w="880" data-h="470">
+  <style>
+    :host { display:block; background:var(--taste-void); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .stage { position:relative; height:100%; padding:34px 36px; overflow:hidden; }
+    .glow { position:absolute; inset:-30% -20% auto; height:420px; background:radial-gradient(52% 62% at 22% 18%, rgba(139,92,246,.34), transparent 70%), radial-gradient(46% 58% at 78% 6%, rgba(6,182,212,.22), transparent 72%); filter:blur(2px); }
+    .grid { position:absolute; inset:0; background-image:linear-gradient(rgba(148,163,184,.07) 1px, transparent 1px),linear-gradient(90deg, rgba(148,163,184,.07) 1px, transparent 1px); background-size:44px 44px; mask-image:radial-gradient(70% 60% at 30% 20%, #000 0%, transparent 78%); }
+    .content { position:relative; }
+    .pill { display:inline-flex; align-items:center; gap:7px; padding:5px 11px; border:1px solid rgba(139,92,246,.42); border-radius:9999px; background:rgba(139,92,246,.12); font:500 11.5px/1.4 var(--taste-sans); letter-spacing:.02em; color:#c4b5fd; }
+    .dot { width:5px; height:5px; border-radius:50%; background:#06b6d4; box-shadow:0 0 8px #06b6d4; }
+    h1 { margin:16px 0 10px; font:700 42px/1.22 var(--taste-sans); letter-spacing:-.02em; }
+    h1 em { font-style:normal; background:linear-gradient(92deg,#a78bfa,#22d3ee); -webkit-background-clip:text; background-clip:text; color:transparent; }
+    p { margin:0 0 22px; max-width:30em; color:var(--taste-ink-2); font:400 15px/1.75 var(--taste-sans); }
+    .cta { display:inline-flex; align-items:center; gap:8px; height:42px; padding:0 20px; border:0; border-radius:10px; background:linear-gradient(135deg,#8b5cf6,#7c3aed 60%,#06b6d4); color:#fff; font:600 14px/1 var(--taste-sans); box-shadow:0 10px 24px -8px rgba(139,92,246,.7); }
+    .cta:focus-visible, .ghost:focus-visible { outline:2px solid #a78bfa; outline-offset:3px; }
+    .ghost { margin-left:10px; display:inline-flex; align-items:center; height:42px; padding:0 16px; border:1px solid var(--taste-line); border-radius:10px; background:rgba(30,41,59,.6); color:#e2e8f0; font:500 14px/1 var(--taste-sans); }
+  </style>
+  <div class="stage">
+    <div class="glow"></div><div class="grid"></div>
+    <div class="content">
+      <span class="pill"><i class="dot"></i>AI 驱动的创作引擎</span>
+      <h1>把一句灵感，写成<em>三十万字</em>的长篇。</h1>
+      <p>续写、大纲、人物、润色在同一条时间线上；你只管写，设定和伏笔它替你记住。</p>
+      <button class="cta">立即免费试用 →</button><span class="ghost">看 90 秒演示</span>
+    </div>
+  </div>
+</template>
+
+<template id="pills" data-name="Button · 主/次/胶囊，三种状态" data-w="620">
+  <style>
+    :host { display:block; background:var(--taste-void); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .wrap { padding:22px; display:grid; gap:14px; }
+    .row { display:flex; gap:10px; }
+    .p { height:40px; padding:0 18px; border:0; border-radius:10px; background:linear-gradient(135deg,#8b5cf6,#7c3aed); color:#fff; font:600 13.5px/1 var(--taste-sans); box-shadow:0 8px 20px -10px rgba(139,92,246,.8); }
+    .p.is-hover { background:linear-gradient(135deg,#9b6ff8,#8b5cf6); box-shadow:0 10px 26px -10px rgba(139,92,246,.95); }
+    .g { height:40px; padding:0 16px; border:1px solid var(--taste-line); border-radius:10px; background:rgba(30,41,59,.55); color:#e2e8f0; font:500 13.5px/1 var(--taste-sans); }
+    .g.is-hover { border-color:rgba(139,92,246,.55); color:#fff; background:rgba(139,92,246,.12); }
+    .c { height:32px; padding:0 14px; border:1px solid rgba(148,163,184,.28); border-radius:9999px; background:transparent; color:#cbd5e1; font:500 12.5px/1 var(--taste-sans); }
+    .p:focus-visible, .g:focus-visible, .c:focus-visible { outline:2px solid #a78bfa; outline-offset:2px; }
+    .lbl { font:500 10.5px/1 var(--taste-mono); color:var(--taste-ink-3); letter-spacing:.08em; }
+  </style>
+  <div class="wrap">
+    <div class="lbl">PRIMARY / GHOST / PILL</div>
+    <div class="row"><button class="p">开始创作</button><button class="g">导入小说</button><button class="c">玄幻仙侠</button></div>
+    <div class="lbl">HOVER（只改亮度与边线，不动位移）</div>
+    <div class="row"><button class="p is-hover">开始创作</button><button class="g is-hover">导入小说</button></div>
+  </div>
+</template>
+
+<template id="card" data-name="Card · 磨砂板 + 1px 边 + 微光角" data-w="420">
+  <style>
+    :host { display:block; background:var(--taste-void); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .wrap { padding:22px; }
+    .card { position:relative; padding:20px; border:1px solid var(--taste-line); border-radius:12px; background:linear-gradient(180deg,#1e293b,#172033); overflow:hidden; }
+    .card::after { content:""; position:absolute; width:180px; height:180px; right:-70px; top:-70px; background:radial-gradient(circle, rgba(139,92,246,.28), transparent 70%); }
+    .ico { position:relative; width:34px; height:34px; border-radius:9px; background:rgba(139,92,246,.16); border:1px solid rgba(139,92,246,.36); display:grid; place-items:center; color:#c4b5fd; font:600 14px/1 var(--taste-mono); }
+    h3 { position:relative; margin:14px 0 6px; font:600 15px/1.4 var(--taste-sans); }
+    p { position:relative; margin:0; font:400 12.5px/1.7 var(--taste-sans); color:var(--taste-ink-2); }
+    .tag { position:relative; display:inline-block; margin-top:12px; font:500 10.5px/1 var(--taste-sans); letter-spacing:.04em; color:#67e8f9; }
+  </style>
+  <div class="wrap">
+    <div class="card">
+      <div class="ico">01</div>
+      <h3>AI 智能续写</h3>
+      <p>基于你的文风与设定，自动生成流畅自然的后续内容，彻底告别卡文。</p>
+      <span class="tag">续写 · 300 字/次</span>
+    </div>
+  </div>
+</template>
+
+<template id="application" data-name="Application · 写作工作台的空状态" data-w="600">
+  <style>
+    :host { display:block; background:var(--taste-deep); color:var(--taste-ink); font-family:var(--taste-sans); }
+    .wrap { padding:22px; }
+    .bar { display:flex; align-items:center; gap:8px; margin-bottom:14px; }
+    .crumb { font:500 11.5px/1 var(--taste-sans); color:var(--taste-ink-3); letter-spacing:.04em; }
+    .sep { color:#334155; }
+    .panel { border:1px solid var(--taste-line); border-radius:12px; background:var(--taste-card); padding:18px; }
+    .tabs { display:flex; gap:6px; margin-bottom:14px; }
+    .tab { padding:6px 12px; border-radius:8px; font:500 12px/1 var(--taste-sans); color:var(--taste-ink-2); border:1px solid transparent; }
+    .tab.on { color:#e9d5ff; background:rgba(139,92,246,.16); border-color:rgba(139,92,246,.4); }
+    .empty { border:1px dashed rgba(148,163,184,.28); border-radius:10px; padding:22px; text-align:center; }
+    .empty b { display:block; font:600 14px/1.4 var(--taste-sans); margin-bottom:6px; }
+    .empty span { display:block; font:400 12.5px/1.7 var(--taste-sans); color:var(--taste-ink-2); margin-bottom:14px; }
+    .mini { display:inline-flex; height:32px; align-items:center; padding:0 14px; border:1px solid rgba(139,92,246,.5); border-radius:8px; background:rgba(139,92,246,.14); color:#ddd6fe; font:500 12px/1 var(--taste-sans); }
+  </style>
+  <div class="wrap">
+    <div class="bar"><span class="crumb">我的书架</span><span class="sep">/</span><span class="crumb">长篇 · 玄幻</span></div>
+    <div class="panel">
+      <div class="tabs"><span class="tab on">章节</span><span class="tab">人物</span><span class="tab">伏笔</span><span class="tab">素材</span></div>
+      <div class="empty"><b>这本书还没有第一章</b><span>先定一句开场，或让 AI 按你的设定起个头。</span><span class="mini">生成第一章</span></div>
+    </div>
+  </div>
+</template>
+</body></html>

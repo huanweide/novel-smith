@@ -1,0 +1,252 @@
+npm warn Unknown project config "better_sqlite3_binary_host". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "electron_mirror". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> storyloom@3.5.14 dist
+> npm run build && node scripts/fetch-native.mjs electron && node scripts/deref-prisma-symlinks.mjs && electron-builder --win --publish never && node scripts/check-dist-version.mjs && node scripts/fetch-native.mjs node --abi=137
+
+npm warn Unknown env config "better-sqlite3-binary-host". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown env config "electron-mirror". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "better_sqlite3_binary_host". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "electron_mirror". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> storyloom@3.5.14 build
+> node scripts/safe-build.mjs
+
+[safe-build] 3001 上没有服务，直接构建
+[safe-build] OK README.md 版本号 v3.5.14 与 package.json 一致
+[safe-build] 开始 next build …
+
+(node:3708) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+npm warn Unknown env config "better-sqlite3-binary-host". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown env config "electron-mirror". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "better_sqlite3_binary_host". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+npm warn Unknown project config "electron_mirror". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+▲ Next.js 16.3.8 (Turbopack)
+✓ Running next.config.ts took 32ms
+⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 31.1s
+  Running TypeScript ...
+src/lib/changelog-data.ts(33,5): error TS2353: Object literal may only specify known properties, and 'changes' does not exist in type 'VersionEntry'.
+Failed to type check.
+
+Turbopack build encountered 7 warnings:
+./src/instrumentation.ts:34:5
+Warning: A Node.js API is used (process.once at line: 34) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  32 |   // dev 下进程重启时清掉，避免残留多个 interval
+  33 |   if (typeof process.on === "function") {
+> 34 |     process.once("SIGTERM", () => clearInterval(g.__publishTimer));
+     |     ^^^^^^^^^^^^
+  35 |     process.once("SIGINT", () => clearInterval(g.__publishTimer));
+  36 |   }
+  37 | }
+
+Ecmascript file had an error
+
+Import trace:
+  App Route:
+    ./src/instrumentation.ts
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+
+./src/instrumentation.ts:35:5
+Warning: A Node.js API is used (process.once at line: 35) which is not supported in the Edge Runtime.
+    Learn more: https://nextjs.org/docs/api-reference/edge-runtime
+  33 |   if (typeof process.on === "function") {
+  34 |     process.once("SIGTERM", () => clearInterval(g.__publishTimer));
+> 35 |     process.once("SIGINT", () => clearInterval(g.__publishTimer));
+     |     ^^^^^^^^^^^^
+  36 |   }
+  37 | }
+  38 |
+
+Ecmascript file had an error
+
+Import trace:
+  App Route:
+    ./src/instrumentation.ts
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+
+./src/lib/db-snapshot.ts:60:8
+Warning: Dynamic filesystem access causes tracing of the whole project
+  58 | export function listSnapshots(): SnapshotMeta[] {
+  59 |   const { snapshotDir } = getDbPaths();
+> 60 |   if (!fs.existsSync(snapshotDir)) return [];
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  61 |   return fs
+  62 |     .readdirSync(snapshotDir)
+  63 |     .filter((f) => f.endsWith(".db"))
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.existsSync(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/db-snapshot.ts:122:9
+Warning: Dynamic filesystem access causes tracing of the whole project
+  120 |   for (const ext of ["-wal", "-shm"]) {
+  121 |     const w = `${absPath}${ext}`;
+> 122 |     if (fs.existsSync(w)) {
+      |         ^^^^^^^^^^^^^^^^
+  123 |       try {
+  124 |         fs.rmSync(w);
+  125 |       } catch {
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.existsSync(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/db-snapshot.ts:61:10
+Warning: Dynamic filesystem access causes tracing of the whole project
+  59 |   const { snapshotDir } = getDbPaths();
+  60 |   if (!fs.existsSync(snapshotDir)) return [];
+> 61 |   return fs
+     |          ^
+> 62 |     .readdirSync(snapshotDir)
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  63 |     .filter((f) => f.endsWith(".db"))
+  64 |     .map((f) => {
+  65 |       const p = path.join(snapshotDir, f);
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.readdir(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/db-snapshot.ts:38:7
+Warning: Dynamic filesystem access causes tracing of the whole project
+  36 |   const absPath = path.isAbsolute(dbPath)
+  37 |     ? dbPath
+> 38 |     : path.resolve(process.cwd(), dbPath);
+     |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  39 |   const dir = path.dirname(absPath);
+  40 |   const snapshotDir = path.join(dir, "snapshots");
+  41 |   return { absPath, dir, snapshotDir };
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  App Route:
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  Instrumentation:
+    ./src/lib/db-snapshot.ts
+    ./src/core/publish/fanqie/credentials.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+
+./src/lib/prisma.ts:40:7
+Warning: Dynamic filesystem access causes tracing of the whole project
+  38 |   const absPath = path.isAbsolute(dbPath)
+  39 |     ? dbPath
+> 40 |     : path.resolve(process.cwd(), dbPath);
+     |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  41 |   // 确保数据目录存在（better-sqlite3 只建文件、不建目录）
+  42 |   fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  43 |   const adapter = new PrismaBetterSqlite3({ url });
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.resolve(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import traces:
+  #1 [App Route]:
+    ./src/lib/prisma.ts
+    ./src/app/api/story/nodes/route.ts
+
+  #2 [App Route]:
+    ./src/lib/prisma.ts
+    ./src/lib/db-snapshot.ts
+    ./src/app/api/story/nodes/[id]/route.ts
+
+  #3 [Instrumentation]:
+    ./src/lib/prisma.ts
+    ./src/core/publish/fanqie/runner.ts
+    ./src/instrumentation.ts
+
+  #4 [Server Component]:
+    ./src/lib/prisma.ts
+    ./src/lib/projects-service.ts
+    ./src/app/page.tsx
+
+
+
+==== CI META ====
+run: 48966216827
+ref: v3.5.14
+sha: ddf8eb129ed327f05f1e6427605312966611be5b
+C: free bytes: 28324884480

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>说书人 Storyloom · 在线静态预览</title>
+  <meta name="description" content="说书人 Storyloom 产品本体的静态界面预览：小说工作台、第一人称游戏本、微信式传音。内置示例数据，不调用 AI、不上传任何内容；完整功能请下载桌面版。" />
+  <link rel="icon" href="site/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="preview.css" />
+</head>
+<body>
+  <!-- ============ 产品顶栏（静态外壳） ============ -->
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="说书人首页">
+      <span class="brand-mark">说</span>
+      <span class="brand-text"><b>说书人</b><small>STORYLOOM · 长篇写作工坊</small></span>
+    </a>
+    <nav class="topnav" aria-label="主导航">
+      <button class="btn btn-primary" data-go="#home">开始创作</button>
+      <button class="btn" data-demo="教程">教程</button>
+      <button class="btn" data-demo="拆书">拆书</button>
+      <button class="btn" data-demo="创意工坊预设市场">创意工坊</button>
+      <button class="btn" data-demo="发布">发布</button>
+      <button class="btn" data-demo="回收站">回收站</button>
+    </nav>
+    <div class="top-right">
+      <span class="theme-chip">云笔星夜</span>
+      <a class="btn btn-ghost" href="site/">产品官网</a>
+      <a class="btn btn-ghost" href="https://github.com/huanweide/storyloom-ai" target="_blank" rel="noreferrer">GitHub</a>
+      <a class="btn btn-dark" href="https://github.com/huanweide/storyloom-ai/releases/latest" target="_blank" rel="noreferrer">下载完整版</a>
+    </div>
+  </header>
+
+  <!-- 静态预览提示条：明确不是可生成的线上实例 -->
+  <div class="preview-bar">
+    <span class="dot"></span>
+    静态界面预览 · 人物与剧情为内置示例 · 不调用 AI、不保存任何输入 ·
+    <a href="https://github.com/huanweide/storyloom-ai/releases/latest" target="_blank" rel="noreferrer">下载桌面版体验完整功能</a>
+  </div>
+
+  <main id="app"><!-- 视图由 preview.js 渲染 --></main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <footer class="footer">
+    <span>© 2026 说书人 Storyloom · MIT License</span>
+    <span><a href="site/">产品官网</a> · <a href="https://github.com/huanweide/storyloom-ai" target="_blank" rel="noreferrer">源码 / Star</a></span>
+  </footer>
+
+  <script src="preview.js"></script>
+</body>
+</html>
