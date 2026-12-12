@@ -182,12 +182,18 @@ export async function POST(request: Request) {
 
     if (wantExtract) {
       try {
-        const extracted = extractAssets(novel.chapters);
+        // 短篇放宽提及门槛（与游戏侧同一口径）：三章样章里名字只出现两三次，
+        // 默认 5 次会把主角与配角一起滤掉，角色表变成空的。
+        const extracted = extractAssets(novel.chapters, {
+          minCharacterMentions: novel.chapters.length < 20 ? 2 : 5,
+        });
         extractPreview = summarizeAssets(extracted);
         assets = await seedAssets({
           projectId,
           assets: extracted,
           importSourceKey: result.sourceKey ?? null,
+          // 正文也给它：「按世界观补人」要靠句子级证据，没有正文只能建空壳
+          chapters: novel.chapters,
         });
       } catch (err) {
         extractWarnings.push(

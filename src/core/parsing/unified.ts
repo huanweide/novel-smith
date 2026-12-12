@@ -172,7 +172,10 @@ const NOT_A_PERSON = /司$|吏$|官$|卒$|兵$|者$|徒$|夫$|人$|们$|处$|部
 
 function toCharacters(assets: ExtractedAssets, chapters: ParsedChapter[]): ParsedCharacter[] {
   const allText = chapters.map((c) => c.content).join("\n");
-  let ranked = [...assets.characters].sort((a, b) => b.confidence - a.confidence || b.mentions - a.mentions);
+  // 排序按「提及次数」优先，不是置信度： 被下游当作主角（i===0 → protagonist），
+  // 而主角的判据就是「这本书里被提得最多的人」。按置信度排会让一个只出场两三次、
+  // 但证据类型更齐全的配角抢走主角位（2026-12-12 真机：赵屠压过沈砚）。
+  let ranked = [...assets.characters].sort((a, b) => b.mentions - a.mentions || b.confidence - a.confidence);
   // 短名是长名的切片（「水司」⊂「镇水司」）→ 留长的那个
   ranked = ranked.filter((c) => !NOT_A_PERSON.test(c.name));
   ranked = ranked.filter((c) => !ranked.some((o) => o.name !== c.name && o.name.includes(c.name) && o.mentions >= c.mentions * 0.5));

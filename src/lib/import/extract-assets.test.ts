@@ -114,12 +114,17 @@ describe("M3 · 世界书提炼", () => {
     }
   });
 
-  it("content 不编设定，只写客观事实", () => {
+  it("content 不编设定：给原文出处，或标待补（2026-12-12 改）", () => {
     const samples = sampleChapters(repeat(SAMPLE, 10));
     const lore = extractLore(samples, { minMentions: 3 });
     for (const l of lore) {
-      expect(l.content).toContain("待补");
+      // 旧断言要求一律写「待补」——那种卡片是空壳，注不进提示词也帮不上补人。
+      // 现在内容要么是作者自己写的原句，要么仍是「待补」，但绝不许出现编造的设定。
+      const ok = l.content.includes("原文出处：") || l.content.includes("待补");
+      expect(ok).toBe(true);
       expect(l.content.length).toBeLessThan(200);
+      // 不许出现编造的人物设定词
+      expect(l.content).not.toMatch(/性格|外貌|身高|年龄/);
     }
   });
 });
@@ -213,12 +218,17 @@ describe("M3 · 只有姓氏频次证据的候选被拒", () => {
     for (const bad of ["林川握", "云宗"]) {
       expect(chars.map((c) => c.name)).not.toContain(bad);
     }
-    // 每一条留下的都必须有硬证据
-    for (const c of chars) {
-      expect(
-        c.evidence.includes("speech") || c.evidence.includes("honorific"),
-      ).toBe(true);
-    }
+    // 留下的人必须都有硬证据，**最多允许一条例外**：
+    // 2026-12-12 新增的主角补位——通篇以第三人称叙述、几乎不开口的主角，
+    // 三条硬证据一条都拿不到，否则他整个人都不会出现在角色表里。
+    // 例外必须满足「全场最高频」，碎片满足不了这一条。
+    const soft = chars.filter(
+      (c) => !c.evidence.includes("speech") && !c.evidence.includes("honorific"),
+    );
+    expect(soft.length).toBeLessThanOrEqual(1);
+    // 补位的人必须带着 surname 标记（不是靠别的手段混进来的）；
+    // 注意它不一定全场最高频——最高频那位若已有硬证据，补位就顺延给下一个。
+    if (soft.length === 1) expect(soft[0].evidence).toContain("surname");
   });
 
   it("有对话标签的正常角色仍能进", () => {
@@ -260,17 +270,24 @@ describe("extractCharacters · 说话修饰与三字碎片", () => {
     expect(names.map((c) => c.name)).not.toContain("他低声");
   });
 
+  it("留下的每一条都有硬证据，最多一条主角补位例外", () => {
+    const soft = names.filter((c) => !c.evidence.includes("speech") && !c.evidence.includes("honorific"));
+    expect(soft.length).toBeLessThanOrEqual(1);
+  });
+
   it("正常角色仍能识别出来", () => {
     expect(names.map((c) => c.name)).toContain("林川");
     expect(names.map((c) => c.name)).toContain("苏长老");
   });
 
-  it("产出的每一条都有硬证据", () => {
-    for (const c of names) {
-      expect(
-        c.evidence.includes("speech") || c.evidence.includes("honorific"),
-      ).toBe(true);
-    }
+  it("产出的每一条都有硬证据，最多一条主角补位例外", () => {
+    const soft = names.filter(
+      (c) => !c.evidence.includes("speech") && !c.evidence.includes("honorific"),
+    );
+    // 例外只可能是主角补位那一条（quiet 主角通篇不说话），见 pickHeroCandidate。
+    expect(soft.length).toBeLessThanOrEqual(1);
+    // 补位的人必须带着 surname 标记（不是靠别的手段混进来的）
+    if (soft.length === 1) expect(soft[0].evidence).toContain("surname");
   });
 });
 

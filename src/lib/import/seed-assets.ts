@@ -27,11 +27,25 @@ import type {
   LoreCandidate,
 } from "./extract-assets";
 
+import {
+  buildWorldAnchors,
+  groundFillSheets,
+  isWorldFragmentName,
+} from "@/core/game/world-grounded-fill";
+import { isGenericName, type SheetLike } from "@/core/game/sheet-autofill";
+
 export interface SeedAssetsInput {
   projectId: string;
   assets: ExtractedAssets;
   /** 关联的导入来源节点 id（写进角色卡 background 作为溯源） */
   importSourceKey?: string | null;
+  /**
+   * 正文（可选）。
+   *
+   * 给了才能「按世界观补人」——补全的每一条都要有句子级证据，
+   * 没正文就只能建空壳，那正是用户抱怨的「角色卡什么都没写」。
+   */
+  chapters?: Array<{ index: number; title: string; content: string }>;
 }
 
 export interface SeedAssetsResult {
@@ -45,6 +59,14 @@ export interface SeedAssetsResult {
   characterIds: Array<{ id: string; name: string; confidence: number }>;
   loreIds: Array<{ id: string; title: string; confidence: number }>;
   digestsUpdated: boolean;
+  /** 按世界观补人的报数（顺序：世界先立，再补人） */
+  grounded?: {
+    /** 世界锚点条数（补人的依据池） */
+    anchors: number;
+    /** 补了几人 / 几项 */
+    people: number;
+    fields: number;
+  };
 }
 
 /** 伏笔去重键：同 description 已存在则跳过 */
@@ -90,6 +112,14 @@ export async function seedAssets(
   return db.$transaction(async (tx) => {
     // ─── 1. 角色卡草稿 ───────────────────────────────────
     const charNameKey = (n: string) => n.trim();
+    /** 世界锚点（预判版）：只用同一份提炼里摘出的设定，落库之后还会再算一次正式的 */
+    const preAnchors = buildWorldAnchors(
+      assets.lore.map((l) => ({
+        title: l.name,
+        category: resolveEntityCategory(l.type, l.name),
+        content: l.content,
+      })),
+    );
     const existingChars = await tx.characterCard.findMany({
       where: { projectId },
       select: { id: true, name: true, aliases: true },
@@ -104,6 +134,19 @@ export async function seedAssets(
     }
 
     for (const cand of assets.characters) {
+      /**
+       * 世界先立（2026-12-12）：判定「这个名字是不是人名」要用到世界专名表，
+       * 而世界专名就在同一份提炼结果里（assets.lore），不必等它落库。
+       *
+       * 两个理由不建卡：
+       *  · 泛称——「老人」「少女」标注的是一类人，不是某个人；
+       *  · 世界专名的碎片——『青云门的长老说』会被切成「云门」+「长老」，
+       *    「云门」是「青云门」的子串，它不是一个人。
+       */
+      if (isGenericName(cand.name) || isWorldFragmentName(cand.name, preAnchors)) {
+        result.charactersSkipped += 1;
+        continue;
+      }
       if (existingCharNames.has(charNameKey(cand.name))) {
         result.charactersSkipped += 1;
         continue;
@@ -131,9 +174,13 @@ export async function seedAssets(
     // ─── 2. 世界书草稿 ───────────────────────────────────
     const existingLore = await tx.lorebookEntry.findMany({
       where: { projectId },
-      select: { id: true, title: true },
+      select: { id: true, title: true, category: true, content: true },
     });
     const existingLoreTitles = new Set(existingLore.map((l) => l.title.trim()));
+    /** 世界锚点池：既有的 + 本次新建的，都算「世界已经立起来的部分」 */
+    const loreRows: Array<{ title: string; category: string; content: string }> = existingLore.map(
+      (l) => ({ title: l.title, category: l.category, content: l.content }),
+    );
 
     for (const cand of assets.lore) {
       if (existingLoreTitles.has(cand.name.trim())) {
@@ -158,8 +205,52 @@ export async function seedAssets(
         select: { id: true },
       });
       existingLoreTitles.add(cand.name.trim());
+      loreRows.push({ title: cand.name, category, content: cand.content });
       result.loreCreated += 1;
       result.loreIds.push({ id: row.id, title: cand.name, confidence: cand.confidence });
+    }
+
+    // ─── 2.5 按世界观补人（2026-12-12 用户令「按照世界观等信息补全的一个顺序」）──
+    //
+    // **这一步必须在世界书落完之后**，这就是「顺序」：骨架先建（只有名字），
+    // 等世界观立起来，再把「世界属性挂在他身上的那几样」回填进去。
+    // 反过来先补人再立世界，只能靠猜——上一版角色卡全错就是那么来的。
+    //
+    // 只补：门派 / 功法 / 兵器 / 境界 / 出身（每条都带原句）。
+    // 不补：年龄、性别、外貌、性格、口吻（规则法分不清那句话写的是他还是旁人）。
+    if (input.chapters?.length && result.characterIds.length > 0) {
+      const anchors = buildWorldAnchors(loreRows);
+      const sheets: Record<string, SheetLike> = {};
+      for (const c of result.characterIds) sheets[c.name] = { name: c.name };
+      const grounded = groundFillSheets({
+        anchors,
+        chapters: input.chapters,
+        sheets,
+        // 与游戏侧同一口径：短篇一处共现即可，长书要两处
+        minSupport: input.chapters.length < 20 ? 1 : 2,
+      });
+      const idByName = new Map(result.characterIds.map((c) => [c.name, c.id]));
+      let people = 0;
+      let fields = 0;
+      for (const [name, list] of Object.entries(grounded.filled)) {
+        const id = idByName.get(name);
+        if (!id || list.length === 0) continue;
+        const cur = await tx.characterCard.findUnique({ where: { id }, select: { background: true } });
+        const lines = list.map((f) => `${f.field}：${f.value}（据「${f.basis}」）`).join("；");
+        // 只追加，不覆盖：上面那段是溯源元数据，两种信息各有各的用
+        const merged = cur?.background?.trim() ? `${cur.background}\n按世界观补：${lines}` : `按世界观补：${lines}`;
+        const abilityRow = list.find((f) => f.field === "abilities");
+        await tx.characterCard.update({
+          where: { id },
+          data: {
+            background: merged,
+            ...(abilityRow ? { abilities: abilityRow.value.split("、").filter(Boolean) as never } : {}),
+          },
+        });
+        people += 1;
+        fields += list.length;
+      }
+      result.grounded = { anchors: anchors.all.length, people, fields };
     }
 
     // ─── 3. 伏笔草稿 ─────────────────────────────────────

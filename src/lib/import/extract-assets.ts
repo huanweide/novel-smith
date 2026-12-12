@@ -432,11 +432,16 @@ export function extractCharacters(
   for (const [name, { ev, raw }] of score) {
     const mentions = countMentions(name, samples);
     if (mentions < minMentions) continue;
-    // 只有姓氏频次一路证据的候选一律丢弃。
-    // 实测：这类候选几乎全是贪婪切分碎片（「林川握」「云宗」）——
+    // 只有姓氏频次一路证据的候选：默认丢弃。
+    // 实测：这类候选**绝大多数**是贪婪切分碎片（「林川握」「云宗」）——
     // 中文里以姓氏开头的词（方才/忽然/后来）天然命中姓氏模式，
     // 频次再高也只是证明这串字常出现，不证明它是一个人名。
-    // 要留必须有对话标签或称谓这类硬证据。
+    //
+    // 一刀切会误杀「不说话的主角」（2026-12-12 真机：一段三章样章里
+    // 沈砚有四个动作、跨三章出现，却一句台词都没有 → 直接被丢，角色只剩配角）。
+    // 但放宽这一条**不安全**：实测会把「林川握」这类贪婪切分碎片放进来
+    // （既有守卫当场抓到）。所以这里保持严格，另走 `pickHeroCandidate`
+    // 只补「最高频 + 跨六成章节」的那一个人——宁可只补主角，也不放碎片。
     if (!ev.has("speech") && !ev.has("honorific")) continue;
     // 归一化：对话票和称谓票给上限，纯频次只作微调
     const signal = Math.min(1, (ev.has("speech") ? 0.5 : 0) + (ev.has("honorific") ? 0.35 : 0))
@@ -452,7 +457,83 @@ export function extractCharacters(
   }
 
   out.sort((a, b) => b.mentions - a.mentions || b.confidence - a.confidence);
+
+  // 说话的人只占一部分，不说话的那个往往就是主角
+  // 补位的人不能是「已经靠硬证据进来的那位」——否则并列时先到先得，
+  // 真主角会被已经入表的人顶掉（真机：阿棠与沈砚同 4 次，沈砚因此消失）。
+  const hero = pickHeroCandidate(samples, score, minMentions, new Set(out.map((c) => c.name)));
+  if (hero) {
+    // 补位后必须重排：下游（buildParsedBundle）用  判主角，
+    // 直接 unshift 会把一个配角顶成主角。它该插在「按提及次数」该在的位置。
+    out.push(hero);
+    out.sort((a, b) => b.mentions - a.mentions || b.confidence - a.confidence);
+  }
+
   return out.slice(0, max);
+}
+
+/**
+ * 主角补位（2026-12-12 真机）。
+ *
+ * 三路投票全部靠「对话标签 / 称谓」这类硬证据，于是一个通篇以第三人称叙述、
+ * 几乎不开口的主角会被整体漏掉：导入之后游戏本里只有配角，玩家第一眼就问
+ * 「我的人呢」。
+ *
+ * 这里只补**一个人**，而且只认最低限度的三条：
+ *   · 出现次数在候选里最高（主角必然如此）；
+ *   · 跨了六成以上的章节（客串角色做不到）；
+ *   · 名字里没有动词字（挡「林川握」「沈砚握」这类切分碎片）。
+ */
+const HERO_VERB_CHARS =
+  /[发现了想起说出走来看听吃喝来到去过给做想会能要镇守护主领握持佩提拿拔攥拎擎抚按托捧砍刺斩挥劈踹踢跑站坐卧躺望闻问切]/;
+
+/**
+ * 末字是「门派/地点」后缀的字不可能是主角名。
+ *
+ * 真机：『站在青云宗的山门前』被姓氏路切出「云宗」，它在每章都出现（因为它在
+ * 每一章的门派句里），于是「最高频 + 跨六成章节」两条全中，被选成了主角。
+ * 中文人名几乎不会以 宗/门/派/城/山 收尾——这类字一出现，说明这个候选是
+ * 某个专名的尾巴，不是一个人的名字。
+ */
+const ENTITY_TAIL_CHARS =
+  /(门|派|宗|帮|教|盟|宫|殿|阁|堂|会|城|山|谷|湖|江|河|峰|洲|岛|府|关|观|寺|塔|楼|林|原|渡|港|剑|刀|枪|鼎|环|珠|玉|符|丹|甲|袍|杖|幡|镜|钟)$/;
+
+function pickHeroCandidate(
+  samples: SampledChapter[],
+  score: Map<string, { ev: Set<CharacterCandidate["evidence"][number]>; raw: number }>,
+  minMentions: number,
+  taken: Set<string>,
+): CharacterCandidate | null {
+  const span = Math.max(1, samples.length);
+  const needSpan = Math.ceil(span * 0.6);
+  let best: { name: string; mentions: number } | null = null;
+  for (const name of score.keys()) {
+    if (taken.has(name)) continue;
+    if (name.length < 2 || name.length > 3) continue;
+    if (!isPlausibleName(name)) continue;
+    if (HERO_VERB_CHARS.test(name)) continue;
+    if (ENTITY_TAIL_CHARS.test(name)) continue;
+    const mentions = countMentions(name, samples);
+    if (mentions < minMentions) continue;
+    if (countChaptersWith(samples, name) < needSpan) continue;
+    if (!best || mentions > best.mentions) best = { name, mentions };
+  }
+  if (!best) return null;
+  return {
+    name: best.name,
+    // 证据最弱的一路：置信度必须低于硬证据角色（否则会抢走「主角」这个位置）
+    confidence: 0.4,
+    evidence: ["surname"],
+    mentions: best.mentions,
+    firstChapter: findFirstChapter(samples, best.name),
+  };
+}
+
+/** 这个名字出现在多少个不同章节里（碎片跨不了章，真人名能） */
+function countChaptersWith(samples: SampledChapter[], name: string): number {
+  let n = 0;
+  for (const s of samples) if (s.text.includes(name)) n += 1;
+  return n;
 }
 
 function findFirstChapter(samples: SampledChapter[], name: string): number {
@@ -524,12 +605,39 @@ const ENTITY_PHRASE_STOP = new Set([
   "半晌", "良久", "片刻", "须臾", "此时", "那时", "此地", "那边", "这边", "何处",
   "终于", "方才", "刚刚", "已经", "曾经", "将要", "立刻", "马上", "随即", "忽然之间",
   "乃至", "于是", "只是", "因为", "所以", "虽然", "如此", "这般", "一直", "仍旧", "依然", "仿佛",
+  /**
+   * 题材泛称词（2026-12-12 真书实测后补）。
+   *
+   * 妖刀记 383 章跑出来 60 条世界条目，前十里「武功」「江湖」「武林」都在。
+   * 这些词**每一章都出现**，但它们不是这本书的设定，是这一**类**书的设定；
+   * 建卡之后它们会变成「人人都沾边」的锚点，把 40 个角色补成一模一样
+   * 的「武功／刀法／妖刀／出身东海」——等于没补，而且全错。
+   *
+   * 判据照旧是整词精确匹配：「修罗刀法」不受影响，只挡裸的「刀法」。
+   */
+  "武功", "内力", "内功", "外功", "真气", "修为", "境界", "经脉", "丹田",
+  "刀法", "剑法", "掌法", "拳法", "腿法", "身法", "步法", "心法", "招式",
+  "轻功", "功法", "法宝", "兵器", "暗器", "法器", "符箓", "丹药",
+  "江湖", "武林", "天下", "世间", "世人", "众人", "正道", "魔道", "邪道",
+  "官府", "朝廷", "二掌",
+  // 器物与身体的泛称：真书把它们当成了「法宝」
+  "长剑", "短剑", "铁剑", "钢刀", "长刀", "弯刀", "短刀", "长枪", "刀剑", "兵刃",
+  "鲜血", "尸首", "尸体", "手腕", "肩膀", "胸口", "帐中", "房中",
+  // 称谓碎片：detector 把「代掌门」切成了专名
+  "代掌门", "大派", "本门", "大门",
+  // 第四轮实测残留：机构后缀被贪婪切出来的组合词
+  "会不会", "决计不会", "不会", "所经", "练功", "心诀", "掌门", "法门", "教门", "衙门",
+  "世界", "视界", "脑海", "本城", "上门", "巡城", "少城",
+  // 身体+珠：detector 把「汗珠落在唇珠上」切成了两件法宝
+  "汗珠", "唇珠", "血珠", "泪珠", "水珠", "露珠", "眼珠", "雨珠", "水滴", "血滴",
 ]);
 
 function cleanEntityName(raw: string): null | string {
   const rawTrim = raw.trim();
   if (ENTITY_PHRASE_STOP.has(rawTrim)) return null;
-  let s = raw.trim();
+  // 双字归属动词要整体剥：LEAD_JUNK 只有单字「入」，
+  // 于是「拜入青云门」被原样留下，世界卡里多出一条不存在的门派。
+  let s = raw.trim().replace(/^(?:拜入|拜在|投奔|投身|加入|归入|隶属|师从|运起|运转|催动|催起|施展|使出|使起|练成|修成|学成)/, "").trim();
   // 交替剥首尾 junk，最多 4 轮。
   // 「苏长老亲自引」要先剥「引」→「苏长老亲自」再剥「自」才干净，
   // 只剥固定 2 轮会漏（实测这正是碎片残留的主因）。
@@ -545,6 +653,9 @@ function cleanEntityName(raw: string): null | string {
     }
     if (!changed) break;
   }
+  // 逐字剥完之后再剥一次双字动词：LEAD_JUNK 里有「又」，剥掉它才露出「催动」，
+  // 若只在入口剥一次，「又催动碧火神功」会原样成为一条世界卡。
+  s = s.replace(/^(?:拜入|拜在|投奔|投身|加入|归入|隶属|师从|运起|运转|催动|催起|施展|使出|使起|练成|修成|学成|已经|早已)/, "").trim();
   if (s.length < 2) return null;
   if (VERB_IN_NAME.test(s)) return null;
   if (VERB_TAIL_NUM.test(s)) return null;
@@ -590,6 +701,30 @@ function cleanModernEntity(raw: string): string | null {
   return isCompleteEntityName(s, true) ? s : null;
 }
 
+/**
+ * 功法句式（2026-12-12 真机）。
+ *
+ * 「他运起碧火神功」——detector 会把「他运起碧火神功」整串当成一个实体，
+ * 清洗时「运」「起」是动词垃圾剥不干净，`isCompleteEntityName` 一票否决，
+ * 于是**最典型的功法句反而什么都抽不到**。而「运起／催动」正是按世界观补人
+ * 判断「这门功夫他会不会」所依赖的句式——识别不到就永远补不出来。
+ *
+ * 这里用**句式**精确切：动词后面紧跟的那个专名才是功法名，且必须以后缀收尾。
+ */
+const TECH_SENTENCE_RE =
+  /(?:运起|运转|催动|催起|施展|使出|使起|练成|修成|学成|学会|祭起)([一-龥]{2,8}?(?:诀|经|功|大法|心法|真解|秘录|剑法|刀法|掌法|身法|拳法|腿法|神通|之术))/g;
+
+function detectTechniquePhrases(text: string): Array<{ name: string; type: string }> {
+  const out: Array<{ name: string; type: string }> = [];
+  TECH_SENTENCE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = TECH_SENTENCE_RE.exec(text)) !== null) {
+    const name = (m[1] || "").trim();
+    if (name.length >= 3) out.push({ name, type: "technique" });
+  }
+  return out;
+}
+
 function detectModernEntities(text: string): Array<{ name: string; type: string }> {
   const out: Array<{ name: string; type: string }> = [];
   for (const [re, type] of [
@@ -626,6 +761,8 @@ export function extractLore(
       // 现代路已经用 cleanModernEntity 洗过；再走一遍仙侠 cleanEntityName
       // 会被「会=动词」「长名须以剑鼎城结尾」两条规则误杀（真机：青栖会/市局刑侦支队全丢）。
       ...detectModernEntities(s.text).map((e) => ({ ...e, precleaned: true })),
+      // 功法句式：动词后面紧跟的才是功法名，已经切准，不再过清洗
+      ...detectTechniquePhrases(s.text).map((e) => ({ ...e, precleaned: true })),
     ];
     for (const e of all) {
       const name = e.precleaned ? e.name : cleanEntityName(e.name);
@@ -651,12 +788,27 @@ export function extractLore(
   for (const [name, info] of merged) {
     const mentions = countMentions(name, samples);
     if (mentions < minMentions) continue;
+    const type = correctEntityType(name, info.type);
+    // 形状不对就不是这类东西（大腿不是功法、结果不是法宝）
+    if (!passesAnchorShape(name, type)) continue;
     out.push({
       name,
-      type: info.type,
+      type,
       // 规则提炼不该编设定。content 只放「出现位置 + 频次」这类客观事实，
       // 具体设定留空让作者填或让后续 AI 填表补。
-      content: `导入原文自动识别：${describeType(info.type)}（在采样范围内出现约 ${mentions} 次）。设定详情待补。`,
+      /**
+       * 挂上原句（2026-12-12）。
+       *
+       * 旧 content 是「原文自动识别：法宝（出现约 4 次）」——这种卡片注不进提示词、
+       * 也帮不上补人，读起来什么都没有。那句话本身就是作者写的设定，
+       * 同时是「按世界观补人」核对一致性的依据。查不到原句时才退回元数据式描述。
+       */
+      content: (() => {
+        const ev = firstSentenceWith(samples, name);
+        return ev
+          ? `原文出处：「${ev}」`
+          : `导入原文自动识别：${describeType(type)}（在采样范围内出现约 ${mentions} 次）。设定详情待补。`;
+      })(),
       mentions,
       confidence: Math.min(1, Math.round((0.4 + mentions / 100) * 100) / 100),
     });
@@ -677,6 +829,18 @@ export function extractLore(
   return deduped.slice(0, max);
 }
 
+/** 采样正文里第一句包含这个名字的句子（世界卡的「出处」） */
+function firstSentenceWith(samples: SampledChapter[], name: string, maxChars = 100): string {
+  for (const s of samples) {
+    for (const sent of s.text.split(/[。！？!?；;…]+|\n+/)) {
+      const t = sent.trim();
+      if (!t.includes(name)) continue;
+      return t.length > maxChars ? `${t.slice(0, maxChars)}…` : t;
+    }
+  }
+  return "";
+}
+
 function describeType(t: string): string {
   switch (t) {
     case "pill": return "丹药";
@@ -687,6 +851,59 @@ function describeType(t: string): string {
     case "faction": return "势力/组织";
     default: return "设定条目";
   }
+}
+
+/**
+ * 按名字后缀纠正类别（2026-12-12 真机）。
+ *
+ * entity-detector 把「青云门」判成 `location` —— 于是**所有门派都进了地理桶**，
+ * 世界锚点里没有「势力」，按世界观补人永远补不出门派归属，只会补出一堆
+ * 莫名其妙的兵器。这是「解析全是错的」里可复现的一条。
+ *
+ * 只纠正末字有唯一解释的几个字，且只往 faction / technique 两个方向纠正：
+ * 反过来把地点改成势力会误伤「藏书阁」「大雄宝殿」「聚义堂」这类真地点。
+ */
+/**
+ * 门派判据：末字是组织词，**且总长至少 3 个字**。
+ *
+ * 真书实测：只判末字时，「大门」「本门」「法门」「教门」「衙门」「雷门」全成了势力，
+ * 势力锚点里一半是这些词，补出来的门派归属自然也是错的。
+ * 宁可漏掉两字的真门派（雷门），也不要让「大门」当上势力。
+ */
+const SECT_SUFFIX_RE = /^[一-龥]{2,}(门|派|宗|帮|教|盟)$/;
+const TECH_SUFFIX_RE = /(诀|经|功|心法|真解|秘录|剑谱|刀谱)$/;
+
+/**
+ * 锚点形状校验（2026-12-12 真书第三轮）。
+ *
+ * detector 的后缀模式很宽（「1~3 汉字 + 后缀」），于是『大腿』『希望』『抱拳』
+ * 『结果』都被切成了功法或法宝。清理首尾垃圾挡不住它们——它们的形状本身就不对。
+ *
+ * 所以再加一道：**名字的末字必须与它声称的类别相符**。
+ *   · 功法以 诀/经/功/心法/真解/秘录/大法/剑法/刀法/掌法/身法/拳法 结尾；
+ *   · 法宝兵器以 剑/刀/枪/鼎/环/珠/玉/符/镜/钟/塔/印/幡/杖/琴/箫/笛/甲/袍/丹 结尾。
+ * 裸的「法」不算（阵法、论法、却无法都不是一门功夫），「拳」「掌」「腿」也不算
+ * （抱拳、左掌、指掌、大腿都是动作或身体）。
+ *
+ * 地名与势力不校验：城/山/谷/湖 这些字太常见，校验只会误杀真地名。
+ */
+const TECH_TAIL = /(诀|经|功|心法|真解|秘录|大法|神通|之术|剑法|刀法|掌法|身法|拳法|谱)$/;
+const ITEM_TAIL = /(剑|刀|枪|鞭|弓|鼎|环|珠|玉|符|镜|钟|塔|印|幡|杖|琴|箫|笛|甲|袍|丹|散|膏|锤|斧|钩)$/;
+
+/** 地名末字：城/山/谷/湖/江/河/海 … 「界」不算（世界、视界都不是地名） */
+const GEO_TAIL = /(城|山|谷|湖|江|河|海|关|岭|峰|岛|州|府|郡|县|市|区|镇|村|寨|寺|观|洞|林|原|渡|港|街|巷|路|楼|阁|殿|宫|院|堂|台|桥|泉|川|洲|域)$/;
+
+function passesAnchorShape(name: string, type: string): boolean {
+  if (type === "technique") return TECH_TAIL.test(name);
+  if (type === "item") return ITEM_TAIL.test(name);
+  if (type === "location") return GEO_TAIL.test(name);
+  return true;
+}
+
+function correctEntityType(name: string, type: string): string {
+  if (type === "location" && SECT_SUFFIX_RE.test(name)) return "faction";
+  if (type === "location" && TECH_SUFFIX_RE.test(name)) return "technique";
+  return type;
 }
 
 // ─── 伏笔 ──────────────────────────────────────────────────
@@ -836,6 +1053,8 @@ export interface ExtractOptions extends SampleOptions {
   maxLore?: number;
   maxCommitments?: number;
   minCharacterMentions?: number;
+  /** 世界条目最少提及几次才收（不传则按篇幅：短篇 1、长书 3） */
+  minLoreMentions?: number;
 }
 
 export function extractAssets(
@@ -849,7 +1068,13 @@ export function extractAssets(
       minMentions: opts.minCharacterMentions ?? 5,
       max: opts.maxCharacters ?? 40,
     }),
-    lore: extractLore(samples, { max: opts.maxLore ?? 60 }),
+    // 短篇的世界门槛要降（2026-12-12 真机）：三章样章里「青云门」只出现 2 次、
+    // 「碧火神功」1 次，默认门槛 3 会连门派和功法一起滤掉——世界立不起来，
+    // 后面「按世界观补人」就一个人也补不到。长书仍保持 3，避免碎片灌进卡池。
+    lore: extractLore(samples, {
+      max: opts.maxLore ?? 60,
+      minMentions: opts.minLoreMentions ?? (samples.length < 20 ? 1 : 3),
+    }),
     commitments: extractCommitments(samples, { max: opts.maxCommitments ?? 40 }),
     timelineDigest: buildTimelineDigest(samples),
     storylineDigest: buildStorylineDigest(samples),

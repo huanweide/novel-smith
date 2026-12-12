@@ -27,6 +27,15 @@ const ENTITY_TYPE_TO_CATEGORY: Record<string, WorldCategory> = {
   technique: "technique",
   location: "geography",
   material: "item",
+  /**
+   * 门派/组织（2026-12-12 修）。
+   *
+   * 表里一直没有 `faction` 这个键，而 detector 与现代机构路都会产出它：
+   * 于是「青云门」「青栖会」这类名字落到 custom → 再被 classifyWorldCategory
+   * 按名字猜，猜不出就还是 custom。表现就是**所有门派都进不了「势力」一栏**，
+   * 按世界观补人时势力池永远是空的。
+   */
+  faction: "faction",
   // 与 entity-sync 共享的更完整类型词汇（防御未知 type，F5）
   organization: "faction",
   creature: "creature",
