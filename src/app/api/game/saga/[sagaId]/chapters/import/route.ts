@@ -22,7 +22,7 @@ import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api-error";
 import { splitChapters } from "@/lib/import/splitter";
 import { normalizeProse } from "@/lib/import/normalize-prose";
-import { extractAssets } from "@/lib/import/extract-assets";
+import { extractAssets, shouldKeepCharacter } from "@/lib/import/extract-assets";
 import { cardsFromMaterials, mergeMaterials } from "@/core/game/materials";
 import { envelopeSeeds, readNarrative, writeEnvelope } from "@/core/game/narrative/ledger";
 import { isGenericName } from "@/core/game/sheet-autofill";
@@ -191,6 +191,8 @@ export async function POST(req: Request, { params }: Params) {
         const name = String(c.name || "").trim();
         // 泛称不建卡：标注的是一个类型的人，不是某个具体的人（词表与引擎共用 isGenericName）
         if (!name || sheets[name] || isGenericName(name)) continue;
+        // 置信度闸：宁可少几个人，也不要一册没有内容的空卡
+        if (!shouldKeepCharacter(c)) continue;
         // 世界专名的碎片不建卡（云门 / 门主 / 云宗）
         if (isWorldFragmentName(name, anchors)) continue;
         sheets[name] = {

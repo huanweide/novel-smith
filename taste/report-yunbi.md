@@ -175,3 +175,32 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 
 - `npm run build` 通过；safe-build 借计划任务 `NovelSmith-3001`（Highest）重启，3001 已服务新构建
 - 未提交 git：等确认后再 commit / push / 更新 GitHub 与截图
+
+---
+
+# 第四轮：端到端联动 + 上线（2026-12-12 16:10）
+
+## 端到端（真浏览器）
+
+`tools/e2e-visual.mjs`，三个主题 × 显隐、横向溢出、文字裁切、交互：
+
+- theme-yunbi → 新 Hero `block` / 旧 Hero `none`；theme-xuan、theme-dusk 相反
+- body 横向溢出 0px；Hero 内无超界元素（装饰光晕已排除）；无文字被裁切
+- 点右半边 +6°、再点左半边回 0°、连点两次 −12°、双击复位 0°
+- 芯片数字 0 → 312 增长
+- **17/17 通过**
+
+## 上线
+
+- 提交：`bbdad9df`（首页/主题/工具）、`932d5343`（官网与静态预览深色）、`71d28e7a`（版本对齐 3.5.13）
+- CI：`71d28e7a` → **success**（全量 vitest 5152 passed / 7 skipped）
+- 本机 3001：safe-build 借计划任务重启，serve-3001.pid 已更新
+- GitHub Pages：run 48950222907 success
+  - 预览 <https://huanweide.github.io/storyloom-ai/> 200
+  - 官网 <https://huanweide.github.io/storyloom-ai/site/> 200
+
+## 官网上同步改了什么
+
+- `docs/site`：纸感朱砂 → 深海军蓝 + 紫青渐变（导航胶囊、卡片、收尾块、数字带），版本号 3.5.13
+- 截图：`screenshots/home.png` 换新（云笔星夜首页），新增 `home-tilt.png`（+6° 倾斜态），`explore.png` 换成深色探讨页
+- `demo/public` 静态预览：令牌整体换深色，门卡/气泡/输入框/悬停色修回可读

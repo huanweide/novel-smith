@@ -106,6 +106,38 @@ function saveFilled(m: Record<string, string[]>) {
 }
 
 /** 标记某章节已填表（供写章自动填表与一键填表共享同一防重复标记） */
+/**
+ * 项目一张结构化表格都没有时，建一张默认的「章节事实表」。
+ *
+ * 2026-12-12 用户反馈：手动「追填 / 一键补全」直接报「项目暂无结构化表格，请先套用模板」。
+ * 根因不是没能力，而是这份「自动建默认表」只写在自动填表（loop.ts）那条链路上——
+ * 手动那条路走到这里就停了。现在抽成一份，三条链路（自动 / 单章 / 全本）共用：
+ * 宁可先建一张草表让填表跑起来，也不要让用户为了点一个按钮先去手工套模板。
+ *
+ * 返回是否新建了表（调用方据此决定要不要重查）。
+ */
+export async function ensureDefaultTables(projectId: string): Promise<boolean> {
+  const total = await prisma.loreTable.count({ where: { projectId } });
+  if (total > 0) return false;
+  await prisma.loreTable.create({
+    data: {
+      projectId,
+      key: "auto_facts",
+      name: "章节事实表",
+      note: "自动填表默认表：记录角色属性 / 关系 / 资产等结构化事实。可在创意工坊删除或细化。",
+      category: "auto",
+      columns: [
+        { key: "name", label: "名称", type: "text", unique: true },
+        { key: "status", label: "状态", type: "text" },
+        { key: "note", label: "说明", type: "text" },
+      ],
+      rows: [],
+    },
+  });
+  console.log(`[babylore] 项目无结构化表格，已自动创建默认「章节事实表」project=${projectId}`);
+  return true;
+}
+
 export function markChapterFilled(projectId: string, nodeId: string) {
   const m = loadFilled();
   const set = new Set(m[projectId] || []);
@@ -808,7 +840,12 @@ export async function babyloreFill(
 
   const where: any = { projectId, fillEnabled: true };   // fillEnabled=false 的表跳过自动填表（用户/填表策略预设禁用的区块）
   if (options?.tableKeys?.length) where.key = { in: options.tableKeys };
-  const dbTables = await prisma.loreTable.findMany({ where });
+  let dbTables = await prisma.loreTable.findMany({ where });
+
+  // 一张表都没有就先建默认表（用户不该为了点「追填」先去手工套模板）
+  if (dbTables.length === 0 && (await ensureDefaultTables(projectId))) {
+    dbTables = await prisma.loreTable.findMany({ where });
+  }
 
   if (dbTables.length === 0) {
     // 区分「没有表」与「有表但全被禁用自动填表」，避免误导用户去建表
@@ -936,7 +973,11 @@ export async function babyloreFillAll(
 
   const where: any = { projectId, fillEnabled: true };   // fillEnabled=false 的表跳过自动填表（用户/填表策略预设禁用的区块）
   if (options?.tableKeys?.length) where.key = { in: options.tableKeys };
-  const dbTables = await prisma.loreTable.findMany({ where });
+  let dbTables = await prisma.loreTable.findMany({ where });
+  // 与单章填表同一口径：没有表先建默认表，再重查一次
+  if (dbTables.length === 0 && (await ensureDefaultTables(projectId))) {
+    dbTables = await prisma.loreTable.findMany({ where });
+  }
 
   const nodes = await prisma.storyNode.findMany({
     where: { projectId, content: { not: null }, deletedAt: null },

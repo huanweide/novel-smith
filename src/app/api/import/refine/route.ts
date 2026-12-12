@@ -45,7 +45,14 @@ import { decorateContent, revealKeys } from "@/core/parsing/reveal";
 
 export const maxDuration = 300;
 
-const REFINE_MAX = 8;
+/**
+ * 精修覆盖多少人（2026-12-12 用户令「让 LLM 去解析清楚、把置信度提高」）。
+ *
+ * 从 8 提到 14：8 个之外的角色只能留着规则草稿（「证据=对话标签，出现约 N 次」），
+ * 那不是人物说明，用户看到的「解释很怪」大半来自这些卡。准入没有放宽——
+ * 下面仍然是「证据不足不精修、宁缺勿编」，只是把够格的更多人轮到。
+ */
+const REFINE_MAX = 14;
 
 /** 章节正文裁剪 */
 function clip(text: string, max: number): string {

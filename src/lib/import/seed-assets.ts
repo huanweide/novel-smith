@@ -20,6 +20,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma as defaultPrisma } from "@/lib/prisma";
 import { resolveEntityCategory } from "@/lib/entity-auto-creator";
+import { shouldKeepCharacter } from "./extract-assets";
 import type {
   CharacterCandidate,
   CommitmentCandidate,
@@ -144,6 +145,11 @@ export async function seedAssets(
        *    「云门」是「青云门」的子串，它不是一个人。
        */
       if (isGenericName(cand.name) || isWorldFragmentName(cand.name, preAnchors)) {
+        result.charactersSkipped += 1;
+        continue;
+      }
+      // 置信度闸（与游戏侧同一判据）：没有内容的空卡不如不建
+      if (!shouldKeepCharacter(cand)) {
         result.charactersSkipped += 1;
         continue;
       }

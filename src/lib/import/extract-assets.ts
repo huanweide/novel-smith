@@ -295,6 +295,31 @@ function collectHonorific(samples: SampledChapter[]): Map<string, number> {
 }
 
 /** 是否像一个可入库的中文人名 */
+/**
+ * 这个候选到底该不该建卡（2026-12-12 用户令「哪怕把一些次要的人物略过去，也要把置信度提高」）。
+ *
+ * 三门，少一门都不建：
+ *   ① 名字得像个名字（既有 isPlausibleName）；
+ *   ② 至少有一条硬证据（对话标签 / 称谓）；或者它是主角补位（surname-only 但最高频）；
+ *   ③ 置信度过线：0.5。旧版把「只出现过两三次的路人」也建了卡，
+ *      卡片里没有一句人设，只有「出现约 2 次」——那种卡对写作毫无用处，只会稀释名册。
+ *
+ * 宁可少几个人，也不要一册没有内容的空卡：漏掉的人作者能手动补，
+ * 一屏「证据=称谓」的空壳卡却要一条条删。
+ */
+export function shouldKeepCharacter(c: {
+  name: string;
+  confidence: number;
+  evidence: string[];
+}): boolean {
+  if (!isPlausibleName(c.name)) return false;
+  const hard = c.evidence.includes("speech") || c.evidence.includes("honorific");
+  // 主角补位是唯一的软证据通道：它已经过了「最高频 + 跨六成章节」两道闸
+  const isHeroPick = !hard && c.evidence.length === 1 && c.evidence[0] === "surname";
+  if (!hard && !isHeroPick) return false;
+  return c.confidence >= 0.5 || isHeroPick;
+}
+
 export function isPlausibleName(cand: string): boolean {
   if (cand.length < 2 || cand.length > 4) return false;
   if (NON_PERSON_WORDS.has(cand)) return false;
@@ -1066,7 +1091,7 @@ export function extractAssets(
   return {
     characters: extractCharacters(samples, {
       minMentions: opts.minCharacterMentions ?? 5,
-      max: opts.maxCharacters ?? 40,
+      max: opts.maxCharacters ?? 24,
     }),
     // 短篇的世界门槛要降（2026-12-12 真机）：三章样章里「青云门」只出现 2 次、
     // 「碧火神功」1 次，默认门槛 3 会连门派和功法一起滤掉——世界立不起来，
