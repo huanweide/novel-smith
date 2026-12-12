@@ -66,6 +66,9 @@ export default function SettingsPage() {
   const [writerModel, setWriterModel] = useState("");
   const [reviewerModel, setReviewerModel] = useState("");
   const [summarizeModel, setSummarizeModel] = useState("");
+  // 库中已生效的模型值（与输入框编辑态分离）：芯片高亮与「已生效」反馈以此为准
+  const [savedModels, setSavedModels] = useState({ llmModel: "", writerModel: "", reviewerModel: "", summarizeModel: "" });
+  const [modelSaveMsg, setModelSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // 生图（角色卡头像 AI 生成，2026-11-14）：服务与文本 LLM 分开配置；Key 留空=跟随文本 Key
   const [imageBaseUrl, setImageBaseUrl] = useState("");
   const [imageApiKey, setImageApiKey] = useState("");
@@ -198,6 +201,12 @@ export default function SettingsPage() {
         setWriterModel(s.writerModel || "");
         setReviewerModel(s.reviewerModel || "");
         setSummarizeModel(s.summarizeModel || "");
+        setSavedModels({
+          llmModel: s.llmModel || "",
+          writerModel: s.writerModel || "",
+          reviewerModel: s.reviewerModel || "",
+          summarizeModel: s.summarizeModel || "",
+        });
         setImageBaseUrl(s.imageBaseUrl || "");
         setImageModel(s.imageModel || "");
         // 缺字段按「开」——老库/老响应不该把默认开悄悄降级成关
@@ -251,6 +260,83 @@ export default function SettingsPage() {
     } finally {
       setModelsLoading(false);
     }
+  }
+
+  /**
+   * 点选模型芯片 = 切换 + 立即保存（2026-12-11）。
+   * 旧交互只有 datalist 填文本，必须滚到页底点「保存设置」才生效且全程无反馈，
+   * 用户体感「切换了但没保存住」。现在点一下即 PUT 单字段（绝不动 Key），
+   * 服务端 clearLLMCache 后下一次生成即用新模型；反馈就地显示，3 秒自动淡出。
+   */
+  async function pickModel(field: "llmModel" | "writerModel" | "reviewerModel" | "summarizeModel", value: string) {
+    const label: Record<string, string> = {
+      llmModel: "默认模型", writerModel: "写稿模型", reviewerModel: "审稿模型", summarizeModel: "摘要/填表模型",
+    };
+    setModelSaveMsg({ ok: true, text: `正在切换${label[field]}…` });
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        // 只发这一个字段：不带 llmApiKey / 其他编辑中的值，避免半成品状态被顺手保存
+        body: JSON.stringify({ [field]: value }),
+      });
+      if (res.ok) {
+        setSavedModels((prev) => ({ ...prev, [field]: value }));
+        if (field === "llmModel") setModel(value);
+        if (field === "writerModel") setWriterModel(value);
+        if (field === "reviewerModel") setReviewerModel(value);
+        if (field === "summarizeModel") setSummarizeModel(value);
+        setModelSaveMsg({ ok: true, text: `已生效：${label[field]} → ${value}` });
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setModelSaveMsg({ ok: false, text: `切换失败：${d.error || "HTTP " + res.status}` });
+      }
+    } catch {
+      setModelSaveMsg({ ok: false, text: "网络错误，切换失败" });
+    }
+    setTimeout(() => setModelSaveMsg(null), 3000);
+  }
+
+  /** 模型芯片列表：点选即存；当前生效值高亮。手工输入的值不在列表里也补一个芯片。 */
+  function ModelChips({ field, editingValue, allowFollow }: { field: "llmModel" | "writerModel" | "reviewerModel" | "summarizeModel"; editingValue: string; allowFollow?: boolean }) {
+    const saved = savedModels[field];
+    const list = models.length > 0 ? models : saved ? [saved] : [];
+    const extra = editingValue && !list.includes(editingValue) ? [editingValue] : [];
+    const shown = [...extra, ...list].slice(0, 28);
+    if (shown.length === 0 && !(allowFollow && saved)) return null;
+    return (
+      <div className="flex flex-wrap gap-1.5 mt-2 max-h-32 overflow-y-auto pr-1">
+        {allowFollow && !!saved && (
+          <button
+            type="button"
+            onClick={() => pickModel(field, "")}
+            title="清空此分工模型，回到跟随默认模型"
+            className="px-2.5 py-1 rounded-lg text-[11px] border border-[var(--nv-border-2)] text-[var(--nv-text-muted)] hover:border-[var(--nv-accent)] hover:text-[var(--nv-accent)] transition-colors"
+          >
+            跟随默认
+          </button>
+        )}
+        {shown.map((m) => {
+          const active = m === saved;
+          return (
+            <button
+              key={m}
+              type="button"
+              onClick={() => pickModel(field, m)}
+              title={active ? "当前生效 · 点此重新确认" : "点击切换并立即保存"}
+              className={
+                "px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors " +
+                (active
+                  ? "border-[var(--nv-accent)] bg-[var(--nv-accent)]/10 text-[var(--nv-accent)] font-semibold"
+                  : "border-[var(--nv-border-2)] text-[var(--nv-text-secondary)] hover:border-[var(--nv-accent)] hover:text-[var(--nv-accent)]")
+              }
+            >
+              {active ? "✓ " : ""}{m}
+            </button>
+          );
+        })}
+      </div>
+    );
   }
 
   function handleProviderChange(key: string) {
@@ -664,6 +750,14 @@ export default function SettingsPage() {
           <p className="text-xs text-[var(--nv-text-muted)] mt-2">
             切换提供商或点「检索模型」会自动拉取该服务商的可用模型列表（需已填 Key）。也可直接手动输入模型 ID。
           </p>
+          {/* 点选即存（2026-12-11）：旧 datalist 选中只是填文本，必须再点页底保存且无反馈，
+              用户体感「切换没保存住」。现在检索后点模型芯片=切换+立即保存+就地反馈。 */}
+          <ModelChips field="llmModel" editingValue={model} />
+          {modelSaveMsg && (
+            <p className={"text-xs mt-2 font-medium " + (modelSaveMsg.ok ? "text-[var(--nv-accent)]" : "text-danger")}>
+              {modelSaveMsg.ok ? "✓ " : "✕ "}{modelSaveMsg.text}
+            </p>
+          )}
           {/* 思考模式开关：GLM/Qwen3 等混合推理模型默认先思考再输出，首字可达 2 分钟；关闭后秒级出字。
               统一复用 Switch 组件——这里手写过 absolute+translate，Tailwind v4 下过渡属性错配（动画失效）。 */}
           <div className="flex items-center gap-3 mt-4 select-none group">
@@ -685,28 +779,31 @@ export default function SettingsPage() {
             </p>
             <div className="space-y-2.5">
               {([
-                { key: "writer", label: "写稿模型", desc: "生成正文 —— 用质量最好的模型", value: writerModel, set: setWriterModel, ph: "跟随默认" },
-                { key: "reviewer", label: "审稿模型", desc: "审校 / 逻辑自查 —— 可与写稿不同", value: reviewerModel, set: setReviewerModel, ph: "跟随默认" },
-                { key: "summarize", label: "摘要 / 填表模型", desc: "章节摘要、三卡抽取、填表等轻任务 —— 用快模型省钱提速", value: summarizeModel, set: setSummarizeModel, ph: "跟随默认" },
-              ] as const).map((row) => (
-                <div key={row.key} className="flex items-center gap-2.5">
-                  <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)]" title={row.desc}>
+                { key: "writer" as const, label: "写稿模型", desc: "生成正文 —— 用质量最好的模型", value: writerModel, set: setWriterModel, ph: "跟随默认" },
+                { key: "reviewer" as const, label: "审稿模型", desc: "审校 / 逻辑自查 —— 可与写稿不同", value: reviewerModel, set: setReviewerModel, ph: "跟随默认" },
+                { key: "summarize" as const, label: "摘要 / 填表模型", desc: "章节摘要、三卡抽取、填表等轻任务 —— 用快模型省钱提速", value: summarizeModel, set: setSummarizeModel, ph: "跟随默认" },
+              ]).map((row) => (
+                <div key={row.key} className="flex items-start gap-2.5">
+                  <span className="w-28 shrink-0 text-xs text-[var(--nv-text-secondary)] pt-2" title={row.desc}>
                     {row.label}
                   </span>
-                  <input
-                    list="model-list"
-                    type="text"
-                    value={row.value}
-                    onChange={(e) => row.set(e.target.value)}
-                    placeholder={row.ph}
-                    aria-label={row.label}
-                    className="input-glass flex-1 min-w-0 rounded-lg px-3 py-1.5 text-xs font-mono"
-                  />
+                  <div className="flex-1 min-w-0">
+                    <input
+                      list="model-list"
+                      type="text"
+                      value={row.value}
+                      onChange={(e) => row.set(e.target.value)}
+                      placeholder={row.ph}
+                      aria-label={row.label}
+                      className="input-glass w-full rounded-lg px-3 py-1.5 text-xs font-mono"
+                    />
+                    <ModelChips field={row.key === "writer" ? "writerModel" : row.key === "reviewer" ? "reviewerModel" : "summarizeModel"} editingValue={row.value} allowFollow />
+                  </div>
                 </div>
               ))}
             </div>
             <p className="text-[10px] text-[var(--nv-text-muted)] mt-2">
-              想省钱提速：写稿用大模型，摘要/填表用 Flash 类小模型。改完记得点下方「保存设置」。
+              点模型芯片即切换并立即生效（打 ✓ 的是当前生效值）；手动输入后请点下方「保存设置」。
             </p>
           </div>
         </section>
@@ -771,7 +868,7 @@ export default function SettingsPage() {
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--nv-text-primary)]">背景音乐（BGM）</div>
                   <div className="mt-0.5 text-xs text-[var(--nv-text-tertiary)]">
-                    支持武侠古风、轻流行与战意曲库，投骰子时自动压低背景音量。
+                    武侠古风、仙侠（仙剑风）、修仙、白噪（纯音乐）、轻流行与战意六类曲库；白噪为实时合成的环境声，不占磁盘。投骰子时自动压低背景音量。
                   </div>
                 </div>
                 <Switch checked={bgmOn} onCheckedChange={changeBgmOn} size="md" className="shrink-0" />

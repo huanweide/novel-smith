@@ -21,6 +21,7 @@ import GameCanvas from "@/components/game/GameCanvas";
 import GameParticles, { type GameParticlesHandle } from "@/components/game/GameParticles";
 import { CompareModeModal } from "@/components/workspace/CompareModeModal";
 import GameOutlineEditor from "@/components/game/GameOutlineEditor";
+import { GameStylePanel } from "@/components/game/saga/GameStylePanel";
 import { PointerGlow } from "@/components/game/PointerGlow";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { EmptyState, LoadingDots } from "@/components/ui/States";
@@ -40,6 +41,8 @@ export default function GamePage() {
 
   // 目标指定选择器开关（阿游 R-目标：行动针对角色/物品）
   const [showTargetPicker, setShowTargetPicker] = useState(false);
+  /** 文风面板（2026-12-12）：叙事文风 + 战斗笔法，与游戏本同一套配置与注入 */
+  const [showStylePanel, setShowStylePanel] = useState(false);
   // 出发前写的「你想怎么开场」：直接作为 concept 传给开局接口（会参与世界书选卡与开场）
   const [openingIdea, setOpeningIdea] = useState("");
   /**
@@ -228,7 +231,23 @@ export default function GamePage() {
         </div>
         <div className="flex items-center gap-3 text-sm text-[var(--nv-text-tertiary)]">
           <button
-            onClick={() => setShowOutlineEditor(!showOutlineEditor)}
+            onClick={() => setShowStylePanel(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--nv-border-2)] px-3 py-1.5 text-xs font-medium text-[var(--nv-text-tertiary)] transition-all hover:border-[var(--nv-creative-soft)] hover:text-[var(--nv-text-primary)]"
+            title="文风：叙事文风与战斗笔法（与小说模式共用同一份配置，改哪边都同步）"
+          >
+            <Icon name="palette" size={14} /> 文风
+          </button>
+
+      {showStylePanel && (
+        <GameStylePanel
+          open
+          sessionId={state.sessionId || ""}
+          projectId={projectId}
+          onClose={() => setShowStylePanel(false)}
+        />
+      )}
+          <button
+onClick={() => setShowOutlineEditor(!showOutlineEditor)}
             className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
               showOutlineEditor
                 ? "border-[var(--nv-info)]/50 bg-[var(--nv-info-soft)] text-[var(--nv-info)]"
@@ -1359,6 +1378,7 @@ function TargetPicker({
           </div>
         ))}
       </div>
+
     </div>
   );
 }

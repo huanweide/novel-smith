@@ -8,7 +8,8 @@ import { getConsistencyBaselineReport } from "@/core/consistency/extractFacts";
 import { auditContextQuality } from "@/core/consistency/context-audit";
 import { analyzeMemoryInjection, DEFAULT_BUDGET } from "@/lib/memory-injector";
 import { assemblePrompt, countTokens } from "@/core/assembly";
-import { injectStyleIntoContext, STYLE_ENTRY_ID } from "@/core/agents/style-injection";
+import { injectStyleIntoContext, styleSourceFrom, STYLE_ENTRY_ID } from "@/core/agents/style-injection";
+import { normalizeCustomStyleEntries } from "@/core/style-spec";
 import { getTemplate } from "@/core/templates";
 import { toAppStoryNode } from "@/core/story-node-bridge";
 
@@ -121,13 +122,16 @@ export async function POST(request: Request) {
     const llmConfig = (project.llmConfig || {}) as Record<string, unknown>;
     const templateId = (llmConfig.styleTemplateId as string) || "";
     const template = templateId ? getTemplate(templateId) : undefined;
-    const styleResult = injectStyleIntoContext(promptContext, {
-      templateId: (llmConfig.styleTemplateId as string) || "",
-      customForbidden: (llmConfig.customForbiddenPatterns as string[]) || [],
-      customStyleNotes: (llmConfig.customStyleNotes as string) || "",
-      temperature: llmConfig.temperature as number | undefined,
-      layer: (llmConfig.styleInjectionLayer as string) || "system",
-    });
+    // 2026-12-12：文风卡 / 自定义条目 / 战斗笔法与生产路由读同一份（预览＝生产）
+    const styleCard = await prisma.styleCard
+      .findFirst({ where: { projectId }, orderBy: { updatedAt: "desc" } })
+      .catch(() => null);
+    const styleResult = injectStyleIntoContext(promptContext, styleSourceFrom({
+      llmConfig,
+      card: styleCard as any,
+      entries: normalizeCustomStyleEntries((llmConfig as any).customStyleEntries),
+      templateId,
+    }));
     const injectedSections: string[] = [...styleResult.injectedSections];
     injectedSections.push(
       `✅ Temperature: ${styleResult.effectiveTemp} | Top-P: ${styleResult.effectiveTopP} | 每节字数: ${styleResult.targetWords || "默认"}`,
@@ -286,7 +290,7 @@ export async function POST(request: Request) {
           dialogueLabelPos: styleResult.layer === "system" ? promptContext.systemPrompt.indexOf("【对话指引】") : -1,
           systemPromptLength: promptContext.systemPrompt.length,
           /** depth 槽位的实际落点：伪词条在强制注入列表中的位置 */
-          forcedLorePos: (promptContext.forcedLore || []).findIndex((e) => e.id === STYLE_ENTRY_ID),
+          forcedLorePos: (promptContext.forcedLore || []).findIndex((e) => String(e.id).startsWith(STYLE_ENTRY_ID)),
           injectedTextLength: styleResult.textLength,
           templateInjected: styleResult.textLength > 0,
           forbiddenInjected: promptContext.systemPrompt.indexOf("【🚫 绝对禁用词") !== -1,

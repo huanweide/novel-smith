@@ -22,12 +22,13 @@
 import { getTemplate } from "@/core/templates";
 import {
   STYLE_LAYERS,
+  buildCustomEntryBuckets,
+  buildStyleBlocks,
   normalizeLayer,
   renderStyleBlocks,
-  type StyleBlock,
   type StyleLayer,
 } from "@/core/agents/style-injection";
-import { formatStyleDescription, formatStyleSpec, normalizeCustomStyleEntries, renderCustomStyleEntry, type CustomStyleEntry, type EntryLayer, type StyleCardLike } from "@/core/style-spec";
+import { normalizeCustomStyleEntries, renderCustomStyleEntry, type CustomStyleEntry, type EntryLayer, type StyleCardLike } from "@/core/style-spec";
 
 export type NarrativeStyleSource = {
   templateId?: string;
@@ -68,43 +69,19 @@ export function narrativeStyleFromConfig(cfg: Record<string, unknown> | null | u
 }
 
 /**
- * 组装文风文本：模板 → 量化规格 → 文风描述 → 禁用词 → 作者笔记 → 节奏与对白。
+ * 组装文风文本。
  *
- * 为什么规格排在描述前面：规格是硬约束（句长、配比、语气），描述是定性说明。
- * 顺序反了，模型会把描述当主调、把数字当注释。
- *
- * 去重：工坊套用时会把 styleDescription 拼进笔记（小说模式既有做法），
- * 这里若发现笔记已含该描述的开头，就不再单独出一块——同一段话念两遍，模型会加倍用力。
+ * 2026-12-12 起**不再自己拼**：块顺序与内容一律由 `buildStyleBlocks` 决定，
+ * 与小说模式同一份。这里只做参数改名（游戏侧历史上叫 customForbiddenPatterns）。
+ * 两份顺序分头维护就是用户说的「小说没同步游戏」——统一后不会再分叉。
  */
 export function renderNarrativeStyleText(src: NarrativeStyleSource): { text: string; blocks: number } {
-  const template = src.templateId ? getTemplate(src.templateId) : undefined;
-  const blocks: StyleBlock[] = [];
-
-  if (template?.stylePrompt) {
-    blocks.push({ label: `文风模板——${template.name}——最高优先级`, text: template.stylePrompt });
-  }
-
-  const spec = formatStyleSpec(src.card);
-  if (spec) blocks.push({ label: "文风规格（量化）", text: spec });
-
-  const desc = formatStyleDescription(src.card);
-  const notes = (src.customStyleNotes || "").trim();
-  if (desc && !(notes.length > 0 && notes.includes(desc.slice(0, 24)))) {
-    blocks.push({ label: "文风描述", text: desc });
-  }
-
-  const forbidden = [...(template?.forbiddenPatterns || []), ...(src.customForbiddenPatterns || [])];
-  if (forbidden.length > 0) {
-    blocks.push({
-      label: "🚫 绝对禁用词/句式——以下表达不得出现在正文中",
-      text: forbidden.map((p) => `- 禁止：${p}`).join("\n"),
-    });
-  }
-
-  if (notes) blocks.push({ label: "作者风格笔记", text: notes });
-  if (template?.pacingGuide) blocks.push({ label: "节奏指引", text: template.pacingGuide });
-  if (template?.dialogueGuide) blocks.push({ label: "对话指引", text: template.dialogueGuide });
-
+  const blocks = buildStyleBlocks({
+    templateId: src.templateId,
+    customForbidden: src.customForbiddenPatterns,
+    customStyleNotes: src.customStyleNotes,
+    card: src.card,
+  });
   return { text: renderStyleBlocks(blocks), blocks: blocks.length };
 }
 
@@ -140,12 +117,9 @@ export function injectNarrativeStyle(
   /**
    * 按层分桶（2026-12-12）：自定义条目各带层级，不能一律塞进主层级。
    * 同层里「主文风在后」——它是最新调过的那份，放得离生成更近。
+   * 分桶逻辑与小说模式共用 `buildCustomEntryBuckets`，不再各写一份。
    */
-  const buckets: Record<EntryLayer, string[]> = { system: [], depth2: [], depth1: [], depth0: [] };
-  for (const e of src.entries || []) {
-    const t = renderCustomStyleEntry(e);
-    if (t.trim()) buckets[e.layer].push(t);
-  }
+  const buckets = buildCustomEntryBuckets(src.entries);
   const extra = Object.values(buckets).reduce((n, list) => n + list.length, 0);
   if (text.trim()) buckets[layer].push(text);
 

@@ -39,6 +39,8 @@ export async function GET(
       styleInjectionLayer: (config.styleInjectionLayer as string) || "system",
       /** 自定义提示词条目（2026-12-12）：JSON 或纯文本，各自带标题与层级 */
       customStyleEntries: normalizeCustomStyleEntries(config.customStyleEntries),
+      /** 战斗笔法（2026-12-12）：游戏侧写的项目级副本，小说模式写打斗时读它 */
+      battleStyle: (config.battleStyle && typeof config.battleStyle === "object" ? config.battleStyle : {}) as Record<string, string>,
       dimensions: (config.dimensions as Record<string, number>) || {},
       povType: (config.povType as string) || "",
       template: template || null,
@@ -106,6 +108,22 @@ export async function PUT(
       customStyleEntries: normalizeCustomStyleEntries(
         body.customStyleEntries ?? currentConfig.customStyleEntries,
       ),
+      /**
+       * 战斗笔法（2026-12-12）：游戏侧四通道在这里落一份项目级，
+       * 小说模式写打斗场面时读它（游戏本 session 里那份仍是本局优先份）。
+       * 只收字符串通道，空值不写——清空＝把字段删掉而不是留一堆空串。
+       */
+      ...(body.battleStyle !== undefined
+        ? {
+            battleStyle: Object.fromEntries(
+              Object.entries(
+                (body.battleStyle && typeof body.battleStyle === "object" ? body.battleStyle : {}) as Record<string, unknown>,
+              )
+                .filter(([, v]) => typeof v === "string" && (v as string).trim())
+                .map(([k, v]) => [k, (v as string).slice(0, 600)]),
+            ),
+          }
+        : {}),
       dimensions: body.dimensions ?? (currentConfig.dimensions as Record<string, number>) ?? {},
       povType: body.povType ?? (currentConfig.povType as string) ?? "",
     };

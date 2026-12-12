@@ -14,7 +14,7 @@
  * 第二个页签是战斗笔法（攻 / 守 / 对话 / 正文四条通道），落点是战斗推演那条独立链路。
  * 两者互不覆盖：叙事文风管「整本书怎么写」，战斗笔法管「打起来怎么打」。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FloatingLayer } from "@/components/ui/floating-layer";
 import { STYLE_TEMPLATES, getTemplate } from "@/core/templates";
 import {
@@ -88,6 +88,16 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
 
   // ── 战斗笔法 ──
   const [cfg, setCfg] = useState<GameStyleConfig>({});
+  /**
+   * 项目级战斗笔法（2026-12-12）：游戏面板与小说模式共用同一份笔法。
+   * 本局 session 里没设过时，用项目那份打底——否则在小说侧配好的笔法进游戏显示为空。
+   * 用 ref 是因为两个 fetch 并行回来顺序不定，ref 里总是最新值。
+   */
+  const [projectCombat, setProjectCombat] = useState<GameStyleConfig>({});
+  const projectCombatRef = useRef<GameStyleConfig>({});
+  useEffect(() => {
+    projectCombatRef.current = projectCombat;
+  }, [projectCombat]);
   const [saved, setSaved] = useState<GameStyleConfig>({});
   const [active, setActive] = useState<StyleChannel>("attack");
   const [busy, setBusy] = useState(false);
@@ -112,6 +122,16 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
           const list = normalizeCustomStyleEntries((d as any).customStyleEntries);
           setEntries(list);
           setSavedEntries(list);
+          /**
+           * 战斗笔法的继承（2026-12-12）：项目级 `battleStyle` 是"这本书的笔法"，
+           * 本局 session 里那份是"这一局的笔法"。本局还没单独设过时，把项目级
+           * 摊到面板上——玩家看得到继承来的东西，改完保存就落进本局。
+           * 不这样做的话，小说侧配好的笔法在游戏里永远显示为空，等于没同步。
+           */
+          const inherited = (d as any).battleStyle as Record<string, string> | undefined;
+          if (inherited && typeof inherited === "object" && Object.keys(inherited).length > 0) {
+            setProjectCombat(inherited);
+          }
         })
         .catch(() => {});
       // 文风卡：量化规格（句长/配比/语气/词汇）。没有它，预览就只有一段散文
@@ -133,8 +153,9 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
             const v = typeof raw[ch] === "string" ? raw[ch].trim() : "";
             if (v) next[ch] = v;
           }
-          setCfg(next);
-          setSaved(next);
+          // 本局没设过 → 用项目级那份打底（见上面 inherited 的说明）
+          setCfg((prev) => (Object.keys(next).length > 0 ? next : projectCombatRef.current));
+          setSaved((prev) => (Object.keys(next).length > 0 ? next : projectCombatRef.current));
         })
         .catch(() => {});
     }
@@ -300,6 +321,24 @@ export function GameStylePanel({ open, sessionId, projectId, onClose, onSaved }:
       if (!d?.ok) {
         setMsg(d?.error || "未能保存");
         return;
+      }
+      /**
+       * 同步到项目级（2026-12-12 用户令「完全同步」）：
+       * 战斗笔法原来只落在这一局的 session 里，小说模式没有 session，
+       * 于是同一本书在游戏里笔法全套生效、写小说时一个字都读不到。
+       * 这里顺手写进 `Project.llmConfig.battleStyle`——小说侧读它；
+       * 本局 session 仍是优先份（玩家可以只给这一局换笔法）。
+       */
+      if (projectId) {
+        try {
+          await fetch(`/api/projects/${encodeURIComponent(projectId)}/style`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ battleStyle: cfg }),
+          });
+        } catch {
+          /* 项目级同步失败不阻断本局保存：本局已经生效，下次改再补 */
+        }
       }
       const raw = (d.extensions?.gameStyle || {}) as Record<string, string>;
       const next: GameStyleConfig = {};

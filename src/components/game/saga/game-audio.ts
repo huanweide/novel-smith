@@ -12,7 +12,15 @@
  */
 
 export type BgmMode = "game" | "battle";
-export type MusicCategory = "wuxia" | "pop" | "battle";
+/**
+ * 曲库分类（2026-12-12 扩充：用户要「武侠/仙剑/修仙/白噪，多几种」）。
+ *
+ * 白噪不是 mp3：它是 WebAudio 实时合成的环境声（雨/篝火/风/溪），
+ * 零素材、离线可用、可无限循环——放 mp3 反而是 6MB 的浪费。
+ */
+export type MusicCategory = "wuxia" | "xianxia" | "xiuxian" | "noise" | "pop" | "battle";
+/** 白噪类型：合成参数不同，听感不同 */
+export type NoiseKind = "rain" | "fire" | "wind" | "stream";
 export type BgmLoopMode = "single" | "category";
 export type SfxKind = "modal" | "click" | "story" | "chat" | "seal";
 
@@ -22,16 +30,24 @@ export interface MusicSong {
   desc: string;
   category: MusicCategory;
   categoryLabel: string;
-  file: string;
+  /** mp3 路径（noise 类没有文件） */
+  file?: string;
+  /** 播放方式：file＝音频文件；noise＝实时合成 */
+  kind?: "file" | "noise";
+  /** 合成类型（kind=noise 时必填） */
+  noise?: NoiseKind;
 }
 
 export const MUSIC_CATEGORIES: Array<{ id: MusicCategory; label: string }> = [
   { id: "wuxia", label: "武侠古风" },
+  { id: "xianxia", label: "仙侠·仙剑风" },
+  { id: "xiuxian", label: "修仙" },
+  { id: "noise", label: "白噪·纯音乐" },
   { id: "pop", label: "轻流行" },
   { id: "battle", label: "战意" },
 ];
 
-/** 开源 CC0 1.0 曲库（已落盘 public/audio/bgm/*.mp3，离线可用） */
+/** 开源 CC0 1.0 曲库（已落盘 public/audio/bgm/*.mp3，离线可用）+ 白噪合成 */
 export const MUSIC_SONGS: MusicSong[] = [
   {
     id: "wuxia-moon",
@@ -42,20 +58,58 @@ export const MUSIC_SONGS: MusicSong[] = [
     file: "/audio/bgm/wuxia-moon.mp3",
   },
   {
+    // 仙剑那一挂的味道：江湖在雨里，灯在檐下（原「纸灯烟雨」归到这一类）
+    id: "wuxia-rain",
+    title: "纸灯烟雨",
+    desc: "排箫绵柔 · 仙侠江湖的雨夜",
+    category: "xianxia",
+    categoryLabel: "仙侠·仙剑风",
+    file: "/audio/bgm/wuxia-rain.mp3",
+  },
+  {
+    // 修仙：山门晨课、古刹钟声（原「古刹晨钟」）
     id: "wuxia-dawn",
     title: "古刹晨钟",
-    desc: "山风悠长 · 江湖远行",
-    category: "wuxia",
-    categoryLabel: "武侠古风",
+    desc: "山风悠长 · 山门晨课",
+    category: "xiuxian",
+    categoryLabel: "修仙",
     file: "/audio/bgm/wuxia-dawn.mp3",
   },
   {
-    id: "wuxia-rain",
-    title: "纸灯烟雨",
-    desc: "排箫绵柔 · 闲坐听雨",
-    category: "wuxia",
-    categoryLabel: "武侠古风",
-    file: "/audio/bgm/wuxia-rain.mp3",
+    id: "noise-rain",
+    title: "雨落瓦檐",
+    desc: "白噪 · 暴雨与滴水（实时合成，可无限循环）",
+    category: "noise",
+    categoryLabel: "白噪·纯音乐",
+    kind: "noise",
+    noise: "rain",
+  },
+  {
+    id: "noise-fire",
+    title: "篝火客栈",
+    desc: "白噪 · 柴火爆裂与低鸣",
+    category: "noise",
+    categoryLabel: "白噪·纯音乐",
+    kind: "noise",
+    noise: "fire",
+  },
+  {
+    id: "noise-wind",
+    title: "风过竹林",
+    desc: "白噪 · 长风过叶",
+    category: "noise",
+    categoryLabel: "白噪·纯音乐",
+    kind: "noise",
+    noise: "wind",
+  },
+  {
+    id: "noise-stream",
+    title: "山涧流水",
+    desc: "白噪 · 溪石间的水声",
+    category: "noise",
+    categoryLabel: "白噪·纯音乐",
+    kind: "noise",
+    noise: "stream",
   },
   {
     id: "pop-golden",
@@ -237,6 +291,12 @@ class GameAudio {
     } catch {
       /* ignore */
     }
+    // 白噪走合成，静音要停流（只把 gain 设 0 也能静，但白占一条音频流）
+    if (next) {
+      this.stopNoise();
+    } else if (this.resolveCurrentSong().kind === "noise" && this.mode) {
+      this.startBgmFile(true);
+    }
     if (this.bgmEl) {
       if (next) {
         this.clearFade();
@@ -280,6 +340,7 @@ class GameAudio {
       this.clearFade();
       this.bgmEl.volume = this.fileVolume();
     }
+    this.syncNoiseVolume();
     this.emit();
   }
 
@@ -460,6 +521,20 @@ class GameAudio {
   private startBgmFile(withFade: boolean) {
     if (typeof window === "undefined" || this.bgmMuted) return;
     try {
+      /**
+       * 白噪先分流（2026-12-12）：这一类没有 mp3，是 WebAudio 实时合成的环境声。
+       * 放在这里而不是另起一个入口，是因为所有调用点（选曲、开局、静音恢复、
+       * 解锁手势）都会走到 startBgmFile —— 只有一个出口才不会漏。
+       */
+      const songNow = this.resolveCurrentSong();
+      if (songNow.kind === "noise") {
+        if (this.bgmEl && !this.bgmEl.paused) this.bgmEl.pause();
+        this.startNoise(songNow.noise || "rain");
+        this.bgmUnlocked = true;
+        return;
+      }
+      this.stopNoise();
+
       if (!this.bgmEl) {
         this.bgmEl = new Audio();
         this.bgmEl.preload = "auto";
@@ -473,8 +548,9 @@ class GameAudio {
       }
       const song = this.resolveCurrentSong();
       const current = this.bgmEl.getAttribute("src") || "";
-      if (!current.endsWith(song.file)) {
-        this.bgmEl.src = song.file;
+      const file = song.file || "";
+      if (file && !current.endsWith(file)) {
+        this.bgmEl.src = file;
       }
       this.bgmEl.loop = this.loopMode === "single" || this.mode === "battle";
       const targetVol = this.fileVolume();
@@ -700,6 +776,78 @@ class GameAudio {
 
   private fileVolume(): number {
     return this.bgmMuted ? 0 : Math.min(0.65, this.bgmVolume * 0.65);
+  }
+
+  // ── 白噪合成（2026-12-12）──────────────────────────────────
+  //
+  // 为什么合成而不是 mp3：雨/火/风/溪是**噪声**，没有旋律也不该循环出接缝。
+  // 六秒棕噪 buffer 循环＋单段滤波，体积为零、离线可用、听感连绵不断。
+
+  private noiseNode: { gain: GainNode; stop: () => void } | null = null;
+
+  private noiseLevel(): number {
+    return this.bgmMuted ? 0 : Math.min(0.65, this.bgmVolume * 0.65);
+  }
+
+  private startNoise(kind: NoiseKind) {
+    const ctx = this.ensureCtx();
+    if (!ctx || !this.master) return;
+    if (this.noiseNode) return; // 已经在放同一条流，不叠第二份（叠了会越来越响）
+    const seconds = 6;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      // 一阶积分成棕噪：比纯白噪柔和，更接近真实的雨与风
+      last = (last + 0.02 * white) / 1.02;
+      data[i] = last * 3.2;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    const preset: Record<NoiseKind, { type: BiquadFilterType; freq: number; q: number }> = {
+      rain: { type: "highpass", freq: 1200, q: 0.7 },
+      fire: { type: "lowpass", freq: 900, q: 0.9 },
+      wind: { type: "lowpass", freq: 480, q: 0.5 },
+      stream: { type: "bandpass", freq: 1600, q: 0.8 },
+    };
+    const p = preset[kind] || preset.rain;
+    filter.type = p.type;
+    filter.frequency.value = p.freq;
+    filter.Q.value = p.q;
+
+    const gain = ctx.createGain();
+    gain.gain.value = this.noiseLevel();
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    src.start();
+    this.noiseNode = {
+      gain,
+      stop: () => {
+        try { src.stop(); } catch { /* 已停 */ }
+        try { src.disconnect(); filter.disconnect(); gain.disconnect(); } catch { /* ignore */ }
+      },
+    };
+  }
+
+  private stopNoise() {
+    if (!this.noiseNode) return;
+    try { this.noiseNode.stop(); } catch { /* ignore */ }
+    this.noiseNode = null;
+  }
+
+  /** 音量/静音变化时同步白噪（否则调了滑块只有 mp3 变、白噪不变） */
+  private syncNoiseVolume() {
+    if (!this.noiseNode || !this.ctx) return;
+    try {
+      this.noiseNode.gain.gain.setTargetAtTime(this.noiseLevel(), this.ctx.currentTime, 0.08);
+    } catch { /* ignore */ }
   }
 
   private ensureCtx(): AudioContext | null {
