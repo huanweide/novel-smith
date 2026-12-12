@@ -195,6 +195,10 @@ function relativeFromNow(iso: string): string {
 
 export default function HomeDashboard({ initialProjects }: { initialProjects?: ProjectSummary[] }) {
   const [hasUpdate, setHasUpdate] = useState(false);
+  // 相对时间依赖 Date.now()：SSR 与 hydration 跨过分钟边界时文本会不一致（React #418）。
+  // 首帧一律给"刚刚"，挂载后再换成真实相对时间。
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
 
   // v3.1.135 零门槛引导：检测 AI 是否已配置。未配置时在 Hero 区引导访客先去
   // 「去 AI 味检测」（纯本地规则引擎，不需要 Key / 不联网 / 不上传）拿到一次真实体验，
@@ -461,7 +465,7 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                   chapters: latest._count.storyNodes,
                   characters: latest._count.characters,
                   lore: latest._count.lorebookEntries,
-                  updatedLabel: relativeFromNow(latest.updatedAt),
+                  updatedLabel: mounted ? relativeFromNow(latest.updatedAt) : "刚刚",
                   href: `/workspace/${latest.id}`,
                 };
               })()

@@ -327,3 +327,44 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 ## TDD 验收标准（数字写进测试）
 
 `hero-unified.test.tsx > 悬浮效果达标`：右缘 ≥15°、transform 里必须有 `translateZ`、离开 1s 内 |deg| < 1。先红（当时只有 15.58° 没有抬升）后绿。
+
+
+---
+
+# 第十一轮：真根因——行内 <a> 上的 transform 不参与绘制（2026-12-12 18:29）
+
+子代理 hover-forensics 的结论（一针见血）：
+
+> `.yb-term` 是 `<a>`，没写 display，浏览器按 UA 默认 `display: inline`。
+> 按 CSS Transforms Level 1，非替换行内盒被明确排除在 transform 之外——
+> **所以 rotateY/translateZ 全部被静默忽略：样式里有矩阵，屏幕上不动一像素。**
+
+它给出的因果证明：只在浏览器运行时注入一条 `.yb-term{display:block}`，
+同一 hover 立刻出现梯形透视；实测 delta 从全 0 变成 −20/−7/−9/+38。
+
+同一 bug 的第二个可见症状：`.yb-dial{left:50%}` 的包含块是零宽行内盒 →
+旋钮贴在卡片左上角（knob.x=654，卡片中心 1002）。
+
+## 为什么我的测试全绿
+
+jsdom 没有布局与绘制，断言 `style.transform` / `getComputedStyle().transform`
+对行内元素照样返回矩阵。三轮"验收通过"测的都是字符串，不是像素。
+
+## 修法
+
+1. `.yb-term` 加 `display: block`（一行）。
+2. 新增几何回归门 `tools/hover-geometry-check.mjs` + `npm run audit:hover`：
+   真实 Chrome、真实鼠标，断言 ①不是行内盒 ②悬停后渲染几何变化 >3px
+   ③`--yb-deg` >8 ④旋钮水平居中（±4px）。
+3. tilt-driver 用进入瞬间缓存的静止矩形算角度，避免"倾斜后矩形变窄"的自反馈。
+4. 顺手修 hydration #418：相对时间首帧给"刚刚"，挂载后再换成真实值。
+
+## 现在的实测
+
+    PASS 卡片不是行内盒（transform 才有可能生效）
+    PASS 悬停后渲染几何真的变了（3D 生效）
+    PASS 姿态变量已写入
+    PASS 旋钮在卡片顶部居中（行内盒会让它贴左边）
+    几何变化 81.2px（宽 640.0→641.9，高 270.3→312.2），deg=19.26deg，lift=29.3px，旋钮偏移 0px
+
+截图：taste/_after/FIXED-hover.png（右上角收进去的梯形透视 + 青色描边）

@@ -8868,6 +8868,10 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 }
 
 .yb-term {
+  /* 关键：<a> 默认 display:inline，而非替换行内盒的 transform 会被浏览器
+     静默忽略（CSS Transforms L1）。不写这一行，变量、矩阵、测试全对，
+     屏幕上却一动不动。 */
+  display: block;
   position: relative;
   border-radius: var(--radius, 0.75rem);
   border: 1px solid var(--nv-border-2);

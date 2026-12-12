@@ -62,6 +62,8 @@ export function createTiltDriver(options: TiltDriverOptions): TiltDriver {
   let lastTick = options.now?.() ?? 0;
   let releaseTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
+  /** 进入瞬间的静止矩形：倾斜后 getBoundingClientRect 会缩，不能每帧拿它算角度 */
+  let restRect: DOMRect | null = null;
 
   const write = () => {
     card.style.setProperty("--yb-deg", current.deg.toFixed(2) + "deg");
@@ -125,7 +127,8 @@ export function createTiltDriver(options: TiltDriverOptions): TiltDriver {
   const onMove = (e: PointerEvent) => {
     if (destroyed) return;
     if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
-    const rect = card.getBoundingClientRect();
+    if (!restRect) restRect = card.getBoundingClientRect();
+    const rect = restRect;
     if (rect.width === 0 || rect.height === 0) return;
     const inside =
       e.clientX >= rect.left - hitPadding &&
@@ -133,6 +136,7 @@ export function createTiltDriver(options: TiltDriverOptions): TiltDriver {
       e.clientY >= rect.top - hitPadding &&
       e.clientY <= rect.bottom + hitPadding;
     if (!inside) {
+      restRect = null;
       release();
       return;
     }

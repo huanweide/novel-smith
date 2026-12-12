@@ -23,6 +23,7 @@
     "dist": "npm run build && node scripts/fetch-native.mjs electron && node scripts/deref-prisma-symlinks.mjs && electron-builder --win --publish never && node scripts/check-dist-version.mjs && node scripts/fetch-native.mjs node --abi=137",
     "rebuild:electron": "node scripts/fetch-native.mjs electron",
     "rebuild:node": "node scripts/fetch-native.mjs node",
+    "audit:hover": "node tools/hover-geometry-check.mjs",
     "audit:visual": "node tools/visual-audit.mjs"
   },
   "engines": {
