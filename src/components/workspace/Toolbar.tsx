@@ -1,7 +1,7 @@
 "use client";
 import { describeHttpError } from "@/lib/stream-error";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
@@ -25,6 +25,66 @@ export function Toolbar({
 }) {
   const [copying, setCopying] = useState(false);
   const [copyTip, setCopyTip] = useState<string | null>(null);
+  /**
+   * 一键补全（2026-12-12 用户令「小说也要一键补充填表」）。
+   *
+   * 能力本来就有（/api/babylore/fill-all），但入口藏在「自动填表」弹窗里第二层，
+   * 等于要补全书还得先点开设置再点一次确认。这里把同一件事提到一级按钮：
+   * 启动后台任务 → 原地显示进度 → 完成刷新。
+   */
+  const [fillingAll, setFillingAll] = useState(false);
+  const [fillMsg, setFillMsg] = useState("");
+  const fillTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => { if (fillTimer.current) clearInterval(fillTimer.current); }, []);
+
+  const stopFillTimer = () => {
+    if (fillTimer.current) { clearInterval(fillTimer.current); fillTimer.current = null; }
+  };
+
+  const runFillAll = async () => {
+    if (fillingAll) return;
+    setFillingAll(true);
+    setFillMsg("正在启动后台补全…");
+    try {
+      const res = await fetch("/api/babylore/fill-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!d.taskId) {
+        setFillMsg("启动失败：" + (d.error || "未知错误"));
+        setFillingAll(false);
+        return;
+      }
+      setFillMsg("后台补全已启动（可继续写，关页面也会跑完）");
+      fillTimer.current = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/babylore/fill-task/${d.taskId}`);
+          const t = await r.json();
+          if (t.status === "completed") {
+            stopFillTimer();
+            setFillingAll(false);
+            const applied = t.result?.applied ?? 0;
+            const processed = t.result?.processed ?? 0;
+            setFillMsg(`完成：应用 ${applied} 条（处理 ${processed} 章）`);
+            router.refresh();
+          } else if (t.status === "failed") {
+            stopFillTimer();
+            setFillingAll(false);
+            setFillMsg("失败：" + (t.error || t.result?.error || "未知错误"));
+          } else {
+            setFillMsg(`补全中… ${t.progress ?? 0}%`);
+          }
+        } catch {
+          /* 单次轮询失败继续等下一轮 */
+        }
+      }, 2500);
+    } catch (e) {
+      setFillMsg("失败：" + (e instanceof Error ? e.message : "网络错误"));
+      setFillingAll(false);
+    }
+  };
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
@@ -174,6 +234,14 @@ export function Toolbar({
         {/* 自动填表：常用功能独立入口（v1.2.0：不再藏进「更多」，改叫「自动填表」） */}
         <Button size="sm" variant="outline" onClick={onOpenAutomation} disabled={isGenerating}
           className="flex h-7 items-center gap-1 text-xs text-[var(--nv-creative)]" title="自动填表：设置每章自动抽取回填 + 一键追评所有未填表章节"><Icon name="bot" size={12} /> 自动填表</Button>
+
+        {/* 一键补全（2026-12-12）：同一件事的一级入口，点一下就跑，进度在原地 */}
+        <Button size="sm" variant="outline" onClick={() => void runFillAll()} disabled={isGenerating || fillingAll}
+          className="flex h-7 items-center gap-1 text-xs text-[var(--nv-creative)]"
+          title="一键补全：从第一章到最新一章逐章抽取事实，回填全部结构化表格与角色卡/世界书（已填过的自动跳过）。跑在后台，可继续写">
+          <Icon name="sparkles" size={12} /> {fillingAll ? "补全中…" : "一键补全"}
+        </Button>
+        {fillMsg && <span className="shrink-0 self-center text-xs text-[var(--nv-creative)]">{fillMsg}</span>}
 
         {/* 重新填表（2026-12-05）：重写章节后按当前正文重抽，覆盖上一版错误逻辑 */}
         <Button size="sm" variant="outline" onClick={onOpenRefill} disabled={isGenerating}

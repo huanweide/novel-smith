@@ -408,8 +408,18 @@ export function writeEnvelope(
   };
 }
 
+/**
+ * 建本那一刻的世界卡池：把作者已经写好的整本设定搬进账本。
+ *
+ * 原来这段只存在于 `/api/game/saga` 的 POST 里（私有函数 seedLedger），
+ * 于是任何**新出口**（拆书直转游戏本）都得抄一遍——抄出来的第二份迟早不一样。
+ * 现在收在这，所有"建本"都调它。
+ */
+export function seedLedgerFromCards(cards: SagaWorldCard[]): SagaNarrativeEnvelope {
+  return writeEnvelope(null, [], { ...emptyLedger(), worldCards: cards });
+}
+
 /** 信封是否含有效账本（给 API / 测试做断言用） */
-export function hasNarrative(raw: unknown): boolean {
-  const obj = toObject(raw);
+export function hasNarrative(raw: unknown): boolean {  const obj = toObject(raw);
   return !!obj && isObj(obj.narrative);
 }

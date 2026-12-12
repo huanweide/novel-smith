@@ -2723,44 +2723,61 @@ function SagaDetailInner() {
           >
             <Icon name="map" size={13} /> 地图
           </button>
-          {/* 统一导入入口（2026-12-02）：与小说工作区同一个检测弹窗，导入后把新角色/设定同步进本游戏本 */}
-          {saga?.projectId && (
-            <>
-              <button
-                onClick={() => setShowImport(true)}
-                className="zm-topctl"
-                title="导入书稿：切章并检测角色、世界观；新增的角色与设定会同步进这个游戏本，已有内容不覆盖"
-              >
-                <Icon name="download" size={13} /> 导入
-              </button>
-              {showImport && (
-                <ImportWizard
-                  projectId={saga.projectId}
-                  existingNames={[
-                    ...(saga.hotspotNames ?? []),
-                    ...(saga.loreEntries ?? []).map((l) => l.title),
-                  ]}
-                  onClose={() => setShowImport(false)}
-                  onImported={async () => {
-                    setShowImport(false);
-                    try {
-                      const r = await fetch(`/api/game/saga/${sagaId}/sync-import`, { method: "POST" });
-                      const d = await r.json().catch(() => ({}));
-                      if (!r.ok) {
-                        toastError(d.error || "同步到游戏本失败");
-                      } else {
-                        toastSuccess(
-                          `已同步：角色 ${d.addedCharacters ?? 0} · 设定 ${d.addedLore ?? 0} · 世界卡 ${d.addedWorldCards ?? 0}`,
-                        );
-                        await load();
-                      }
-                    } catch {
-                      toastError("同步到游戏本失败（网络错误）");
-                    }
-                  }}
-                />
-              )}
-            </>
+          {/*
+            导入（2026-12-12 改）：
+            · 原来只有「派生自小说项目」的本才有导入按钮，从零开的局根本没有入口；
+            · 现在按钮常在。有关联项目 → 四档全开（抽卡同步进本，第四档落游戏章节）；
+              没有项目 → 只开「章节 · 逐章放入」，整本书按章直接进这一本。
+          */}
+          <button
+            onClick={() => setShowImport(true)}
+            className="zm-topctl"
+            title="导入书稿：按章切分后放进这一本；有小说项目时还能抽取角色与世界观并同步进来，已有内容不覆盖"
+          >
+            <Icon name="download" size={13} /> 导入
+          </button>
+          {showImport && (
+            <ImportWizard
+              projectId={saga?.projectId ?? sagaId}
+              initialMode={saga?.projectId ? "auto" : "chapters"}
+              allowedModes={saga?.projectId ? undefined : ["chapters"]}
+              existingNames={[
+                ...(saga?.hotspotNames ?? []),
+                ...(saga?.loreEntries ?? []).map((l) => l.title),
+              ]}
+              chapterApi={async (payload) => {
+                const r = await fetch(`/api/game/saga/${sagaId}/chapters/import`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ ...payload, title: saga?.title }),
+                });
+                const d = await r.json().catch(() => ({}));
+                return d && typeof d === "object" ? d : {};
+              }}
+              onClose={() => setShowImport(false)}
+              onImported={async () => {
+                setShowImport(false);
+                if (!saga?.projectId) {
+                  toastSuccess("章节已按序放进这一本");
+                  await load();
+                  return;
+                }
+                try {
+                  const r = await fetch(`/api/game/saga/${sagaId}/sync-import`, { method: "POST" });
+                  const d = await r.json().catch(() => ({}));
+                  if (!r.ok) {
+                    toastError(d.error || "同步到游戏本失败");
+                  } else {
+                    toastSuccess(
+                      `已同步：角色 ${d.addedCharacters ?? 0} · 设定 ${d.addedLore ?? 0} · 世界卡 ${d.addedWorldCards ?? 0}`,
+                    );
+                    await load();
+                  }
+                } catch {
+                  toastError("同步到游戏本失败（网络错误）");
+                }
+              }}
+            />
           )}
           <div className="min-w-0">
             {/* 用户反馈：原 text-lg 粗黑太大太丑——书名收成一行小楷（书脊口径），信息行缩到 10px */}

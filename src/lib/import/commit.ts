@@ -26,6 +26,15 @@ export interface CommitInput {
   fileName?: string;
   /** 附加到项目简介里的导入摘要 */
   summary?: string;
+  /**
+   * 只落这些章节（按 ParsedChapter.index）。不传＝整本全落。
+   *
+   * 为什么按 index 而不是按数组下标：预览页允许用户移除某几章再导入，
+   * 而 health.frontMatter / emptyNodes 也是按 index 记的——用下标过滤会让
+   * 附录与卷名页的判定整体错位（第 3 章被当成附录写进库）。index 是这套
+   * 数据里唯一稳定的身份。
+   */
+  chapterIndices?: number[];
 }
 
 export interface CommitResult {
@@ -41,12 +50,22 @@ export interface CommitResult {
   message: string;
 }
 
-/** 由文件名生成幂等键：路径 + 大小 + 前若干字节，够用且不依赖 Node crypto */
-function makeSourceKey(fileName: string | undefined, buf?: Buffer): string | null {
+/**
+ * 幂等键：文件名 + 全书字数 + 首章标题与开头。
+ *
+ * 2026-12-12 改：原来只有「文件名 + 字节数 + head 的**长度**」。
+ * 粘贴文本这条路 fileName 恒为「粘贴文本.txt」、字节数恒 0、head 恒空，
+ * 于是**任何两段不同的粘贴文本都被算成同一本书**——第二次导入直接被判
+ * 「已导入过」整本跳过，作者只会看到「什么都没发生」。
+ * 现在指纹取自正文本身（字数 + 首章标题 + 开头 24 字），不同文本必然不同；
+ * 同一本书换个文件名仍会识别为「另一本」，这是可接受的取舍。
+ */
+export function makeSourceKey(novel: ParsedNovel, fileName: string | undefined): string | null {
   if (!fileName) return null;
-  const size = buf?.length ?? 0;
-  const head = buf ? buf.subarray(0, 64).toString("base64") : "";
-  return `${fileName}::${size}::${head.length}`.slice(0, 180);
+  const words = novel.chapters.reduce((n, c) => n + (c.wordCount || c.content.length), 0);
+  const first = novel.chapters[0];
+  const head = first ? `${first.title}|${first.content.slice(0, 24)}` : "";
+  return `${fileName}::${words}::${head}`.slice(0, 180);
 }
 
 /**
@@ -70,10 +89,26 @@ function classify(
  * 整体放一个事务：导入要么整本成功，要么整本不落——
  * 半本书（后面章节丢了）比不导入更糟，因为用户看不出来。
  */
+/**
+ * 只取指定章节（按 ParsedChapter.index）。
+ *
+ * 抽成导出纯函数是为了能被单测钉住：过滤必须按 **index**，不能按数组下标——
+ * 用户的预览列表可能已经删过几行，下标与 index 早就错位了。
+ */
+export function pickChapters(novel: ParsedNovel, chapterIndices?: number[]): ParsedNovel {
+  if (!chapterIndices?.length) return novel;
+  const picked = novel.chapters.filter((c) => chapterIndices.includes(c.index));
+  return picked.length === novel.chapters.length ? novel : { ...novel, chapters: picked };
+}
+
 export async function commitImport(input: CommitInput): Promise<CommitResult> {
-  const { projectId, novel, fileName } = input;
-  const health = checkHealth(novel);
-  const sourceKey = makeSourceKey(fileName);
+  const { projectId, fileName } = input;
+  // 只取用户留在预览里的那几章；健康度仍按整本算（frontMatter/emptyNodes 的 index 不会变）
+  const novel = pickChapters(input.novel, input.chapterIndices);
+  const health = checkHealth(input.novel);
+  // 指纹按**整本**算，不按过滤后的章节：只导前面几章与整本导入是同一本书，
+  // 用过滤后的字数会让「先导 5 章、再导全书」被认成两本，重复落库。
+  const sourceKey = makeSourceKey(input.novel, fileName);
 
   const empty = (duplicate: boolean, message: string): CommitResult => ({
     ok: true,
@@ -159,12 +194,12 @@ export async function commitImport(input: CommitInput): Promise<CommitResult> {
     orderBy: { order: "desc" },
   });
 
+  // 按真正落库的行统计，而不是拿整本的 frontMatter 长度去减——
+  // 只导入部分章节时后者会算出负数（例如只选 1 章、整本有 3 篇附录）。
   const created_ = {
-    frontmatter: health.frontMatter.filter(
-      (i) => !health.emptyNodes.includes(i),
-    ).length,
-    volume: health.emptyNodes.length,
-    chapter: rows.length - health.frontMatter.length,
+    frontmatter: rows.filter((r) => r.importKind === "frontmatter").length,
+    volume: rows.filter((r) => r.importKind === "volume").length,
+    chapter: rows.filter((r) => r.importKind === "chapter").length,
   };
 
   return {

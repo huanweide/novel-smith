@@ -16,7 +16,7 @@ import { rateLimit, clientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { parseAIJson } from "@/lib/json-parser";
 import { decorateContent, normalizeReveal, revealKeys, stripRevealTag } from "@/core/parsing/reveal";
 import { buildGroundIndex, judgeEntry, stripMetaTalk } from "@/lib/import/grounding";
-
+import { splitChapters } from "@/lib/import/splitter";
 export const maxDuration = 300;
 
 const CHUNK_SIZE = 30; // 每块最多30个角色（仅作分块触发参考）
@@ -554,18 +554,36 @@ content 写「现在是什么样」；如果它和早先不一样（换了首领
         // P1-2/P1：闭环失败标记——worldFailed 或 deadline 跳过块（skippedChunks>0）时，已完成的块如实上链为 partial，不丢全部结果
         const anyFailed = failedChunks > 0 || worldFailed || skippedChunks > 0;
         const importStatus = anyFailed ? (failedChunks + skippedChunks >= totalChunks && !worldFailed ? "failed" : "partial") : "completed";
+        /**
+         * 章节这层是纯正则，与 LLM 无关，所以放在这里补上（2026-12-12）。
+         *
+         * 原来这里恒回 `detectedChapters: []`——「书稿 · 智能识别」承诺的切章
+         * 从来没有发生过，前端预览里的章节那一栏永远是空的，作者以为切章失败。
+         * 现在按实体章切出来，content 带全文（落库要靠它，不能是 200 字片段）；
+         * `settings` 档语义就是「只抽三卡、不建章节」，所以不切。
+         */
+        const detectedChapters =
+          userMode === "settings"
+            ? []
+            : splitChapters(text, { splitVolumes: volumeMode === true }).chapters.map((c, i) => ({
+                chapterTitle: c.title,
+                order: i,
+                content: c.content,
+                wordCount: c.wordCount,
+                contentSnippet: c.content.slice(0, 120).replace(/\n/g, " "),
+              }));
         send({
           type: "done",
           status: importStatus,
           failedChunks,
-          detectedChapters: [],
+          detectedChapters,
           extractedCharacters: finalChars,
           extractedLoreEntries: finalLore,
           extractedStyle: style,
-          meta: { importMode, chapterCount: 0, characterCount: finalChars.length, loreCount: finalLore.length, loreDropped: loreDropped.length, loreDroppedTitles: loreDropped.slice(0, 8).map((d) => d.title), inputTokens: countTokens(text), rawCharCount: text.length, modelUsed: model, extractTimeSeconds: parseFloat(totalSec), totalTimeSeconds: parseFloat(totalSec), estimatedTotal: estimatedCount, failedChunks, skippedChunks, worldFailed, chunked: needsChunking, worldCoverage: needsChunking ? "sampled" : "full" },
+          meta: { importMode, chapterCount: detectedChapters.length, characterCount: finalChars.length, loreCount: finalLore.length, loreDropped: loreDropped.length, loreDroppedTitles: loreDropped.slice(0, 8).map((d) => d.title), inputTokens: countTokens(text), rawCharCount: text.length, modelUsed: model, extractTimeSeconds: parseFloat(totalSec), totalTimeSeconds: parseFloat(totalSec), estimatedTotal: estimatedCount, failedChunks, skippedChunks, worldFailed, chunked: needsChunking, worldCoverage: needsChunking ? "sampled" : "full" },
         });
         if (taskId) {
-          void prisma.importTask.update({ where: { id: taskId }, data: { status: importStatus, progress: 100, result: { characters: finalChars, lore: finalLore, style, failedChunks, skippedChunks, worldFailed } as any } }).catch(() => {});
+          void prisma.importTask.update({ where: { id: taskId }, data: { status: importStatus, progress: 100, result: { characters: finalChars, lore: finalLore, style, chapters: detectedChapters, failedChunks, skippedChunks, worldFailed } as any } }).catch(() => {});
         }
 
       } catch (err) {

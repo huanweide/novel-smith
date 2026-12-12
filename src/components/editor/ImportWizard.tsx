@@ -74,6 +74,16 @@ interface ParseResult {
 
 type Step = "input" | "parsing" | "preview" | "committing" | "done";
 
+/**
+ * 导入类型四档。
+ *
+ * `chapters` 是 2026-12-12 新增的第四档：正则切章 + 按序整本落库，零 LLM。
+ * 它与另外三档的差别不在「要不要 AI」，而在**产出什么**——
+ * 前三档产出的是角色/世界观/文风卡（auto 承诺切章但后端从来没切过），
+ * 这一档只产出章节，秒级回显，先让作者看见书的骨架。
+ */
+type ImportMode = "auto" | "settings" | "quick" | "chapters";
+
 // ─── 组件 ────────────────────────────────────────────────────
 
 export function ImportWizard({
@@ -82,18 +92,41 @@ export function ImportWizard({
   onImported,
   initialMode = "auto",
   existingNames = [],
+  chapterApi,
+  allowedModes,
 }: {
   projectId: string;
   onClose: () => void;
   onImported: () => void;
-  initialMode?: "auto" | "settings" | "quick";
+  initialMode?: ImportMode;
   /** 已有角色/设定名：用于展示「补充而非覆盖」的检测摘要（小说与游戏模式共用） */
   existingNames?: string[];
+  /**
+   * 第四档的落点（可选）。
+   *
+   * 不传 → 走小说侧的 `/api/import/novel`，章节落成 StoryNode；
+   * 传了 → 由调用方决定落哪（游戏本传的是游戏章节接口，一条一章进 GameSagaChapter）。
+   * 这一层抽象的意义：切章逻辑只有一份，落点属于调用方的领域。
+   */
+  chapterApi?: (payload: {
+    text: string;
+    mode: "preview" | "commit";
+    chapters?: number[];
+  }) => Promise<Record<string, unknown>>;
+  /** 只开放哪几档：游戏本没有关联项目时只能走「章节」这一档 */
+  allowedModes?: ImportMode[];
 }) {
   const [step, setStep] = useState<Step>("input");
   const [rawText, setRawText] = useState("");
   const [volumeMode, setVolumeMode] = useState(true);
-  const [importMode, setImportMode] = useState<"auto" | "settings" | "quick">(initialMode);
+  const [importMode, setImportMode] = useState<ImportMode>(initialMode);
+  /** 「识别章节」这一档的切章报告：全书章数、被截断的预览、切章警告 */
+  const [chapterNote, setChapterNote] = useState<{
+    title: string;
+    totalChapters: number;
+    truncated: boolean;
+    warnings: string[];
+  } | null>(null);
   // 黄金逻辑：文本变化时自动判定导入类型；用户手动点过之后不再抢他的选择。
   const [modeTouched, setModeTouched] = useState(false);
   const [result, setResult] = useState<ParseResult | null>(null);
@@ -124,8 +157,17 @@ export function ImportWizard({
   useEffect(() => {
     if (modeTouched || !rawText.trim()) return;
     const kind = detectImportKind(rawText);
-    setImportMode(kind === "roster" ? "quick" : kind === "settings" ? "settings" : "auto");
-  }, [rawText, modeTouched]);
+    const want: ImportMode = kind === "roster" ? "quick" : kind === "settings" ? "settings" : "auto";
+    // 只开放了几档时，自动判定的结果可能不在开放范围里（游戏本无项目时只能切章）
+    if (allowedModes && !allowedModes.includes(want)) return;
+    setImportMode(want);
+  }, [rawText, modeTouched, allowedModes]);
+
+  // 初始档位不在开放范围里 → 落到第一个可用档（否则按钮点下去会撞到不存在的通路）
+  useEffect(() => {
+    if (!allowedModes || allowedModes.length === 0) return;
+    if (!allowedModes.includes(importMode)) setImportMode(allowedModes[0]!);
+  }, [allowedModes, importMode]);
 
   const checklist = rawText.trim().length >= 30
     ? buildImportChecklist(rawText, existingNames)
@@ -189,23 +231,31 @@ export function ImportWizard({
           return;
         }
         if (task.status === "completed" && task.result) {
-          const r = task.result as { characters?: unknown[]; lore?: unknown[]; style?: Record<string, unknown> };
+          const r = task.result as {
+            characters?: unknown[];
+            lore?: unknown[];
+            style?: Record<string, unknown>;
+            chapters?: DetectedChapter[];
+          };
           const chars = (r.characters || []) as ExtractedChar[];
           const lore = (r.lore || []) as ExtractedLore[];
+          // 章节也在任务结果里（后端切好章一起存），断线恢复后仍能直接落库，
+          // 否则恢复一次就丢了整本书的章节
+          const chapters = (r.chapters || []) as DetectedChapter[];
           setResult({
-            detectedChapters: [],
+            detectedChapters: chapters,
             extractedCharacters: chars,
             extractedLoreEntries: lore,
             extractedStyle: (r.style || {}) as ExtractedStyle,
-            meta: { chapterCount: 0, characterCount: chars.length, loreCount: lore.length, volumeMode: false },
+            meta: { chapterCount: chapters.length, characterCount: chars.length, loreCount: lore.length, volumeMode: false },
           });
-          setEditedChapters([]);
+          setEditedChapters(chapters);
           setEditedCharacters(chars);
           setEditedLore(lore);
-          setSelectedChapters(new Set());
+          setSelectedChapters(new Set(chapters.map((_, i) => i)));
           setSelectedChars(new Set(chars.map((_, i) => i)));
           setSelectedLore(new Set(lore.map((_, i) => i)));
-          setProgressSteps((prev) => [...prev, { stage: "complete", message: `✅ 恢复完成！提取了${chars.length}个角色，${lore.length}个词条`, time: new Date().toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai" }) }]);
+          setProgressSteps((prev) => [...prev, { stage: "complete", message: `✅ 恢复完成！${chapters.length}章，${chars.length}个角色，${lore.length}个词条`, time: new Date().toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai" }) }]);
           sessionStorage.removeItem(key);
           setStep("preview");
           return;
@@ -322,6 +372,149 @@ export function ImportWizard({
     }
   };
 
+  // ─── 第四档：识别章节 · 逐章放入（零 LLM）──────────────
+  //
+  // 走 preview/commit 两段式：同一套正则切章器，落点由 chapterApi 决定
+  //（小说侧写 StoryNode，游戏本写 GameSagaChapter），所以切章逻辑只有一份。
+  // 与「AI 分析」那条路的区别只有一点——这里不抽角色与设定，所以不需要等模型。
+
+  /** 统一的第四档调用：有外部落点走外部，否则走小说侧导入接口 */
+  const callChapterApi = async (
+    kind: "preview" | "commit",
+    chapters?: number[],
+  ): Promise<Record<string, any>> => {
+    if (chapterApi) {
+      const out = await chapterApi({ text: rawText, mode: kind, ...(chapters?.length ? { chapters } : {}) });
+      return out || {};
+    }
+    const form = new FormData();
+    form.set("projectId", projectId);
+    form.set("mode", kind);
+    form.set("text", rawText);
+    form.set("normalize", "1");
+    if (chapters?.length) form.set("chapters", chapters.join(","));
+    const res = await fetch("/api/import/novel", { method: "POST", body: form });
+    const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+    return { ...data, _status: res.status };
+  };
+
+  const handleChapterPreview = async () => {
+    if (rawText.trim().length < 50) {
+      setError("文本太短（最少50字）");
+      return;
+    }
+    setStep("parsing");
+    setError("");
+    setProgressSteps([]);
+    setCurrentStage("切章");
+    setCharsFound(0);
+    setLoreFound(0);
+    setChunkDone(0);
+    setChunkTotal(0);
+    setIsSettings(false);
+    setParsePct(20);
+
+    try {
+      const data = await callChapterApi("preview");
+      setParsePct(100);
+
+      if (data.ok === false || data.error) {
+        setError(
+          String(data.error || "切章失败") +
+            (typeof data.hint === "string" ? `\n${data.hint}` : ""),
+        );
+        setStep("input");
+        return;
+      }
+
+      const raw = (data.chapters || []) as Array<{
+        index: number; title: string; wordCount: number; preview: string; kind: string;
+      }>;
+      const chapters: DetectedChapter[] = raw.map((c) => ({
+        chapterTitle: c.title || `第 ${c.index} 章`,
+        order: c.index,
+        // 预览只带前 200 字：这一档的正文不进前端编辑，落库时按原文重新提交，
+        // 所以这里不必（也不该）装成完整正文。
+        content: c.preview || "",
+        wordCount: c.wordCount || 0,
+        contentSnippet: c.preview || "",
+        volumeTitle: c.kind === "volume" ? "卷名页" : undefined,
+      }));
+
+      setChapterNote({
+        title: String(data.title || ""),
+        totalChapters: Number(data.totalChapters || chapters.length),
+        truncated: Boolean(data.truncated),
+        warnings: Array.isArray(data.warnings) ? (data.warnings as string[]) : [],
+      });      setResult({
+        detectedChapters: chapters,
+        extractedCharacters: [],
+        extractedLoreEntries: [],
+        extractedStyle: {},
+        meta: {
+          chapterCount: Number(data.totalChapters || chapters.length),
+          characterCount: 0,
+          loreCount: 0,
+          volumeMode: false,
+        },
+      });
+      setEditedChapters(chapters);
+      setEditedCharacters([]);
+      setEditedLore([]);
+      setSelectedChapters(new Set(chapters.map((_, i) => i)));
+      setSelectedChars(new Set());
+      setSelectedLore(new Set());
+      setCurrentStage("complete");
+      setStep("preview");
+    } catch (err) {
+      const failure = describeStreamError(err);
+      setError(failure ? `${failure.title}：${failure.description}` : "切章失败，请重试");
+      setStep("input");
+    }
+  };
+
+  const handleChapterCommit = async () => {
+    setStep("committing");
+    setCommitProgress([]);
+    setCommitStats({});
+    setToast("");
+
+    // 全选＝整本落库（预览只回前 100 章，超出的章节也必须进库）；
+    // 只选了一部分才带 chapters 参数。
+    const allSelected = editedChapters.length > 0 && selectedChapters.size === editedChapters.length;
+    const pickedIndices = editedChapters.filter((_, i) => selectedChapters.has(i)).map((c) => c.order);
+
+    setCommitProgress([{ stage: "split", message: `按原书顺序写入 ${allSelected ? "全书章节" : `${pickedIndices.length} 章`}…` }]);
+
+    try {
+      const data = await callChapterApi(
+        "commit",
+        // 全选时不传：预览只回前 100 章，超出的章节也必须进库
+        allSelected ? undefined : pickedIndices,
+      );
+
+      if (data.ok === false || data.error) {
+        setError(String(data.error || "写入失败"));
+        setStep("preview");
+        return;
+      }
+
+      const msg = String(data.message || "导入完成");
+      setCommitProgress((prev) => [...prev, { stage: "done", message: msg }]);
+      for (const w of (data.extractWarnings as string[] | undefined) || []) {
+        setCommitProgress((prev) => [...prev, { stage: "warn", message: w }]);
+      }
+      setMessage(msg);
+      setToast(`✅ ${msg}`);
+      onImported();
+      setStep("done");
+    } catch (err) {
+      const failure = describeStreamError(err);
+      if (failure) setError(`${failure.title}：${failure.description}`);
+      setStep("preview");
+    }
+  };
+
   // ─── SSE 流式解析 ──────────────────────────────────────
 
   const handleParse = async (charactersOnly = false) => {
@@ -412,11 +605,12 @@ export function ImportWizard({
               const isPartial = status === "partial" || meta.worldFailed === true;
               const charLen = (event.extractedCharacters || []).length;
               const loreLen = (event.extractedLoreEntries || []).length;
+              const chapLen = (event.detectedChapters || []).length;
               const completeMsg = isFailed
-                ? `⚠️ 提取失败（${status}）：${charLen}角色 ${loreLen}词条，数据可能缺失，请重试`
+                ? `⚠️ 提取失败（${status}）：${chapLen}章 ${charLen}角色 ${loreLen}词条，数据可能缺失，请重试`
                 : isPartial
-                  ? `⚠️ 部分提取失败（${status}）：${charLen}角色 ${loreLen}词条${meta.worldFailed ? " · 世界书可能不完整" : ""}`
-                  : `✅ 完成！提取了${charLen}个角色，${loreLen}个词条`;
+                  ? `⚠️ 部分提取失败（${status}）：${chapLen}章 ${charLen}角色 ${loreLen}词条${meta.worldFailed ? " · 世界书可能不完整" : ""}`
+                  : `✅ 完成！切出${chapLen}章，提取了${charLen}个角色，${loreLen}个词条`;
 
               setProgressSteps((prev) => [...prev, {
                 stage: isFailed ? "failed" : "complete",
@@ -601,17 +795,20 @@ export function ImportWizard({
                     {modeTouched ? "已手动选择" : "按文本自动识别，可手动改"}
                   </span>
                 </div>
-                <div className="flex gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   {[
                     { key: "auto", icon: "bot", label: "书稿 · 智能识别", title: "切章 + 检测角色/世界观/文风，写入章节与三卡" },
                     { key: "settings", icon: "clipboard", label: "设定 · 三卡", title: "只抽角色/世界观/风格，不建章节" },
                     { key: "quick", icon: "zap", label: "清单 · 直写", title: "识别「1.人名」清单，正则直写数据库" },
-                  ].map((opt) => (
+                    { key: "chapters", icon: "book", label: "章节 · 逐章放入", title: "正则切章，按原书顺序整本写入章节；零 AI、秒级" },
+                  ]
+                    .filter((opt) => !allowedModes || allowedModes.includes(opt.key as ImportMode))
+                    .map((opt) => (
                     <button
                       key={opt.key}
-                      onClick={() => { setModeTouched(true); setImportMode(opt.key as typeof importMode); }}
+                      onClick={() => { setModeTouched(true); setImportMode(opt.key as ImportMode); }}
                       title={opt.title}
-                      className={`flex-1 py-1.5 px-2 rounded-lg text-xs transition-all ${
+                      className={`py-1.5 px-2 rounded-lg text-xs transition-all ${
                         importMode === opt.key
                           ? "bg-[var(--nv-primary)] text-[var(--nv-text-primary)] border border-[var(--nv-primary)]"
                           : "bg-[var(--nv-surface-2)] text-[var(--nv-text-tertiary)] border border-[var(--nv-border-2)] hover:border-[var(--nv-border-3)]"
@@ -626,7 +823,9 @@ export function ImportWizard({
                     ? "仅导入三卡，不创建章节；不限角色与词条数量。"
                     : importMode === "quick"
                       ? "按「1.人名」格式直写，不调 AI、毫秒级。"
-                      : "切章并检测角色、世界观与文风；已有内容只补空白，不覆盖。"}
+                      : importMode === "chapters"
+                        ? "按原书顺序逐章写入章节，不调 AI、秒级；不抽角色与设定，可稍后用「一键补全」补齐。"
+                        : "切章并检测角色、世界观与文风；已有内容只补空白，不覆盖。"}
                 </p>
               </div>
 
@@ -705,6 +904,14 @@ export function ImportWizard({
                       ) : (
                         <><Icon name="zap" size={14} className="inline-block align-text-bottom" /> 快速导入</>
                       )}
+                    </Button>
+                  ) : importMode === "chapters" ? (
+                    <Button
+                      onClick={handleChapterPreview}
+                      disabled={rawText.trim().length < 50}
+                      className="bg-[var(--nv-primary)] hover:brightness-110"
+                    >
+                      <Icon name="book" size={15} className="inline-block align-text-bottom shrink-0" /> 识别章节
                     </Button>
                   ) : (
                     <div className="flex gap-2">
@@ -887,7 +1094,27 @@ export function ImportWizard({
           {/* Step 3: 预览确认（分批选择确认） */}
           {step === "preview" && result && (
             <div className="space-y-5">
-              <p className="text-xs text-[var(--nv-text-muted)] -mb-3">勾选要导入的项 → 点「确认选中」写入数据库。已写入的会自动移出列表。未确认的可以保留或手动移除。</p>
+              <p className="text-xs text-[var(--nv-text-muted)] -mb-3">
+                {importMode === "chapters"
+                  ? "这一档只写章节，不抽角色与设定。留在列表里的会按原书顺序写入；移除的不写。"
+                  : "勾选要导入的项 → 点「确认选中」写入数据库。已写入的会自动移出列表。未确认的可以保留或手动移除。"}
+              </p>
+
+              {/* 切章报告：书名、全书章数、预览截断、切章警告 */}
+              {chapterNote && (
+                <div className="p-3 rounded-lg bg-[var(--nv-surface-2)] border border-[var(--nv-border-2)] text-xs text-[var(--nv-text-tertiary)] space-y-1">
+                  <div>
+                    <span className="text-[var(--nv-text-secondary)] font-medium">《{chapterNote.title || "未命名"}》</span>
+                    <span className="ml-2">全书 {chapterNote.totalChapters} 章</span>
+                    {chapterNote.truncated && (
+                      <span className="ml-2 text-warning">列表只显示前 100 章，写入时仍是全书</span>
+                    )}
+                  </div>
+                  {chapterNote.warnings.slice(0, 4).map((w, i) => (
+                    <div key={i} className="text-warning">· {w}</div>
+                  ))}
+                </div>
+              )}
 
               {/* P1-2：世界书/文风提取失败警示横幅 */}
               {result.status === "partial" || result.meta?.worldFailed ? (
@@ -902,7 +1129,12 @@ export function ImportWizard({
                 <StatBox label="识别章节" value={String(editedChapters.length)} color="text-[var(--nv-primary)]" />
                 <StatBox label="抽取角色" value={String(editedCharacters.length)} color="text-[var(--nv-creative)]" />
                 <StatBox label="世界观词条" value={String(editedLore.length)} color="text-success" />
-                <StatBox label="分卷模式" value={volumeMode ? "ON" : "OFF"} color="text-warning" />
+                {/* 这一档按章平铺落库，不建卷节点——在这里显示 ON 就是骗人 */}
+                <StatBox
+                  label={importMode === "chapters" ? "落库方式" : "分卷模式"}
+                  value={importMode === "chapters" ? "逐章" : volumeMode ? "ON" : "OFF"}
+                  color="text-warning"
+                />
               </div>
 
               {/* 三栏预览 */}
@@ -1121,14 +1353,24 @@ export function ImportWizard({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-[var(--nv-text-muted)]">
-                    剩余 {editedCharacters.length}角色 {editedLore.length}词条 {editedChapters.length}章
+                    {importMode === "chapters"
+                      ? `已选 ${selectedChapters.size} 章`
+                      : `剩余 ${editedCharacters.length}角色 ${editedLore.length}词条 ${editedChapters.length}章`}
                   </span>
                   <Button
-                    onClick={handleCommit}
-                    disabled={selectedChapters.size === 0 && selectedChars.size === 0 && selectedLore.size === 0}
+                    onClick={importMode === "chapters" ? handleChapterCommit : handleCommit}
+                    disabled={
+                      importMode === "chapters"
+                        ? selectedChapters.size === 0
+                        : selectedChapters.size === 0 && selectedChars.size === 0 && selectedLore.size === 0
+                    }
                     className="btn-primary text-xs px-3 py-1.5 disabled:opacity-60"
                   >
-                    <Icon name="check" size={15} className="inline-block align-text-bottom shrink-0" /> 确认选中（{selectedChapters.size}章 {selectedChars.size}角色 {selectedLore.size}词条）
+                    {importMode === "chapters" ? (
+                      <><Icon name="book" size={15} className="inline-block align-text-bottom shrink-0" /> 写入 {selectedChapters.size} 章</>
+                    ) : (
+                      <><Icon name="check" size={15} className="inline-block align-text-bottom shrink-0" /> 确认选中（{selectedChapters.size}章 {selectedChars.size}角色 {selectedLore.size}词条）</>
+                    )}
                   </Button>
                 </div>
               </div>

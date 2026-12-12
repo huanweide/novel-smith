@@ -373,6 +373,42 @@ export function CharacterSheetPanel({
    * 玩家再改。**只补空白，不覆盖已经写下的。**
    */
   const [autofilling, setAutofilling] = useState(false);
+  /**
+   * 补全整个名册（2026-12-12 用户令「游戏模式也要一键补充填表」）。
+   *
+   * 单卡补全是「我想给这个人补」，名册补全是「这一本里缺角的都补上」——
+   * 后者不该让人一张张点。判据在后端与引擎同源（emptyFields），这里只管发起与回执。
+   */
+  const [bulkFilling, setBulkFilling] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState("");
+  const bulkFill = async () => {
+    if (bulkFilling) return;
+    setBulkFilling(true);
+    setBulkMsg("正在按批次补全缺角档案…");
+    try {
+      const res = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters/autofill-all`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...(playAsName ? { playAs: playAsName } : {}) }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "批量补全失败");
+      setBulkMsg(String(data.message || "完成"));
+      toastSubtle(String(data.message || "完成"));
+      // 名单变了才重拉，避免把玩家正在编辑的表单冲掉
+      const r = await fetch(`/api/game/saga/${encodeURIComponent(sagaId)}/characters`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.sheets) setSheets(d.sheets);
+      }
+      onRosterChanged?.();
+    } catch (e: any) {
+      setBulkMsg("");
+      toastError(e?.message || "批量补全失败");
+    } finally {
+      setBulkFilling(false);
+    }
+  };
   const autofill = async (hint?: string) => {
     if (!name || autofilling) return;
     setAutofilling(true);
@@ -812,14 +848,27 @@ export function CharacterSheetPanel({
             <div className="mt-3 border-t border-[var(--nv-border-2)] pt-2">
               <div className="mb-1.5 flex items-center justify-between">
                 <p className="text-[11px] tracking-[0.18em] text-[var(--nv-text-muted)]">人物</p>
-                <button
-                  onClick={() => setAddOpen((v) => !v)}
-                  className="text-[11px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)]"
-                  title="新录一个人物：给个名字，剩下的交给他自己长"
-                >
-                  + 新录
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void bulkFill()}
+                    disabled={bulkFilling}
+                    className="text-[11px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)] disabled:opacity-50"
+                    title="把名册里缺角的档案按每批 5 人补齐：只补空白，已写的与玩家本人的都不动"
+                  >
+                    {bulkFilling ? "补全中…" : "补全名册"}
+                  </button>
+                  <button
+                    onClick={() => setAddOpen((v) => !v)}
+                    className="text-[11px] text-[var(--nv-text-muted)] transition-colors hover:text-[var(--nv-creative)]"
+                    title="新录一个人物：给个名字，剩下的交给他自己长"
+                  >
+                    + 新录
+                  </button>
+                </div>
               </div>
+              {bulkMsg && (
+                <p className="mb-1 text-[11px] text-[var(--nv-creative)]">{bulkMsg}</p>
+              )}
 
               {roster.length > 2 && (
                 <input

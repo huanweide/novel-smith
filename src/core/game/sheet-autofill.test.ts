@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   worthACard, peopleFromNarrative, emptyFields, buildOnePrompt, buildBatchPrompt,
-  parseJsonLoose, indexBatch, mergeFilled, exportableSheet, normalizeImportedSheet,
+  parseJsonLoose, indexBatch, mergeFilled, exportableSheet, normalizeImportedSheet, pickDeficient,
 } from "./sheet-autofill";
 
 /**
@@ -121,5 +121,46 @@ describe("sheet-autofill · 容错与搬进搬出", () => {
     expect(s?.faction).toBe("花市");
     expect(s?.relations?.[0].kind).toBeUndefined();
     expect((s?.background || "").length).toBe(600);
+  });
+});
+
+/**
+ * 批量补全的「谁该补」（2026-12-12）。
+ * 一键补名册最容易错的两件：把玩家本人也补了、把已经完整的卡又改一遍。
+ */
+describe("sheet-autofill · 批量补全挑人", () => {
+  const full = {
+    name: "沈观澜", role: "刀客", title: "无名客", age: "二十六", faction: "无门无派",
+    realm: "后天", appearance: "瘦，左眉有疤", personality: "冷硬",
+    background: "他是从北边逃下来的，身上还带着旧案的牵连。",
+    abilities: ["听风刀"], weapons: ["断水"], moves: ["回身斩"],
+    relations: [{ name: "阿棠", relation: "妹妹", kind: "kin" as const }], notes: "话少",
+  };
+
+  it("已经完整的卡不补", () => {
+    expect(pickDeficient({ 沈观澜: full }).length).toBe(0);
+  });
+
+  it("缺角的人被挑出来，并带上缺哪几样", () => {
+    const out = pickDeficient({ 阿棠: { name: "阿棠" } });
+    expect(out.length).toBe(1);
+    expect(out[0].name).toBe("阿棠");
+    expect(out[0].empty.length).toBeGreaterThan(3);
+  });
+
+  it("玩家本人不补（他的人设由他自己写）", () => {
+    const out = pickDeficient({ 沈观澜: { name: "沈观澜" }, 阿棠: { name: "阿棠" } }, { playAs: "沈观澜" });
+    expect(out.map((x) => x.name)).toEqual(["阿棠"]);
+  });
+
+  it("空名字与脏数据跳过，不占名额", () => {
+    const out = pickDeficient({ "  ": { name: " " }, 阿棠: { name: "阿棠" } } as any);
+    expect(out.map((x) => x.name)).toEqual(["阿棠"]);
+  });
+
+  it("limit 是硬上限（防手滑一次补几百人）", () => {
+    const many: Record<string, any> = {};
+    for (let i = 0; i < 40; i++) many["人" + i] = { name: "人" + i };
+    expect(pickDeficient(many, { limit: 7 }).length).toBe(7);
   });
 });

@@ -18,19 +18,7 @@ import { getApprovedCharacters, getApprovedLore } from "@/lib/approved-cards";
 import { loadProjectMaterials } from "@/lib/materials";
 import { cardsFromMaterials } from "@/core/game/materials";
 import { chainFromLoreTitles } from "@/core/game/geo-chain";
-import { emptyLedger, writeEnvelope } from "@/core/game/narrative/ledger";
-import type { SagaWorldCard } from "@/core/game/narrative/types";
-
-/**
- * 素材 → 账本里初始的世界卡。
- *
- * 为什么必须在建本那一刻就搬（2026-11-28）：世界卡不是"游玩中随手登记的几条"，
- * 它是**作者已经写好的一整本书的设定**。之前只在游玩时自动登记，于是新建的游戏本
- * 打开「世界」面板是空的，玩家以为要自己一条条填。人族、地理、货币这些早就在库里。
- */
-function seedLedger(cards: SagaWorldCard[]) {
-  return writeEnvelope(null, [], { ...emptyLedger(), worldCards: cards }) as any;
-}
+import { seedLedgerFromCards } from "@/core/game/narrative/ledger";
 
 export async function POST(req: Request) {
   try {
@@ -86,7 +74,7 @@ export async function POST(req: Request) {
           ensemble: body.ensemble === true,
           rollMode: body.rollMode === "free" ? "free" : "tabletop",
           // 探讨成果里的世界书，就是这一本的世界素材池——开局就能在「世界」里看见
-          causality: seedLedger(cardsFromMaterials({ lore }).cards),
+          causality: seedLedgerFromCards(cardsFromMaterials({ lore }).cards) as any,
         },
       });
       // 首章：章纲来自探讨的「情节脉络」，开场即有方向
@@ -185,7 +173,7 @@ export async function POST(req: Request) {
         sourceSnapshot: JSON.stringify(snapshot),
         // 整库继承：世界书条目 + 结构化表格行，建本那一刻全部变成这张世界卡池。
         // 玩家进游戏先看到"这个世界已经有什么"，而不是一张要他填的空表。
-        causality: seedLedger(seeded),
+        causality: seedLedgerFromCards(seeded) as any,
       },
     });
     // 首章自动建（前传字数作为本章已有正文的续接起点为空——游戏从新章开始）

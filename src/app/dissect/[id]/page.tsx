@@ -1,14 +1,14 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { DissectProgress } from "@/components/dissect/DissectProgress";
 import { Icon } from "@/components/ui/icons";
 import { DissectDimensions } from "@/components/dissect/DissectDimensions";
 import { DissectAdaptPanel } from "@/components/dissect/DissectAdaptPanel";
 import type { DimensionResult, ChapterInfo } from "@/core/dissect/types";
-import { toastError } from "@/components/ui/toast";
+import { toastError, toastSuccess } from "@/components/ui/toast";
 import { describeHttpError } from "@/lib/stream-error";
 
 interface TaskDetail {
@@ -40,6 +40,34 @@ export default function DissectDetailPage() {
   const [mode, setMode] = useState<"view" | "adapt">("view");
   const [converting, setConverting] = useState(false);
   const [convertSuccess, setConvertSuccess] = useState<string | null>(null);
+  /**
+   * 直接转成游戏本（2026-12-12 用户令「拆书可以选小说 / 游戏模式进入」）。
+   * 复用「转项目」那条落库链路，再按游戏本的形状补素材池与首章，见 to-saga 路由。
+   */
+  const [convertingGame, setConvertingGame] = useState(false);
+  const router = useRouter();
+  const handleToSaga = async () => {
+    if (!id || convertingGame) return;
+    setConvertingGame(true);
+    try {
+      const res = await fetch(`/api/dissect/${id}/to-saga`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) {
+        toastError(d.error || "转为游戏本失败");
+        return;
+      }
+      toastSuccess(String(d.message || "游戏本已建好"));
+      if (d.sagaId) router.push(`/gamesaga/${d.sagaId}`);
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "网络错误");
+    } finally {
+      setConvertingGame(false);
+    }
+  };
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -281,6 +309,23 @@ export default function DissectDetailPage() {
                   </div>
                 </button>
               </div>
+
+              {/* 第三条出口（2026-12-12）：拆出来的世界也可以直接拿去玩 */}
+              <button
+                onClick={handleToSaga}
+                disabled={converting || convertingGame}
+                className="mt-3 w-full p-3 rounded-xl border border-[var(--nv-creative)]/30 bg-[var(--nv-creative)]/5 hover:bg-[var(--nv-creative)]/10 hover:border-[var(--nv-creative)]/60 transition-all text-left group disabled:opacity-60"
+              >
+                <div className="flex items-center gap-2">
+                  <Icon name="gamepad" size={18} className="inline-block shrink-0 text-[var(--nv-creative)]" />
+                  <span className="text-sm font-semibold text-[var(--nv-text-secondary)] group-hover:text-[var(--nv-creative)]">
+                    {convertingGame ? "正在建游戏本…" : "转成游戏本"}
+                  </span>
+                  <span className="text-xs text-[var(--nv-text-muted)]">
+                    同一份设定，进游戏里当舞台——角色、世界书、势力原样入册，首章已备好
+                  </span>
+                </div>
+              </button>
             </div>
 
             {/* 改编面板（替代结果展示） */}

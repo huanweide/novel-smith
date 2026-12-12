@@ -22,12 +22,23 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 describe("建本时整库继承", () => {
   const route = read("src/app/api/game/saga/route.ts");
+  const ledger = read("src/core/game/narrative/ledger.ts");
+  const toSaga = read("src/app/api/dissect/[id]/to-saga/route.ts");
 
   it("三条创建路径都把素材写进账本", () => {
     // explore（探讨建立）、derive（项目派生）——fresh 从零新建没有素材，不需要
     expect(route).toContain("cardsFromMaterials(");
-    expect(route).toContain("seedLedger(");
-    expect(route.match(/causality: seedLedger\(/g)).toHaveLength(2);
+    expect(route.match(/causality: seedLedgerFromCards\(/g)).toHaveLength(2);
+  });
+
+  it("建本只有一条入口：账本模块的 seedLedgerFromCards，路由里不许再私有一份", () => {
+    // 2026-12-12 抽出：原来它是 route 里的私有函数，拆书直转游戏本这条新出口
+    // 只能抄一遍——抄出来的第二份迟早和第一份不一样（这个项目踩过太多次）。
+    expect(route).not.toMatch(/function seedLedger\(/);
+    expect(toSaga).toContain("seedLedgerFromCards(");
+    // 造信封的那一句只许出现在账本模块里
+    expect(ledger).toContain("writeEnvelope(null, [], { ...emptyLedger(), worldCards: cards })");
+    expect(route).not.toContain("writeEnvelope(null, [], { ...emptyLedger()");
   });
 
   it("派生本从项目读全量素材，不是只读快照那 50 条", () => {
@@ -35,8 +46,9 @@ describe("建本时整库继承", () => {
     expect(route).not.toMatch(/cardsFromMaterials\(\{\s*lore:\s*lore\.map/);
   });
 
-  it("seedLedger 走 writeEnvelope，不许直接塞裸对象（因果种子那列要保留信封形状）", () => {
-    expect(route).toContain("writeEnvelope(null, [], { ...emptyLedger(), worldCards: cards })");
+  it("世界卡池走信封，不许直接塞裸对象（因果种子那列要保留形状）", () => {
+    expect(ledger).toContain("worldCards: cards");
+    expect(ledger).toMatch(/seedLedgerFromCards[\s\S]{0,120}writeEnvelope/);
   });
 });
 
