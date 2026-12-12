@@ -27,6 +27,17 @@ import type { VersionEntry } from "./changelog-meta";
 /** 完整版本历史（最新在前） */
 export const VERSIONS: VersionEntry[] = [
   {
+    version: "v3.5.14",
+    date: "2026-12-12",
+    title: "首页 3D 悬浮终端 · 云笔星夜主题 · 导入提炼收成一个入口",
+    changes: [
+      "首页 Hero 合并成唯一一套：鼠标移到卡片哪边，就往哪边做 3D 倾斜（rotateY/rotateX + translateZ），离开自动回正",
+      "新增「云笔星夜」深色主题（第 6 档），首页卡片显示最近在写的那本书，点开直接进工作台",
+      "修掉行内 <a> 上 transform 被浏览器忽略的根因，新增几何级回归门 npm run audit:hover",
+      "导入提炼与填表前导各收成一个深模块（seed-run / loadFillScope），修掉「按世界观补人」静默失效",
+    ],
+  },
+  {
     version: "v3.5.13",
     date: "2026-12-12",
     title: "首页多了一套云笔星夜",

@@ -32,7 +32,7 @@ export interface VersionEntry {
   }>;
 }
 
-export const LATEST_VERSION = "v3.5.13";
+export const LATEST_VERSION = "v3.5.14";
 
 /** 首页公告摘要：只写用户能感知的变化，不写实现细节、测试数或命令 */
 export const CHANGELOG_BRIEF = [
