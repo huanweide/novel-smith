@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api-error";
 import { badRequest } from "@/lib/validators";
-import { extractAssets, summarizeAssets } from "@/lib/import/extract-assets";
+import { extractAndSeedAssets } from "@/lib/import/seed-run";
 import { seedAssets } from "@/lib/import/seed-assets";
 import { prefillAssets } from "@/lib/import/prefill-assets";
 import type { ParsedChapter } from "@/lib/import/types";
@@ -92,16 +92,14 @@ async function handleExtract(body: Record<string, unknown>) {
       return badRequest("该项目还没有导入的正文，先导入一本再来提炼", "projectId");
     }
 
-    const assets = extractAssets(chapters);
-    const preview = summarizeAssets(assets);
+    // 走统一入口：这里此前漏传 chapters，导致「按世界观补人」在重跑这条路上静默失效
+    const run = await extractAndSeedAssets(chapters, { projectId, importSourceKey: sourceKey, dryRun });
 
     if (dryRun) {
-      return NextResponse.json({ ok: true, mode: "dryRun", preview });
+      return NextResponse.json({ ok: true, mode: "dryRun", preview: run.preview });
     }
 
-    const seeded = await seedAssets({ projectId, assets, importSourceKey: sourceKey });
-
-    return NextResponse.json({ ok: true, mode: "seed", preview, seeded });
+    return NextResponse.json({ ok: true, mode: "seed", preview: run.preview, seeded: run.seeded });
   } catch (err) {
     return jsonError(err);
   }

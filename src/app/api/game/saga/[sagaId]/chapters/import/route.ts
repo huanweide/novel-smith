@@ -23,6 +23,7 @@ import { jsonError } from "@/lib/api-error";
 import { splitChapters } from "@/lib/import/splitter";
 import { normalizeProse } from "@/lib/import/normalize-prose";
 import { extractAssets, shouldKeepCharacter } from "@/lib/import/extract-assets";
+import { minCharacterMentionsFor } from "@/lib/import/seed-run";
 import { cardsFromMaterials, mergeMaterials } from "@/core/game/materials";
 import { envelopeSeeds, readNarrative, writeEnvelope } from "@/core/game/narrative/ledger";
 import { isGenericName } from "@/core/game/sheet-autofill";
@@ -138,7 +139,7 @@ export async function POST(req: Request, { params }: Params) {
     const groundStats = { places: 0, factions: 0, techniques: 0, items: 0, people: 0, fields: 0 };
     try {
       // 短篇要放宽门槛：默认 5 次提及，三章的样章里名字只出现 2-3 次就被全滤掉了。
-      const minMentions = novel.chapters.length < 20 ? 2 : 5;
+      const minMentions = minCharacterMentionsFor(novel.chapters.length);
       const assets = extractAssets(novel.chapters, { maxCharacters: 30, maxLore: 40, minCharacterMentions: minMentions });
       const sagaRow = await prisma.gameSaga.findUnique({
         where: { id: sagaId },

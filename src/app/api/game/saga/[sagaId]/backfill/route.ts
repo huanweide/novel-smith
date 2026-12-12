@@ -19,6 +19,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api-error";
 import { extractAssets } from "@/lib/import/extract-assets";
+import { minCharacterMentionsFor } from "@/lib/import/seed-run";
 import { resolveEntityCategory } from "@/lib/entity-auto-creator";
 import { cardsFromMaterials, mergeMaterials } from "@/core/game/materials";
 import { envelopeSeeds, readNarrative, writeEnvelope } from "@/core/game/narrative/ledger";
@@ -65,7 +66,7 @@ export async function POST(req: Request, { params }: Params) {
         : {};
 
     // 短篇门槛放宽：千来字的样章里名字只出现两三次，用长书门槛会一个人都抽不到
-    const minMentions = usable.length < 20 ? 2 : 5;
+    const minMentions = minCharacterMentionsFor(usable.length);
     const assets = extractAssets(
       usable.map((c) => ({
         index: c.index,

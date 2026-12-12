@@ -21,7 +21,8 @@ import { parseToNovel, splitChapters } from "@/lib/import/parsers";
 import { checkHealth, countWords } from "@/lib/import/types";
 import { commitImport } from "@/lib/import/commit";
 import { normalizeProse } from "@/lib/import/normalize-prose";
-import { extractAssets, summarizeAssets, type ExtractedAssets } from "@/lib/import/extract-assets";
+import { summarizeAssets, type ExtractedAssets } from "@/lib/import/extract-assets";
+import { extractAndSeedAssets } from "@/lib/import/seed-run";
 import { seedAssets } from "@/lib/import/seed-assets";
 
 export const maxDuration = 300;
@@ -182,19 +183,13 @@ export async function POST(request: Request) {
 
     if (wantExtract) {
       try {
-        // 短篇放宽提及门槛（与游戏侧同一口径）：三章样章里名字只出现两三次，
-        // 默认 5 次会把主角与配角一起滤掉，角色表变成空的。
-        const extracted = extractAssets(novel.chapters, {
-          minCharacterMentions: novel.chapters.length < 20 ? 2 : 5,
-        });
-        extractPreview = summarizeAssets(extracted);
-        assets = await seedAssets({
+        // 口径统一在 extractAndSeedAssets（短篇门槛、正文必传都在那一条路上）
+        const run = await extractAndSeedAssets(novel.chapters, {
           projectId,
-          assets: extracted,
           importSourceKey: result.sourceKey ?? null,
-          // 正文也给它：「按世界观补人」要靠句子级证据，没有正文只能建空壳
-          chapters: novel.chapters,
         });
+        extractPreview = run.preview;
+        assets = run.seeded;
       } catch (err) {
         extractWarnings.push(
           `前史资产提炼失败（正文已正常导入，不影响使用）：${err instanceof Error ? err.message : String(err)}`,

@@ -816,21 +816,27 @@ function buildWarnings(appliedNames: { table: string; value: string }[], chapter
 
 // ─── 对外 API ───────────────────────────────────────────────
 
-export async function babyloreFill(
+/** 填表前导（表 / 凭据 / 名字归一路由）——单章与全本两条入口共用同一份，
+ *  避免「改了单章忘了全本」（2026-12-12 架构收敛：这条前导原来是两份复制）。 */
+type FillScope =
+  | {
+      ok: true;
+      dbTables: any[];
+      tables: TableDef[];
+      llm: LlmCreds;
+      nameResolver: Awaited<ReturnType<typeof buildNameResolver>>;
+    }
+  | { ok: false; error: string };
+
+export async function loadFillScope(
   projectId: string,
-  chapterText: string,
-  options?: { tableKeys?: string[]; projectLlmConfig?: Record<string, unknown> | null; chapterOrder?: number; batchId?: string; source?: string; nodeId?: string },
-): Promise<FillResult> {
-  // 空内容守卫（P2-④）：正文为空则不触发 LLM 填表，避免空跑/误插空行。
-  // safeFillAfterWriting 经本入口调用，故一并覆盖，无需重复判断。
-  if (!(chapterText || "").trim()) {
-    return { ok: false, operations: 0, applied: 0, error: "空内容跳过填表" };
-  }
+  options?: { tableKeys?: string[]; projectLlmConfig?: Record<string, unknown> | null },
+): Promise<FillScope> {
   let settings;
   try {
     settings = await getSettings();
   } catch (e) {
-    return { ok: false, operations: 0, applied: 0, error: e instanceof Error ? e.message : "LLM 未配置" };
+    return { ok: false, error: e instanceof Error ? e.message : "LLM 未配置" };
   }
   const projOverride = buildProjectOverrides(options?.projectLlmConfig || {});
   const baseURL = projOverride.baseURL || settings.baseUrl;
@@ -852,8 +858,6 @@ export async function babyloreFill(
     const total = await prisma.loreTable.count({ where: { projectId } });
     return {
       ok: false,
-      operations: 0,
-      applied: 0,
       error: total === 0
         ? "项目暂无结构化表格。请先在创意工坊套用「表格模板预设」，或在项目「结构化表格」页新建。"
         : "所有表格均已停用自动填表（可在「结构化表格」页逐表开启，或套用填表策略预设）。请确认后重试。",
@@ -871,6 +875,28 @@ export async function babyloreFill(
     disabledColumns: asArray<string>(t.disabledColumns) as string[],
   }));
 
+  const llm: LlmCreds = { baseURL, apiKey, model, disableThinking: settings.disableThinking };
+  // 阶段1：构建「实体名 → 角色卡正主」解析器，填表落库前自然归一（李大师→李富贵）。
+  const nameResolver = await buildNameResolver(projectId);
+  return { ok: true, dbTables, tables, llm, nameResolver };
+}
+
+export async function babyloreFill(
+  projectId: string,
+  chapterText: string,
+  options?: { tableKeys?: string[]; projectLlmConfig?: Record<string, unknown> | null; chapterOrder?: number; batchId?: string; source?: string; nodeId?: string },
+): Promise<FillResult> {
+  // 空内容守卫（P2-④）：正文为空则不触发 LLM 填表，避免空跑/误插空行。
+  // safeFillAfterWriting 经本入口调用，故一并覆盖，无需重复判断。
+  if (!(chapterText || "").trim()) {
+    return { ok: false, operations: 0, applied: 0, error: "空内容跳过填表" };
+  }
+  const scope = await loadFillScope(projectId, options);
+  if (!scope.ok) {
+    return { ok: false, operations: 0, applied: 0, error: scope.error };
+  }
+  const { dbTables, tables } = scope;
+
   // v1.6.19 #6 修复：填表前深拷贝各表 rows 作为 before 快照，
   // 填表后 diff 出本次实际新增的 row_id，记录到 BabyloreFillBatch（锚定 nodeId），
   // 供撤销章节时精确清理该章自动填入的结构化表格行。
@@ -878,11 +904,8 @@ export async function babyloreFill(
     dbTables.map((t: any) => [t.id, JSON.parse(JSON.stringify(asArray<any>(t.rows)))]),
   );
 
-  const llm: LlmCreds = { baseURL, apiKey, model, disableThinking: settings.disableThinking };
   const srcLabel = `ch${options?.chapterOrder ?? "?"}:batch${options?.batchId ?? "manual"}${options?.source ? ":" + options.source : ""}`;
-  // 阶段1：构建「实体名 → 角色卡正主」解析器，填表落库前自然归一（李大师→李富贵）。
-  const nameResolver = await buildNameResolver(projectId);
-  const r = await runFillForText(chapterText, tables, llm, options?.tableKeys, srcLabel, projectId, nameResolver);
+  const r = await runFillForText(chapterText, tables, scope.llm, options?.tableKeys, srcLabel, projectId, scope.nameResolver);
 
   // v1.6.19 #6 修复：仅当本次填表有落地（applied>0）且携带 nodeId 时才记录溯源批次。
   // diff 逻辑：after（tables[i].rows 已被 applyOps 原地改写）中存在、before 快照中不存在 row_id 的行 = 本次新增。
@@ -920,7 +943,7 @@ export async function babyloreFill(
     }
   }
   // v1.2.1：同步抽取角色/世界书实体——角色卡、世界卡内容也能自动填写（查重兜底，失败不影响表格结果）
-  await syncChapterEntities(projectId, chapterText, llm).catch(() => null);
+  await syncChapterEntities(projectId, chapterText, scope.llm).catch(() => null);
   // P1-B（墨白）：落库后跑 selfCheckFill，把疑似问题（地名/空值/跨表/表内异体）合并进结果，供 UI/诊断。
   const selfCheck = await selfCheckFill(projectId);
   // M2（墨白 Round12）：把「类型不匹配」跨表 issue 并入自检结果（复用 SelfCheckIssue 上报结构），
@@ -948,36 +971,16 @@ export async function babyloreFillAll(
     onProgress?: (done: number, total: number, currentTitle?: string) => void | Promise<void>;
   },
 ): Promise<FillAllResult> {
-  let settings;
-  try {
-    settings = await getSettings();
-  } catch (e) {
-    return {
-      ok: false,
-      failed: 0,
-      processed: 0,
-      skipped: 0,
-      operations: 0,
-      applied: 0,
-      error: e instanceof Error ? e.message : "LLM 未配置",
-      warnings: [],
-      selfCheck: { checkedTables: 0, nameIssues: 0, completenessIssues: 0, crossTableIssues: 0, issues: [] },
-    };
-  }
-  const projOverride = buildProjectOverrides(options?.projectLlmConfig || {});
-  const baseURL = projOverride.baseURL || settings.baseUrl;
-  const apiKey = projOverride.apiKey || settings.apiKey;
-  const rawProj = (options?.projectLlmConfig || {}) as Record<string, unknown>;
-  const model = typeof rawProj.model === "string" && rawProj.model.trim() ? rawProj.model : settings.model;
-  const llm: LlmCreds = { baseURL, apiKey, model, disableThinking: settings.disableThinking };
+  const emptyAll = (error: string): FillAllResult => ({
+    ok: false, failed: 0, processed: 0, skipped: 0, operations: 0, applied: 0, error,
+    warnings: [],
+    selfCheck: { checkedTables: 0, nameIssues: 0, completenessIssues: 0, crossTableIssues: 0, issues: [] },
+  });
 
-  const where: any = { projectId, fillEnabled: true };   // fillEnabled=false 的表跳过自动填表（用户/填表策略预设禁用的区块）
-  if (options?.tableKeys?.length) where.key = { in: options.tableKeys };
-  let dbTables = await prisma.loreTable.findMany({ where });
-  // 与单章填表同一口径：没有表先建默认表，再重查一次
-  if (dbTables.length === 0 && (await ensureDefaultTables(projectId))) {
-    dbTables = await prisma.loreTable.findMany({ where });
-  }
+  const scope = await loadFillScope(projectId, options);
+  if (!scope.ok) return emptyAll(scope.error);
+  const { tables } = scope;
+  const llm = scope.llm;
 
   const nodes = await prisma.storyNode.findMany({
     where: { projectId, content: { not: null }, deletedAt: null },
@@ -985,33 +988,7 @@ export async function babyloreFillAll(
   });
   const chapters = nodes.filter((n) => (n.content || "").trim().length > 0);
 
-  if (dbTables.length === 0) {
-    return {
-      ok: false,
-      failed: 0,
-      processed: 0,
-      skipped: 0,
-      operations: 0,
-      applied: 0,
-      error: "项目暂无结构化表格。请先在创意工坊套用「表格模板预设」，或在项目「结构化表格」页新建。",
-      warnings: [],
-      selfCheck: { checkedTables: 0, nameIssues: 0, completenessIssues: 0, crossTableIssues: 0, issues: [] },
-    };
-  }
-
-  const tables: TableDef[] = dbTables.map((t: any) => ({
-    id: t.id,
-    key: t.key,
-    name: t.name,
-    note: t.note || "",
-    category: t.category || "custom",
-    columns: (t.columns as any) || [],
-    rows: (t.rows as any) || [],
-    disabledColumns: asArray<string>(t.disabledColumns) as string[],
-  }));
-
-  // 阶段1：构建「实体名 → 角色卡正主」解析器（一次构建全章复用），填表落库前自然归一。
-  const nameResolver = await buildNameResolver(projectId);
+  const nameResolver = scope.nameResolver;
 
   const filledMap = loadFilled();
   const filledSet = new Set(filledMap[projectId] || []);
