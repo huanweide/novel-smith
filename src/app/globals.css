@@ -8859,11 +8859,9 @@ html.theme-yunbi .nf-card-glow { position: relative; }
     radial-gradient(circle at 34% 28%, var(--nv-surface-3), transparent 46%),
     linear-gradient(160deg, var(--nv-surface-3), var(--nv-abyss) 70%);
   box-shadow: inset 0 1px 0 var(--nv-surface-3);
-  cursor: pointer;
   transition: box-shadow 0.25s ease, border-color 0.25s ease;
 }
-.yb-knob:focus-visible { outline: 2px solid var(--nv-accent); outline-offset: 3px; }
-.yb-knob.is-top { border-color: var(--nv-accent); box-shadow: 0 0 0 4px var(--nv-accent-soft); }
+
 .yb-knob-mark {
   width: 2px; height: 16px; border-radius: 2px;
   background: linear-gradient(180deg, var(--nv-accent), var(--nv-primary));
@@ -8878,8 +8876,11 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   cursor: default;
   transform-style: preserve-3d;
   transform-origin: 50% 0;
+  /* 姿态由 tilt-driver 写 4 个变量，CSS 只负责拼；这里绝不能有 transition，
+     否则和驱动里的插值叠成两层平滑（前一版的"手感时软时硬"就来自这里） */
+  transform: translateZ(var(--yb-lift, 0px)) scale(var(--yb-scale, 1))
+    rotateY(var(--yb-deg, 0deg)) rotateX(var(--yb-pitch, 0deg));
   transition:
-    transform 0.16s linear,
     border-color 0.25s ease,
     box-shadow 0.35s ease,
     filter 0.35s ease;
@@ -8887,8 +8888,8 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 .yb-term:focus-visible { outline: 2px solid var(--nv-accent); outline-offset: 3px; }
 
 /* 悬浮：整块亮起来（边框、外发光、内部顶光），拧得越偏，光越集中 */
-.yb-term:hover,
-.yb-term.is-hot {
+.yb-float:hover .yb-term,
+.yb-term:focus-visible {
   border-color: var(--nv-accent);
   filter: brightness(1.04) saturate(1.06);
   box-shadow:

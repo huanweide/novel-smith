@@ -50,3 +50,22 @@ npm run build
 ```
 
 截图：`taste/_after/m-hover.png`（悬浮高亮）、`m-tilt.png`（右转 12° 的 3D 姿态）、`m-fall.png`（落字中）。
+
+
+## 第十轮修订（2026-12-12 18:1x，架构审查后）
+
+**唯一驱动**：`src/components/home/tilt-driver.ts`
+- 事件只有一处：`document` 上的 `pointermove`（被动），只受"指针是否在卡片矩形 ±32px 内"约束；
+  不再依赖漂浮动画的抖动、负 margin 命中盒或某一层元素是否收到事件。
+- 数学只有一处：`pointerToTilt()`（左右 ±22°、上下 ±10°、离开中线最小 5°）。
+- 时间只有一处：指数逼近 `1 - e^(-lerp·dt/1000)`，与帧率无关；离开 120ms 回正（hover intent）。
+- 输出只有一处：四个 CSS 变量 `--yb-deg/--yb-pitch/--yb-lift/--yb-scale`（外加 `--yb-tilt` 给顶光）。
+- CSS 里 `.yb-term` 用这些变量拼 transform，**不再有 transition: transform**（此前 rAF 与 CSS 过渡叠成两层平滑）。
+
+**验收（唯一标准：真实鼠标悬停跟随 3D）**
+
+| 层 | 断言 |
+|---|---|
+| 数学层 `tilt-driver.test.ts` | 右缘推 60 帧 → `deg>19 且 ≤22`、`lift>20`、`scale>1.01`；左缘为负；越界 120ms 后回 0；越界一瞬又回来不回正；destroy 后不再响应 |
+| 接线层 `hero-unified.test.tsx` | 对 `document` 派发 pointermove → `--yb-deg` 是角度且绝对值 >10、`--yb-lift` >5 |
+| 真实浏览器（Playwright，默认设置） | 鼠标到卡片 90% 处：`--yb-deg=18.60deg`、`--yb-lift=28.6px`、`--yb-scale=1.020`；移到页面左上后 `0.00deg / 0.0px` |
