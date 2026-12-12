@@ -222,8 +222,9 @@ function ruleMergeChar(existing: Record<string, unknown>, incoming: Record<strin
     currentStatus: String(incoming.currentStatus || existing.currentStatus || "alive"),
     tags: [...new Set([...(Array.isArray(existing.tags) ? existing.tags as string[] : []), ...(Array.isArray(incoming.tags) ? incoming.tags as string[] : []), "📥导入"])],
     role: String(incoming.role || existing.role || "supporting"),
-    age: String(incoming.age || existing.age || "未知"),
-    gender: String(incoming.gender || existing.gender || "未知"),
+    // 合并时也不许落地「未知」：两边都没有就留空（见 490 行的同一决定）
+    age: String(incoming.age || existing.age || ""),
+    gender: String(incoming.gender || existing.gender || ""),
   };
 }
 
@@ -485,7 +486,11 @@ export async function POST(request: Request) {
             charNewData.push({
               projectId, name: String(char.name || ""),
               aliases: Array.isArray(char.aliases) ? char.aliases.filter(Boolean) : [],
-              age: String(char.age || "未知"), gender: String(char.gender || "未知"),
+              age: char.age ? String(char.age) : "",
+              // 2026-12-12：没写就留空，不许把「未知」写进库。
+              // 「未知」看起来像一条事实，其实是模型没抽到——它会让作者以为原文就是这么写的，
+              // 也让后面的「一键补全」分不清"原文没说"和"玩家写了未知"。
+              gender: char.gender ? String(char.gender) : "",
               role: String(char.role || "supporting"),
               appearance: (char.appearance || {}) as any,
               personality: (char.personality || []) as any,

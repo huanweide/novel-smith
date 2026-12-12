@@ -511,7 +511,24 @@ const VERB_IN_NAME = /[发现了想起说出走来看听吃喝来到去过给做
 // 「玄天大道」「天道法则」这类正当设定名必须放过——之前误伤过。
 const VERB_TAIL_NUM = /[一二三四五六七八九十两]道/;
 
+/**
+ * 整词黑名单（2026-12-12）：detector 是「1~3 汉字 + 专名后缀」，
+ * 于是「无法回头」「不敢出声」被切成了「无法」「不敢」并标成 technique。
+ * 这类碎片在真书上占世界条目的可观比例（实测 60 条里至少 3 条是动词组合）。
+ * 用**整词精确匹配**而不是删字：删「无」会误伤「无量」「无常」这类正当设定名。
+ */
+const ENTITY_PHRASE_STOP = new Set([
+  "无法", "不敢", "不能", "不肯", "不见", "不觉", "不是", "不过", "不但", "不用",
+  "不久", "不知", "不想", "不愿", "不用", "不由", "不曾", "不如", "不止", "不足",
+  "果然", "忽然", "自然", "已然", "仍然", "竟已", "便已", "却已", "已是", "全都",
+  "半晌", "良久", "片刻", "须臾", "此时", "那时", "此地", "那边", "这边", "何处",
+  "终于", "方才", "刚刚", "已经", "曾经", "将要", "立刻", "马上", "随即", "忽然之间",
+  "乃至", "于是", "只是", "因为", "所以", "虽然", "如此", "这般", "一直", "仍旧", "依然", "仿佛",
+]);
+
 function cleanEntityName(raw: string): null | string {
+  const rawTrim = raw.trim();
+  if (ENTITY_PHRASE_STOP.has(rawTrim)) return null;
   let s = raw.trim();
   // 交替剥首尾 junk，最多 4 轮。
   // 「苏长老亲自引」要先剥「引」→「苏长老亲自」再剥「自」才干净，
@@ -613,6 +630,12 @@ export function extractLore(
     for (const e of all) {
       const name = e.precleaned ? e.name : cleanEntityName(e.name);
       if (!name) continue;
+      /**
+       * 整词黑名单要对**两条路都生效**（2026-12-12 实测）。
+       * 现代路是 `precleaned: true`，它绕过了 cleanEntityName —— 于是「无法」「不敢」
+       * 「终于」这些动词组合照样进了世界条目。在这里统一拦一次，别再分头加表。
+       */
+      if (ENTITY_PHRASE_STOP.has(name)) continue;
       const cur = merged.get(name);
       if (cur) {
         cur.mentions += 1;

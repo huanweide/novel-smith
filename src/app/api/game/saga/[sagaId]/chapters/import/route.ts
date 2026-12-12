@@ -22,6 +22,10 @@ import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api-error";
 import { splitChapters } from "@/lib/import/splitter";
 import { normalizeProse } from "@/lib/import/normalize-prose";
+import { extractAssets } from "@/lib/import/extract-assets";
+import { cardsFromMaterials, mergeMaterials } from "@/core/game/materials";
+import { envelopeSeeds, readNarrative, writeEnvelope } from "@/core/game/narrative/ledger";
+import { isGenericName } from "@/core/game/sheet-autofill";
 
 type Params = { params: Promise<{ sagaId: string }> };
 
@@ -113,6 +117,82 @@ export async function POST(req: Request, { params }: Params) {
       });
     }
 
+    /**
+     * 顺带把「人」和「世界」也摘出来（2026-12-12 用户反馈「导进来只有章，角色卡还得另外解析一遍」）。
+     *
+     * 用**规则提炼**（extract-assets，零 LLM）：它只做两件有据可查的事——
+     * ① 靠台词/称谓/姓氏证据判断「这个名字确实是个人」，并数出现次数；
+     * ② 靠专名后缀摘出地点/门派/法宝这类设定句。
+     * 不给年龄、不给外貌、不给性格——正文没写的，宁可空着等「一键补全」，也不编。
+     */
+    let autoChars = 0;
+    let autoLore = 0;
+    try {
+      // 短篇要放宽门槛：默认 5 次提及，三章的样章里名字只出现 2-3 次就被全滤掉了。
+      const minMentions = novel.chapters.length < 20 ? 2 : 5;
+      const assets = extractAssets(novel.chapters, { maxCharacters: 30, maxLore: 40, minCharacterMentions: minMentions });
+      const sagaRow = await prisma.gameSaga.findUnique({
+        where: { id: sagaId },
+        select: { characterSheets: true, causality: true },
+      });
+      const sheets: Record<string, any> =
+        sagaRow?.characterSheets && typeof sagaRow.characterSheets === "object"
+          ? { ...(sagaRow.characterSheets as Record<string, any>) }
+          : {};
+      for (const c of assets.characters) {
+        const name = String(c.name || "").trim();
+        // 泛称不建卡：标注的是一个类型的人，不是某个具体的人（词表与引擎共用 isGenericName）
+        if (!name || sheets[name] || isGenericName(name)) continue;
+        sheets[name] = {
+          name,
+          role: "",
+          title: "",
+          background: "",
+          // 只写有据可查的两件事：第一次出现在哪章、正文提了多少次
+          notes: `导入自第 ${c.firstChapter} 章 · 正文提及 ${c.mentions} 次`,
+        };
+        autoChars++;
+      }
+
+      const loreItems = assets.lore.map((l) => ({
+        title: String(l.name || "").trim(),
+        content: String(l.content || ""),
+        // 规则提炼的 type → 世界卡 15 类（认不出的落 custom，不硬塞）
+        category:
+          l.type === "location" ? "geography"
+          : l.type === "technique" ? "technique"
+          : l.type === "pill" || l.type === "material" || l.type === "artifact" ? "item"
+          : "custom",
+        keys: [String(l.name || "").trim()].filter(Boolean),
+        insertionOrder: 50,
+      }));
+      const built = loreItems.filter((x) => x.title && x.content).length
+        ? cardsFromMaterials({ lore: loreItems.filter((x) => x.title && x.content) }).cards
+        : [];
+
+      if (built.length > 0) {
+        const ledger = readNarrative(sagaRow?.causality);
+        const merged = mergeMaterials(ledger.worldCards, built);
+        autoLore = merged.added;
+        await prisma.gameSaga.update({
+          where: { id: sagaId },
+          data: {
+            characterSheets: sheets as any,
+            causality: writeEnvelope(
+              sagaRow?.causality,
+              envelopeSeeds(sagaRow?.causality),
+              { ...ledger, worldCards: merged.cards },
+            ) as any,
+          },
+        });
+      } else if (autoChars > 0) {
+        await prisma.gameSaga.update({ where: { id: sagaId }, data: { characterSheets: sheets as any } });
+      }
+    } catch (e) {
+      // 提炼失败不阻断导入：章已经进库了，为几张草稿回滚整本不划算
+      console.error("[chapters/import] 顺带提炼失败:", e);
+    }
+
     return NextResponse.json({
       ok: true,
       mode: "commit",
@@ -121,7 +201,8 @@ export async function POST(req: Request, { params }: Params) {
       totalChapters: novel.chapters.length,
       message:
         rows.length > 0
-          ? `已把 ${rows.length} 章放进这一本${skipped ? `（${skipped} 章同名跳过）` : ""}`
+          ? `已把 ${rows.length} 章放进这一本${skipped ? `（${skipped} 章同名跳过）` : ""}` +
+            (autoChars || autoLore ? `，并从正文摘出 ${autoChars} 人 / ${autoLore} 条世界设定` : "")
           : `这 ${skipped} 章此前都已导入过，未重复创建`,
     });
   } catch (e) {

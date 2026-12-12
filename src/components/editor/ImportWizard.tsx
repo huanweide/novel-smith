@@ -392,6 +392,13 @@ export function ImportWizard({
     form.set("mode", kind);
     form.set("text", rawText);
     form.set("normalize", "1");
+    /**
+     * 顺带提炼前史资产（2026-12-12 用户反馈「点了下一步又要我重新粘一遍去解析角色卡」）：
+     * 同一份正文已经在这里了，就不该让作者为了角色卡再粘一次。
+     * 走的是**规则提炼**（extract-assets，零 LLM、只摘正文里写到的），所以不会瞎编；
+     * 草稿默认待审，采纳后才影响写作。
+     */
+    if (kind === "commit") form.set("extractAssets", "1");
     if (chapters?.length) form.set("chapters", chapters.join(","));
     const res = await fetch("/api/import/novel", { method: "POST", body: form });
     const data = (await res.json().catch(() => ({}))) as Record<string, any>;
@@ -1096,7 +1103,7 @@ export function ImportWizard({
             <div className="space-y-5">
               <p className="text-xs text-[var(--nv-text-muted)] -mb-3">
                 {importMode === "chapters"
-                  ? "这一档只写章节，不抽角色与设定。留在列表里的会按原书顺序写入；移除的不写。"
+                  ? "留在列表里的按原书顺序写入；提交时会顺带从正文里摘出角色与世界草稿（规则法、零 AI，只摘原文写到的，不编）。"
                   : "勾选要导入的项 → 点「确认选中」写入数据库。已写入的会自动移出列表。未确认的可以保留或手动移除。"}
               </p>
 

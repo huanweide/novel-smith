@@ -303,30 +303,29 @@ export async function POST(request: Request) {
         const needsChunking = estimatedCount > CHUNK_SIZE || text.length > CHUNK_CHAR_BUDGET;
 
         // ── 人物提取Prompt模板 ──
-        const charSystemPrompt = "角色提取器。编号→人名→全字段提取：外貌、性格、能力、关系、对话风格，每个字段都填满。只输出JSON。";
-        const buildCharPrompt = (chunkText: string, chunkInfo = "") => `你是角色提取器。找编号 → 抓人名 → 从原文提取全字段信息。禁止留空。${chunkInfo}
+        const charSystemPrompt =
+          "角色提取器。任务是从原文里\"抄\"出确实写到的信息：外貌、性格、能力、关系、对话风格。" +
+          "原文没写的字段一律留空，禁止推断、禁止补全、禁止按常见套路编造。只输出 JSON。";
+        const buildCharPrompt = (chunkText: string, chunkInfo = "") => `你是角色提取器。任务是**抄**，不是**编**。${chunkInfo}
 
-【识别角色行——宽泛匹配所有编号格式】
-Markdown标题也认——# / ## / ### 是格式标记，跳过它看后面的编号。
-纯文本编号：阿拉伯"1.""2、""3 ""1）""(2)""①"、中文数字"一、""二、""三 "、中文序数"第一位 ""第二，"
+【只收这几类人】原文里满足任一：有台词 / 有动作 / 有外貌或身份描写 / 被别的角色当面称呼。
+纯过渡句里的路人（"一个人走过去""众人哗然""有人敲门"）不收；地名、门派、法宝不是人。
 
-【提取规则——每个字段都要从原文找信息填满】
-name = 编号后的人名核心部分，去掉——及之后的修饰
-background = 从编号行开始到下一个编号行之前，全部内容原封不动搬进去（原文照抄不缩写）
-role = 从以下选：protagonist/antagonist/supporting/mentor/love_interest/background，默认supporting
+【逐字段的证据规则——这是最重要的一段】
+name = 原文里的名字（去掉"——"之后的修饰）。同一人的不同称呼放 aliases，**只在能确定是同一人时**才合并。
+background = 原文写到的来历与处境，可照抄可概括；**原文没写就留空**。
+age / gender = 只有原文明说才填（"二十四岁""她是女子"）。**禁止按"主角一般16-25岁、师傅40+"这类套路推**。
+appearance = 只填原文写到的那几项（发/眼/身高/身形/特征/穿着），没写的留空串。
+personality = 只从原文的行为与对话里归纳；归纳不出来就留空（空串/空数组都是正确答案）。
+abilities / relationships / dialogueStyle / timeline = 逐条只收原文有依据的。
+hiddenMotives = **尤其不许猜**：原文没有暗示就留空。
 
-【以下字段——从background和其他原文描述中提取，禁止填"未知"或留空】
-- age: 从原文找年龄线索，没有则根据角色定位推断（主角一般16-25岁，师傅一般40+）
-- gender: 从名字/代词/描述推断
-- appearance: 从外貌描写提取 hair/eyes/height/build/features/attire，没描写则根据角色定位推断
-- personality: 从行为/对话/描述中提炼 dominant(主导性格)/drive(核心驱动)/contradiction(内在矛盾)/habits(习惯)/socialMask(社交面具)
-- abilities: 从能力/技能描述中逐条提取，格式"能力名·等级·一句话描述"
-- relationships: 从关系描述中提取 targetName/relation/dynamic
-- dialogueStyle: 从对话示例中提炼 description/examples/vocabulary/speechPatterns
-- hiddenMotives: 从背景中推断隐藏动机
-- timeline: 从背景中提取年龄+事件节点
-- aliases: 从别名/称号中提取
-- tags: 固定["📥导入"]
+【禁止】
+· 禁止把「主角/师傅/反派」的常见设定套到具体人身上。
+· 禁止为了让字段好看而编年龄、编外貌、编门派、编隐藏动机。
+· 禁止把地名 / 门派 / 物品写成角色名。
+
+【输出】只输出 JSON。**字段可以空：空是对的，编是错的。**
 
 【作品信息】
 名称：${pName} · 类型：${safeJoin(pGenre, "、")}
@@ -334,7 +333,8 @@ role = 从以下选：protagonist/antagonist/supporting/mentor/love_interest/bac
 【文本】
 ${chunkText}
 
-{"characters":[{"name":"","aliases":[],"role":"supporting","age":"","gender":"","appearance":{"hair":"","eyes":"","height":"","build":"","features":"","attire":""},"personality":{"dominant":"","drive":"","contradiction":"","habits":[],"socialMask":""},"background":"","abilities":[],"hiddenMotives":[],"relationships":[],"dialogueStyle":{"description":"","examples":[],"vocabulary":[],"speechPatterns":[]},"timeline":[],"arcProgress":"","currentStatus":"alive","tags":["📥导入"]}]}`;
+{"characters":[{"name":"","aliases":[],"role":"supporting","age":"","gender":"","appearance":{"hair":"","eyes":"","height":"","build":"","features":"","attire":""},"personality":{"dominant":"","drive":"","contradiction":"","habits":[],"socialMask":""},"background":"","abilities":[],"hiddenMotives":[],"relationships":[],"dialogueStyle":{"description":"","examples":[],"vocabulary":[],"speechPatterns":[]},"timeline":[],"arcProgress":"","currentStatus":"alive","tags":["📥导入"]}]}
+`;
 
         // ── 人物提取 + 世界提取 ──
         let chars: Record<string, unknown>[] = [];
@@ -387,6 +387,8 @@ content 写「现在是什么样」；如果它和早先不一样（换了首领
 
 【数量】
 高价值设定少就少给，**不要为了凑满上限硬编**；一条都没有就给空数组。
+**每条 content 都要能在【设定文本】里指出出处**（一句话或一个场景）。
+查不到出处的设定不要写——宁可少，不可编。原作的常识、别处的设定、你自己补的背景，都不算出处。
 
 【时间锚点】写相对时间（三年前 / 半月后 / 数日后）必须在同一句里交代参照事件：
 「三年前灰江发大水，沈砚独自撑住半座桥」可以；「三年前的一场变故让他不再打铁」不行——
@@ -397,7 +399,7 @@ content 写「现在是什么样」；如果它和早先不一样（换了首领
 
           const resB = await callFlash(
             dsConfigB,
-            "世界设定+文风提取器。严格遵循三卡分界标准。只输出JSON。",
+            "世界设定+文风提取器。严格遵循三卡分界标准。每条设定必须在给定文本里有出处，查不到出处的不写。只输出JSON。",
             lorePrompt,
             32768, // 无上限提取——输出拉满
           );
@@ -545,7 +547,23 @@ content 写「现在是什么样」；如果它和早先不一样（换了首领
         const loreMap = new Map<string, Record<string, unknown>>();
         for (const l of lore) { const k = String(l.title || "").toLowerCase().trim(); if (k && !loreMap.has(k)) loreMap.set(k, l); }
 
-        const finalChars = Array.from(charMap.values());
+        /**
+         * 清掉模型自己写的「未知 / 不详」占位（2026-12-12）。
+         *
+         * 提示词已经要求「没写就留空」，但模型仍会把 age 填成「未知」——它把占位当成了回答。
+         * 这类值写进库会变成一条假事实：后面「一键补全」分不清「原文没说」和「作者写了未知」，
+         * 界面上还会显示成一个确定的岁数栏位。所以出口统一洗一遍：占位词一律清成空。
+         */
+        const PLACEHOLDERS = /^(未知|不详|不明|未知年龄|未知性别|暂无|无|—|-|\?|？)$/;
+        const cleanPlaceholder = (v: unknown): string => {
+          const t = String(v ?? "").trim();
+          return PLACEHOLDERS.test(t) ? "" : t;
+        };
+        const finalChars = Array.from(charMap.values()).map((c: any) => ({
+          ...c,
+          age: cleanPlaceholder(c?.age),
+          gender: cleanPlaceholder(c?.gender),
+        }));
         const finalLore = Array.from(loreMap.values());
         const totalSec = ((Date.now() - t0) / 1000).toFixed(1);
 
