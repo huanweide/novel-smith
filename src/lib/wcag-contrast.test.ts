@@ -37,7 +37,7 @@ const VARIANT_TOKEN = "muted-on-surface-3";
 
 describe("虚空玻璃主题 · WCAG AA 对比度永久回归", () => {
   it("能从 globals.css 解析出全部主题（防止解析逻辑被改坏却静默通过）", () => {
-    expect(THEMES).toHaveLength(17); // 原有作用域主题保留 + 新增 GitHub 晴白 / Notion 文稿
+    expect(THEMES).toHaveLength(18) // 2026-12-12 新增 theme-yunbi; // 原有作用域主题保留 + 新增 GitHub 晴白 / Notion 文稿
     expect(THEMES.map((t) => t.selector).sort()).toEqual(
       [
         ":root",
@@ -57,6 +57,7 @@ describe("虚空玻璃主题 · WCAG AA 对比度永久回归", () => {
         "html.theme-notion",
         "html.theme-paper",
         "html.theme-xuan",
+        "html.theme-yunbi",
       ].sort()
     );
   });
