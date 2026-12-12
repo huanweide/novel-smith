@@ -8835,11 +8835,14 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   /* 透视放在容器上，卡片只负责绕轴转：hover 与旋转因此是两个独立图层 */
   perspective: 1200px;
   perspective-origin: 50% 40%;
+  transform-style: preserve-3d;
   will-change: transform;
   animation: ybFloat 18s ease-in-out infinite alternate;
 }
-/* 始终悬浮：指针在卡片上时也不暂停漂浮，倾倒与漂浮是两层，互不打断 */
-.yb-float.is-hovering { animation-duration: 22s; }
+/* 指针进来就定住：卡片若还在动，指针会被"送出"边界，
+   enter/leave 反复触发，看起来就是"没有悬浮效果"（Playwright 也判定 element not stable）。
+   空闲时始终悬浮，悬停时暂停漂浮——这两件事不冲突。 */
+.yb-float.is-hovering { animation-play-state: paused; }
 
 .yb-dial {
   position: absolute; top: -58px; left: 50%; z-index: 4;
@@ -9035,7 +9038,13 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   60% { opacity: 1; }
   to { opacity: 1; transform: none; filter: blur(0); }
 }
-@keyframes ybFloat { from { transform: translateY(-6px); } to { transform: translateY(6px); } }
+/* 始终悬浮：位移 + 轻微的 3D 摇摆，静止时也有"浮着"的姿态；
+   指针进来时 .is-hovering 暂停它，换成跟随指针的倾斜（两者不叠加，避免打架） */
+@keyframes ybFloat {
+  0%   { transform: translateY(-6px) rotateY(-3deg) rotateX(1.2deg); }
+  50%  { transform: translateY(0px) rotateY(0deg) rotateX(0deg); }
+  100% { transform: translateY(6px) rotateY(3deg) rotateX(-1.2deg); }
+}
 @keyframes ybPop { from { opacity: 0; transform: translateY(6px) scale(0.96); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 1180px) {

@@ -23,6 +23,14 @@ describe("指针位置 → 倾倒姿态", () => {
     expect(card3dTransform(resetTilt())).toBe("rotateY(0deg) rotateX(0deg)");
   });
 
+  it("离开中线就有最小响应，不会看起来没动", () => {
+    // 卡片宽 400，指针在中心右侧 40px（nx=0.2）：纯比例只有 3.4°，加了最小响应要 ≥5°
+    const t = pointerToTilt(340, 300, rect);
+    expect(t.deg).toBeGreaterThanOrEqual(5);
+    // 正中仍是 0，避免"没碰就倒"
+    expect(pointerToTilt(300, 300, rect).deg).toBe(0);
+  });
+
   it("悬停在右半边就往右倒，越靠边角度越大", () => {
     const mid = pointerToTilt(350, 300, rect);
     const right = pointerToTilt(500, 300, rect);

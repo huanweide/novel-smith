@@ -104,6 +104,10 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
   const [hot, setHot] = useState(false);
   /** 抬升量：悬浮时整块朝观察者浮起，离开归零（"凸显"的真正来源） */
   const lift = useRef(0);
+  const scale = useRef(1);
+  /** 用户一旦碰过卡片，自动演示就让位（否则会在"回正"后又被拉歪） */
+  const interacted = useRef(false);
+  const demoTimers = useRef<number[]>([]);
 
   // 丝滑的关键：指针只改"目标姿态"，真正的角度每帧向目标插值（临界阻尼感的 0.16），
   // 指针再快也不会跳格；离开时目标归零，同一个循环把它慢慢推回去。
@@ -112,12 +116,15 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
     const t = target.current;
     c.deg += (t.deg - c.deg) * 0.16;
     c.pitch += (t.pitch - c.pitch) * 0.16;
-    const targetLift = t.deg === 0 && t.pitch === 0 ? 0 : 6 + (Math.abs(t.deg) / MAX_TILT_DEG) * 24;
+    const hovering = t.deg !== 0 || t.pitch !== 0;
+    const targetLift = hovering ? 10 + (Math.abs(t.deg) / MAX_TILT_DEG) * 22 : 0;
     lift.current += (targetLift - lift.current) * 0.16;
+    const targetScale = hovering ? 1.02 : 1;
+    scale.current += (targetScale - scale.current) * 0.16;
     const el = cardRef.current;
     if (el) {
       // 顺序很重要：先抬升再旋转，抬升量才不会被旋转带偏
-      el.style.transform = `translateZ(${lift.current.toFixed(1)}px) rotateY(${c.deg.toFixed(2)}deg) rotateX(${c.pitch.toFixed(2)}deg)`;
+      el.style.transform = `translateZ(${lift.current.toFixed(1)}px) scale(${scale.current.toFixed(3)}) rotateY(${c.deg.toFixed(2)}deg) rotateX(${c.pitch.toFixed(2)}deg)`;
       el.style.setProperty("--yb-tilt", (Math.abs(c.deg) / MAX_TILT_DEG).toFixed(3));
     }
     const settled = Math.abs(t.deg - c.deg) < 0.04 && Math.abs(t.pitch - c.pitch) < 0.04;
@@ -137,9 +144,35 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
 
   useEffect(() => () => { if (raf.current != null) cancelAnimationFrame(raf.current); }, []);
 
+  // 刷新后先自己倒一次：用户不碰鼠标也能看到 3D 姿态（也顺手证明这条链路是通的）。
+  // 任何指针交互会立即接管，不会和自动演示打架。
+  useEffect(() => {
+    const mq = typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    if (mq?.matches) return;
+    const sweep = (deg: number, pitch: number, at: number) => {
+      demoTimers.current.push(window.setTimeout(() => {
+        if (interacted.current) return;
+        target.current = { deg, pitch };
+        setLabel(tiltLabel({ deg: Math.round(deg), pitch: Math.round(pitch) }));
+        kick();
+      }, at));
+    };
+    sweep(12, -3, 900);
+    sweep(-10, 2, 2100);
+    sweep(0, 0, 3300);
+    return () => demoTimers.current.forEach((t) => window.clearTimeout(t));
+  }, [kick]);
+
   const follow = (e: React.PointerEvent<HTMLElement>) => {
     const el = cardRef.current;
     if (!el) return;
+    if (!interacted.current) {
+      interacted.current = true;
+      demoTimers.current.forEach((t) => window.clearTimeout(t));
+      demoTimers.current = [];
+    }
     if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
     cancelRelease();
     const { deg, pitch } = pointerToTilt(e.clientX, e.clientY, el.getBoundingClientRect());
@@ -176,6 +209,7 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
   return (
     <div
       className={`yb-float${hot ? " is-hovering" : ""}`}
+      style={{ padding: "24px 28px", margin: "-24px -28px" }}
       onPointerMove={follow}
       onPointerEnter={(e) => { cancelRelease(); setHot(true); follow(e); }}
       onPointerLeave={release}

@@ -32,8 +32,14 @@ export function pointerToUnit(px: number, py: number, rect: { left: number; top:
 /** 位置 → 姿态：右半边向右倒、上半边向后仰，连续、无台阶 */
 export function pointerToTilt(px: number, py: number, rect: { left: number; top: number; width: number; height: number }): Tilt {
   const { nx, ny } = pointerToUnit(px, py, rect);
+  // 只要离开中线一点，就给一个最小倾倒（MIN_TILT_DEG）：
+  // 纯比例映射在卡片正中只有 2°，用户会直接判定"没有悬浮效果"。
+  const MIN_TILT_DEG = 5;
+  const shaped = Math.abs(nx) < 0.06
+    ? 0
+    : Math.sign(nx) * (MIN_TILT_DEG + Math.abs(nx) * (MAX_TILT_DEG - MIN_TILT_DEG));
   // +0 把 -0 归一成 0：否则 style 里会写出 rotateX(-0deg)，快照与断言都难看
-  const deg = Math.round(nx * MAX_TILT_DEG * 100) / 100 + 0;
+  const deg = Math.round(shaped * 100) / 100 + 0;
   const pitch = Math.round(-ny * MAX_PITCH_DEG * 100) / 100 + 0;
   return { deg: deg === 0 ? 0 : deg, pitch: pitch === 0 ? 0 : pitch };
 }
