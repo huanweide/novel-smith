@@ -273,6 +273,9 @@ export function NovelImportLauncher({
         projectId={ready}
         pastedText={source === "paste" ? pasteText : undefined}
         titleHint={newName}
+        // 带正文进来就直接开始切章预览：否则用户看到的是「点击选择小说文件」，
+        // 以为刚才粘的东西白粘了、以为导入没反应（2026-12-12 真机复现）
+        autoPreview={source === "paste"}
         onClose={() => {
           setStep("pick");
           setPendingFile(null);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Icon } from "@/components/ui/icons";
 import { toastError, toastSuccess } from "@/components/ui/toast";
@@ -84,6 +84,7 @@ export function NovelImportDialog({
   onImported,
   pastedText,
   titleHint,
+  autoPreview,
 }: {
   open: boolean;
   projectId: string;
@@ -91,6 +92,14 @@ export function NovelImportDialog({
   pastedText?: string;
   /** 书名兜底（粘贴没有文件名，不能让书名变成「粘贴文本」） */
   titleHint?: string;
+  /**
+   * 挂载后立刻开始预览分章（2026-12-12 真机）。
+   *
+   * 首页改成「先粘贴、后下一步」之后，对话框只剩文件选择，于是**用户粘的正文全丢**：
+   * 他看到的是一句「点击选择小说文件」，以为白粘了、以为导入没反应。
+   * 带正文进来时应当直接把预览跑出来，不让他再做一遍。
+   */
+  autoPreview?: boolean;
   onClose: () => void;
   /** 落库成功后回调：续写锚点 + 这次到底导进来多少（完成页要用它报数） */
   onImported?: (continueAnchorId: string | null, summary?: ImportSummary) => void;
@@ -118,12 +127,18 @@ export function NovelImportDialog({
     setRegex("");
   }, []);
 
-  /** 草稿处理完（采纳/丢弃）→ 才真正关闭并跳转 */
+  /**
+   * 草稿处理完（采纳/丢弃）→ 只把结果交上去，**不自己关窗**。
+   *
+   * 2026-12-12 真机：这里原本还会 `onClose()`，而宿主（首页的导入入口）的 onClose
+   * 会把整个弹窗卸载 —— 于是"导入完成 → 三个去处"那一页根本没机会出现，
+   * 用户看到的就是「点了确认、然后什么都没发生、书也不见了」。
+   * 关窗的时机属于宿主：它要先展示完成页，等用户选完去处再走。
+   */
   const finishAfterAssets = useCallback(() => {
     setSeeded(null);
     onImported?.(lastSummaryRef.current?.anchorId ?? null, lastSummaryRef.current?.summary);
-    onClose();
-  }, [onImported, onClose]);
+  }, [onImported]);
 
   /** 内容来源：文件优先，其次粘贴正文；两个都没有就不发请求 */
   const appendSource = (fd: FormData) => {
@@ -165,6 +180,20 @@ export function NovelImportDialog({
       setBusy(null);
     }
   }, [file, projectId, encoding, regex, pastedText, titleHint]);
+
+  /**
+   * 带着粘贴正文进来时自动预览一次（只跑一次：autoStarted 挡住重复触发）。
+   *
+   * 为什么不做成「合成事件里顺手调用」：`next()` 是 await 建项目之后才切到本组件，
+   * 那一刻按钮的点击事件早已冒泡完毕；等到这里挂载时再发起，才是稳定时机。
+   */
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoPreview || autoStarted.current) return;
+    if (!(pastedText || "").trim()) return;
+    autoStarted.current = true;
+    void doPreview();
+  }, [autoPreview, pastedText, doPreview]);
 
   const doCommit = useCallback(async () => {
     if (!file && !(pastedText || "").trim()) return;
@@ -227,6 +256,10 @@ export function NovelImportDialog({
   }, [file, projectId, encoding, regex, wantExtract, pastedText, titleHint, onImported, onClose, reset]);
 
   const h = preview?.health;
+  /** 带进来的粘贴正文（首页「粘贴」入口）：要在界面上看得见，否则用户以为白粘了 */
+  const pasteText = (pastedText || "").trim();
+  const pasteLen = pasteText.length;
+  const showPasteInsteadOfFile = !file && pasteLen > 0;
   const needsEncodingHelp =
     !!preview &&
     preview.warnings.some((w) => w.includes("置信度低") || w.includes("手动指定编码"));
@@ -315,6 +348,13 @@ export function NovelImportDialog({
                 <span className="text-sm font-medium">{file.name}</span>
                 <span className="text-xs text-[var(--nv-text-muted)]">
                   {(file.size / 1024 / 1024).toFixed(2)} MB · 点击更换
+                </span>
+              </>
+            ) : showPasteInsteadOfFile ? (
+              <>
+                <span className="text-sm font-medium">已带上你粘贴的正文</span>
+                <span className="text-xs text-[var(--nv-text-muted)]">
+                  {pasteLen.toLocaleString()} 字 · 正在按章切分；点这里可改为选文件
                 </span>
               </>
             ) : (

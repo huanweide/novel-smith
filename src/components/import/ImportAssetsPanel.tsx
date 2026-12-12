@@ -252,7 +252,7 @@ export function ImportAssetsPanel({
       </div>
 
       <div className="max-h-56 overflow-y-auto rounded-lg border border-[var(--nv-border)]">
-        <table className="w-full text-xs">
+        <table className="w-full table-fixed text-xs">
           <tbody>
             {data?.characters.map((c) => (
               <tr key={c.id} className="border-b border-[var(--nv-border-2)] last:border-0">
@@ -264,7 +264,7 @@ export function ImportAssetsPanel({
                     aria-label={`选择角色 ${c.name}`}
                   />
                 </td>
-                <td className="py-1.5 pr-2 align-top">
+                <td className="w-full max-w-0 py-1.5 pr-2 align-top">
                   <span className="font-medium">{c.name}</span>
                   <span className="ml-2 text-[var(--nv-text-muted)]">角色卡</span>
                   <div className="mt-0.5 truncate text-[var(--nv-text-muted)]">
@@ -283,7 +283,7 @@ export function ImportAssetsPanel({
                     aria-label={`选择设定 ${l.title}`}
                   />
                 </td>
-                <td className="py-1.5 pr-2 align-top">
+                <td className="w-full max-w-0 py-1.5 pr-2 align-top">
                   <span className="font-medium">{l.title}</span>
                   <span className="ml-2 text-[var(--nv-text-muted)]">
                     {l.category}
