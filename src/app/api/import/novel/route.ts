@@ -18,7 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { jsonError } from "@/lib/api-error";
 import { badRequest } from "@/lib/validators";
 import { parseToNovel, splitChapters } from "@/lib/import/parsers";
-import { checkHealth } from "@/lib/import/types";
+import { checkHealth, countWords } from "@/lib/import/types";
 import { commitImport } from "@/lib/import/commit";
 import { normalizeProse } from "@/lib/import/normalize-prose";
 import { extractAssets, summarizeAssets, type ExtractedAssets } from "@/lib/import/extract-assets";
@@ -109,8 +109,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const health = checkHealth(novel);
-
     // ─── 智能排版：切章后、落库/预览前统一规范化 ───
     let normalizeStats: { rejoinedLines: number; collapsedBlanks: number } | null = null;
     if (wantNormalize) {
@@ -120,12 +118,23 @@ export async function POST(request: Request) {
         if (!ch.content) continue;
         const r = normalizeProse(ch.content);
         ch.content = r.text;
-        ch.wordCount = r.text.length;
+        // 与 checkHealth / 落库同一口径：只算汉字与拉丁词，不把标点空白算成字
+        ch.wordCount = countWords(r.text);
         rejoined += r.rejoinedLines;
         collapsed += r.collapsedBlanks;
       }
       normalizeStats = { rejoinedLines: rejoined, collapsedBlanks: collapsed };
     }
+
+    /**
+     * 健康度必须**在排版之后**算（2026-12-12 修）。
+     *
+     * 原来它排在统计排版之前：normalizeProse 会重接硬换行、折叠空行，
+     * 每章字数随之变化，而 health 还是旧值——预览里就出现
+     * 「5 章 ×37 字，总字数 125」这种自相矛盾的数字（用户直接说"解析全是错的"）。
+     * 章数与字数是导入页唯一的量化凭据，对不上就等于整个预览不可信。
+     */
+    const health = checkHealth(novel);
 
     // ─── preview：只报告，不写库 ───
     if (mode !== "commit") {

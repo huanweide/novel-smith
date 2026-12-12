@@ -176,12 +176,51 @@ export async function POST(req: Request) {
         causality: seedLedgerFromCards(seeded) as any,
       },
     });
-    // 首章自动建（前传字数作为本章已有正文的续接起点为空——游戏从新章开始）
+    /**
+     * 章节入册（2026-12-12 用户反馈「导入后进游戏只有一章空的」）。
+     *
+     * 原来这里只建一个空的「第一章」，导入的几十章只躺在 sourceSnapshot 里当快照——
+     * 玩家进游戏看到一章、点不进去、以为导入失败。现在把项目里**导入来的正文**
+     * 按原顺序搬成前史章节（archived，可回看，不挤占进行中的那一章），
+     * 再把开局章排在它们之后（active）。
+     *
+     * 为什么不搬用户自己写的章：那些是小说模式的进行中内容，游戏本从「读过的前史」
+     * 往后走才成立；把自己刚写的搬进来会变成"游戏里又写一遍"。
+     */
+    const importedChapters = await prisma.storyNode
+      .findMany({
+        where: { projectId, deletedAt: null, source: "imported", type: "chapter", wordCount: { gt: 0 } },
+        orderBy: { order: "asc" },
+        select: { title: true, content: true },
+      })
+      .catch(() => [] as Array<{ title: string; content: string | null }>);
+
+    if (importedChapters.length > 0) {
+      await prisma.gameSagaChapter.createMany({
+        data: importedChapters.map((n, i) => ({
+          sagaId: saga.id,
+          index: i + 1,
+          title: (n.title || `第${i + 1}章`).slice(0, 200),
+          outline: (n.content || "").slice(0, 200) || null,
+          content: n.content || "",
+          // 前史：能回看、能当素材，但不是"正在进行的那一章"
+          status: "archived",
+        })),
+      });
+    }
+    // 开局章排在导入内容之后；没有导入内容时就是第一章
     await prisma.gameSagaChapter.create({
-      data: { sagaId: saga.id, index: 1, title: "第一章" },
+      data: {
+        sagaId: saga.id,
+        index: importedChapters.length + 1,
+        title: importedChapters.length > 0 ? `第${importedChapters.length + 1}章` : "第一章",
+      },
     });
 
-    return NextResponse.json({ ok: true, saga });
+    return NextResponse.json({
+      ok: true,
+      saga: { ...saga, importedChapterCount: importedChapters.length },
+    });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "创建游戏本失败" }, { status: 500 });
   }
