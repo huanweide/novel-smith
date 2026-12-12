@@ -296,3 +296,34 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
   没有项目时退回示例并指向 /explore。
 - 实测（CDP）：href=/workspace/50651e0d…，title=《歪打正着…》，meta=42 章 · 36 位人物 · 61 条世界设定，宽 640。
 - 测试：hero-unified 7 条（含"最近的书 + 点击跳转"与"无项目回退"），全量 5169。
+
+
+---
+
+# 第十轮：悬浮态真的丢了——定位与修法（2026-12-12 17:41）
+
+## 为什么"变大了但悬浮没了"
+
+1. **截图工具顺序错了**：`--mouse` 被插在 `--eval` 之后，读样式时鼠标还没动，所以前几轮的"悬浮截图"全是 0°——我用它当证据，误判成"效果好了"。
+2. **指针在边缘反复进出**：卡片本身在漂浮（±6px），指针停在边缘时 enter/out 抖动，`release()` 立刻把姿态清零，看起来就是"没有悬浮"。
+3. 处理器只挂在 `<Link>` 上，旋钮与提示行（卡片上方那块）属于外层，移过去就丢事件。
+
+## 修法
+
+- 真正用 CDP `Input.dispatchMouseEvent` 做真实鼠标移动（`--mouse x,y`，且在 eval 之前执行）
+- **hover intent**：离开延迟 120ms 再回正，期间 enter/move 取消回正，边缘抖动不再清零
+- 处理器同时挂到外层 `.yb-float`（旋钮/提示行也覆盖）
+- 补 `onPointerOut`（只发 out 不发 leave 的环境也能回正）
+- 抬升 `translateZ` 6–30px + 左右上限 22°，"凸显"不再只靠旋转
+
+## 实测（真实鼠标，非合成事件）
+
+| 鼠标位置 | transform |
+|---|---|
+| 左缘 x=740 | `translateZ(26.1px) rotateY(-18.48deg)` |
+| 中间 x=1040 | `translateZ(8.1px) rotateY(2.03deg)` |
+| 右缘 x=1320 | `translateZ(29.1px) rotateY(21.23deg)` |
+
+## TDD 验收标准（数字写进测试）
+
+`hero-unified.test.tsx > 悬浮效果达标`：右缘 ≥15°、transform 里必须有 `translateZ`、离开 1s 内 |deg| < 1。先红（当时只有 15.58° 没有抬升）后绿。

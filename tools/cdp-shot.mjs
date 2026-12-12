@@ -125,6 +125,14 @@ if (CLICK_AT) {
   }
 }
 
+// 真实鼠标移动（CDP 级），用来验证 hover 态而不是合成事件
+const MOUSE = flag("mouse", null);
+if (MOUSE) {
+  const [mx, my] = MOUSE.split(",").map(Number);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: mx, y: my, buttons: 0 });
+  await sleep(500);
+}
+
 let evalOut = null;
 let evalErr = null;
 if (EVAL) {

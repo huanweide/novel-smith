@@ -10,7 +10,7 @@
  */
 
 /** 左右倾倒的上限（度）：再大就不像面板，像翻牌 */
-export const MAX_TILT_DEG = 18;
+export const MAX_TILT_DEG = 22;
 /** 上下俯仰的上限（度）：比左右小，避免正面看着变形 */
 export const MAX_PITCH_DEG = 10;
 

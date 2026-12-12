@@ -102,6 +102,8 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
   const raf = useRef<number | null>(null);
   const [label, setLabel] = useState("居中");
   const [hot, setHot] = useState(false);
+  /** 抬升量：悬浮时整块朝观察者浮起，离开归零（"凸显"的真正来源） */
+  const lift = useRef(0);
 
   // 丝滑的关键：指针只改"目标姿态"，真正的角度每帧向目标插值（临界阻尼感的 0.16），
   // 指针再快也不会跳格；离开时目标归零，同一个循环把它慢慢推回去。
@@ -110,9 +112,12 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
     const t = target.current;
     c.deg += (t.deg - c.deg) * 0.16;
     c.pitch += (t.pitch - c.pitch) * 0.16;
+    const targetLift = t.deg === 0 && t.pitch === 0 ? 0 : 6 + (Math.abs(t.deg) / MAX_TILT_DEG) * 24;
+    lift.current += (targetLift - lift.current) * 0.16;
     const el = cardRef.current;
     if (el) {
-      el.style.transform = `rotateY(${c.deg.toFixed(2)}deg) rotateX(${c.pitch.toFixed(2)}deg)`;
+      // 顺序很重要：先抬升再旋转，抬升量才不会被旋转带偏
+      el.style.transform = `translateZ(${lift.current.toFixed(1)}px) rotateY(${c.deg.toFixed(2)}deg) rotateX(${c.pitch.toFixed(2)}deg)`;
       el.style.setProperty("--yb-tilt", (Math.abs(c.deg) / MAX_TILT_DEG).toFixed(3));
     }
     const settled = Math.abs(t.deg - c.deg) < 0.04 && Math.abs(t.pitch - c.pitch) < 0.04;
@@ -132,21 +137,34 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
 
   useEffect(() => () => { if (raf.current != null) cancelAnimationFrame(raf.current); }, []);
 
-  const follow = (e: React.PointerEvent<HTMLAnchorElement>) => {
+  const follow = (e: React.PointerEvent<HTMLElement>) => {
     const el = cardRef.current;
     if (!el) return;
     if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+    cancelRelease();
     const { deg, pitch } = pointerToTilt(e.clientX, e.clientY, el.getBoundingClientRect());
     target.current = { deg, pitch };
     setLabel(tiltLabel({ deg: Math.round(deg), pitch: Math.round(pitch) }));
     kick();
   };
 
+  const releaseTimer = useRef<number | null>(null);
   const release = () => {
-    target.current = resetTilt();
     setHot(false);
-    kick();
+    if (releaseTimer.current != null) return;
+    releaseTimer.current = window.setTimeout(() => {
+      releaseTimer.current = null;
+      target.current = resetTilt();
+      kick();
+    }, 120);
   };
+  const cancelRelease = () => {
+    if (releaseTimer.current != null) {
+      window.clearTimeout(releaseTimer.current);
+      releaseTimer.current = null;
+    }
+  };
+  useEffect(() => () => { if (releaseTimer.current != null) window.clearTimeout(releaseTimer.current); }, []);
 
   const title = book?.title ?? "诡秘之主 · 同人";
   const chapters = book?.chapters ?? 43;
@@ -156,7 +174,12 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
   const href = book?.href ?? "/explore";
 
   return (
-    <div className={`yb-float${hot ? " is-hovering" : ""}`}>
+    <div
+      className={`yb-float${hot ? " is-hovering" : ""}`}
+      onPointerMove={follow}
+      onPointerEnter={(e) => { cancelRelease(); setHot(true); follow(e); }}
+      onPointerLeave={release}
+    >
       <Link
         ref={cardRef as unknown as React.Ref<HTMLAnchorElement>}
         href={href}
@@ -164,6 +187,12 @@ export function LoomTerminal({ book }: { book?: LoomBook }) {
         onPointerEnter={(e) => { setHot(true); follow(e); }}
         onPointerMove={follow}
         onPointerLeave={release}
+        onPointerOut={(e) => {
+          // 有的环境只发 pointerout、不发 pointerleave（jsdom / 部分 WebView）：
+          // 指针真的离开本卡（relatedTarget 不在卡内）时也要回正
+          const next = e.relatedTarget as Node | null;
+          if (!next || !e.currentTarget.contains(next)) release();
+        }}
         aria-label={`${title}，${label}。移到哪边往哪边倒，点开继续写`}
       >
         <div className="yb-dial" aria-hidden="true">

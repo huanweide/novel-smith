@@ -82,6 +82,27 @@ describe("首页 Hero：一套结构，所有主题共用", () => {
     expect(term.getAttribute("aria-label")).toMatch(/居中|倾倒/);
   });
 
+  it("悬浮效果达标：右缘 ≥15°、有 3D 抬升、离开 1s 内回正", async () => {
+    render(<HomeHero />);
+    const term = screen.getByRole("link", { name: /诡秘之主/ });
+    term.getBoundingClientRect = () =>
+      ({ left: 100, top: 200, width: 640, height: 300, right: 740, bottom: 500, x: 100, y: 200, toJSON: () => ({}) }) as DOMRect;
+
+    fireEvent(term, new MouseEvent("pointerenter", { clientX: 700, clientY: 350, bubbles: true }));
+    fireEvent(term, new MouseEvent("pointermove", { clientX: 700, clientY: 350, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 600));
+
+    const deg = Number(/rotateY\((-?[\d.]+)deg\)/.exec(term.style.transform)?.[1] ?? 0);
+    expect(deg).toBeGreaterThanOrEqual(15);
+    // 抬升：向观察者方向浮起，阴影随之加深（这是"凸显"的来源）
+    expect(term.style.transform).toMatch(/translateZ\([1-9]/);
+
+    fireEvent(term, new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+    await new Promise((r) => setTimeout(r, 1000));
+    const back = Number(/rotateY\((-?[\d.]+)deg\)/.exec(term.style.transform)?.[1] ?? 99);
+    expect(Math.abs(back)).toBeLessThan(1);
+  });
+
   it("没有第二套 Hero 的残留", () => {
     const { container } = render(<HomeHero />);
     expect(container.querySelector(".nf-hero-legacy")).toBeNull();
