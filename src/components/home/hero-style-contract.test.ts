@@ -32,6 +32,14 @@ describe("Hero 样式：一套令牌，零主题分叉", () => {
     expect(block).not.toMatch(/rgba?\(\s*\d/);
   });
 
+  it("悬浮与 3D 靠 CSS，不靠内联写死", () => {
+    const block = heroBlock();
+    // 透视在容器、卡片自己 preserve-3d，绕轴旋转由 JS 的 transform 给（见 terminal-rotation）
+    expect(block).toMatch(/perspective\s*:/);
+    expect(block).toContain("preserve-3d");
+    expect(block).toContain(":hover");
+  });
+
   it("没有第二种皮肤（纸色变体）", () => {
     expect(css).not.toContain(".is-paper");
   });

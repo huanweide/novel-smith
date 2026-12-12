@@ -33,6 +33,16 @@ describe("首页 Hero：一套结构，所有主题共用", () => {
     expect(screen.getByText("走进一个世界")).toBeTruthy();
   });
 
+  it("体量说法体现的是能力，不是流水账", () => {
+    render(<HomeHero />);
+    expect(screen.getByText(/300 万字/)).toBeTruthy();
+    expect(screen.getByText(/100 万字/)).toBeTruthy();
+    expect(screen.getByText(/数十条世界线/)).toBeTruthy();
+    // 数字是滚动增长的（jsdom 无 IO 时同步跑完 rAF），这里钉的是"有这块体量牌"
+    expect(screen.getByText(/累计验证过的长篇体量/)).toBeTruthy();
+    expect(document.querySelector(".yb-stat-num")).toBeTruthy();
+  });
+
   it("没有第二套 Hero 的残留", () => {
     const { container } = render(<HomeHero />);
     expect(container.querySelector(".nf-hero-legacy")).toBeNull();

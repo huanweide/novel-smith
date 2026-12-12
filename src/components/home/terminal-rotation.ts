@@ -40,3 +40,20 @@ export function knobStateLabel(deg: number): string {
 export function resetRotation(): number {
   return 0;
 }
+
+/**
+ * 卡片在 3D 里的姿态（2026-12-12 用户令：拧过去以后整体要"往右旋转倾斜"）。
+ *
+ * 不是平面 rotate：绕 Y 轴转、并带一点绕 X 的俯仰，看起来像立在桌面上被人掰了一下。
+ * 符号约定与 2D 一致——deg > 0 是右转，卡片右缘往屏幕里收。
+ */
+export function card3dTransform(deg: number): string {
+  // 保留两位，避免 0.35 的浮点尾巴（-2.0999999999999996）写进 style
+  const pitch = deg === 0 ? 0 : Math.round(-deg * 35) / 100;
+  return `rotateY(${deg}deg) rotateX(${pitch}deg)`;
+}
+
+/** 拧动时的高亮强度：0 在正中，1 到最右/最左 */
+export function tiltIntensity(deg: number): number {
+  return Math.min(1, Math.abs(deg) / MAX_TILT_DEG);
+}

@@ -1,10 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
-  MAX_TILT_DEG,
   STEP_DEG,
+  MAX_TILT_DEG,
   stepRotation,
   isKnobAtTop,
   knobStateLabel,
+  resetRotation,
+  card3dTransform,
+  tiltIntensity,
 } from "./terminal-rotation";
 
 /**
@@ -39,5 +42,22 @@ describe("terminal rotation", () => {
     expect(knobStateLabel(0)).toBe("旋钮朝上");
     expect(knobStateLabel(-6)).toBe("向左倾斜 6°");
     expect(knobStateLabel(12)).toBe("向右倾斜 12°");
+  });
+});
+
+describe("3D 姿态", () => {
+  it("右转时绕 Y 正向旋转，并带一点俯仰", () => {
+    expect(card3dTransform(6)).toBe("rotateY(6deg) rotateX(-2.1deg)");
+  });
+
+  it("正中时没有倾斜", () => {
+    expect(card3dTransform(0)).toBe("rotateY(0deg) rotateX(0deg)");
+    expect(tiltIntensity(0)).toBe(0);
+  });
+
+  it("强度按角度线性增长，到最右封顶 1", () => {
+    expect(tiltIntensity(18)).toBe(1);
+    expect(tiltIntensity(-18)).toBe(1);
+    expect(tiltIntensity(6)).toBeCloseTo(1 / 3, 5);
   });
 });

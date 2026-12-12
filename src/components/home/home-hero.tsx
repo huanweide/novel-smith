@@ -87,7 +87,7 @@ export function HomeHero() {
             <br />
             <Chars text="再决定写成书，" delay={600} step={28} />
             <br />
-            <span className="yb-grad-text">
+            <span className="yb-grad-text yb-glow3d">
               <Chars text="还是走进去" delay={840} step={28} />
             </span>
             <Chars text="。" delay={1100} step={28} />
@@ -109,11 +109,19 @@ export function HomeHero() {
           </div>
 
           <div className="yb-trust yb-rise" style={{ animationDelay: "660ms" }}>
-            <span><b><CountUp to={1248} duration={1600} /></b> 万字已生成</span>
+            <span>供验证 <b>300 万字</b>长篇小说写作</span>
             <span className="yb-sep" aria-hidden="true">·</span>
-            <span><b><CountUp to={32} duration={1400} /></b> 条世界线</span>
+            <span><b>100 万字</b>长篇小说整理</span>
             <span className="yb-sep" aria-hidden="true">·</span>
-            <span>数据只存在你自己的库里</span>
+            <span>数十条世界线</span>
+          </div>
+
+          {/* 2000 万字：数字从 0 升上来，字身带蓝光与 3D 叠影（渲染后逐层上叠） */}
+          <div className="yb-hero-stat yb-rise" style={{ animationDelay: "820ms" }}>
+            <span className="yb-stat-num yb-glow3d">
+              <CountUp to={2000} duration={2200} suffix=" 万字" />
+            </span>
+            <span className="yb-stat-label">累计验证过的长篇体量 · 单本最长 32 条世界线</span>
           </div>
         </div>
 

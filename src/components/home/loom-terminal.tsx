@@ -13,10 +13,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  card3dTransform,
   isKnobAtTop,
   knobStateLabel,
   resetRotation,
   stepRotation,
+  tiltIntensity,
 } from "./terminal-rotation";
 
 /** 数字增长：滚到视野内再跑；reduced-motion 直接给终值 */
@@ -96,8 +98,11 @@ export function LoomTerminal() {
       onDoubleClick={() => setTilt(resetRotation())}
     >
       <div
-        className="yb-term"
-        style={{ transform: `rotate(${tilt}deg)` }}
+        className={`yb-term${hovered ? " is-hot" : ""}`}
+        style={{
+          transform: card3dTransform(tilt),
+          ["--yb-tilt" as string]: String(tiltIntensity(tilt)),
+        }}
         data-tilt={tilt}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();

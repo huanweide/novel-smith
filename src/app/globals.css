@@ -15,6 +15,7 @@
    原模板用 next/font/google 拉 Geist / JetBrains Mono，需联网；
    改为系统字体栈后，任意环境均可构建，中文站以 PingFang SC / Microsoft YaHei 回退。 */
 :root {
+  --nv-glow:        #4F7FB8;
   --font-geist-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
   --font-geist-mono: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, "Courier New", monospace;
   --font-jetbrains: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, "Courier New", monospace;
@@ -56,7 +57,7 @@
   --color-danger-soft: var(--nv-danger-soft);
   --color-warning: var(--nv-warning);
   --color-warning-soft: var(--nv-warning-soft);
-  --color-info: var(--nv-info);
+  --color-info: var(--nv-glow);
   --color-info-soft: var(--nv-info-soft);
   --color-accent: var(--nv-accent);
   --color-accent-foreground: var(--accent-foreground);
@@ -2836,7 +2837,7 @@ html.theme-dracula {
 }
 .mem-tier-s { background: color-mix(in oklch, var(--nv-creative) 16%, transparent); color: var(--nv-creative); }
 .mem-tier-a { background: color-mix(in oklch, var(--nv-primary) 16%, transparent); color: var(--nv-primary); }
-.mem-tier-b { background: color-mix(in oklch, var(--nv-info) 16%, transparent); color: var(--nv-info); }
+.mem-tier-b { background: color-mix(in oklch, var(--nv-glow) 16%, transparent); color: var(--nv-glow); }
 .mem-tier-c { background: var(--nv-surface-3); color: var(--nv-text-muted); }
 
 /* 阅读模式 .reader-scope：让字号调节真正生效。
@@ -6933,6 +6934,8 @@ select.zm-topctl { max-width: 220px; text-overflow: ellipsis; }
    html.theme-xuan，不改组件、不改其它主题。
    ════════════════════════════════════════════════════════════════════════════ */
 html.theme-xuan {
+  /* 叠字的三维光晕：纸面上用钢蓝，纯青会发绿 */
+  --nv-glow:        #3E6FA8;
   /* —— 语义令牌（对比度实测：正文 13.2:1 / 次 8.3 / 三级 6.2 / muted 5.3，全 ≥AA）—— */
   --nv-void:          #F2EAD9;
   --nv-abyss:         #F7F1E4;
@@ -8606,6 +8609,8 @@ html [data-game-theme="paper"] textarea::placeholder {
    深海军蓝底 + 紫(#8b5cf6)→青(#06b6d4) 单一道光；卡片 #1e293b，1px #334155，圆角 12。
    ═══════════════════════════════════════════ */
 html.theme-yunbi {
+  /* 叠字的三维光晕：夜色里用青，跟 accent 同族 */
+  --nv-glow:        #22d3ee;
   color-scheme: dark;
 
   --nv-void:        #020617;
@@ -8827,6 +8832,9 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   width: 100%;
   max-width: 560px;
   padding-top: 62px;
+  /* 透视放在容器上，卡片只负责绕轴转：hover 与旋转因此是两个独立图层 */
+  perspective: 1200px;
+  perspective-origin: 50% 40%;
   will-change: transform;
   animation: ybFloat 18s ease-in-out infinite alternate;
 }
@@ -8864,11 +8872,36 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   background: var(--nv-surface-2);
   box-shadow: 0 40px 80px -54px var(--nv-veil);
   cursor: pointer;
+  transform-style: preserve-3d;
   transform-origin: 50% 0;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+  transition:
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease,
+    box-shadow 0.35s ease,
+    filter 0.35s ease;
 }
 .yb-term:focus-visible { outline: 2px solid var(--nv-accent); outline-offset: 3px; }
-.yb-term:hover { border-color: var(--nv-accent); }
+
+/* 悬浮：整块亮起来（边框、外发光、内部顶光），拧得越偏，光越集中 */
+.yb-term:hover,
+.yb-term.is-hot {
+  border-color: var(--nv-accent);
+  filter: brightness(1.04) saturate(1.06);
+  box-shadow:
+    0 0 0 1px var(--nv-accent),
+    0 0 34px -6px color-mix(in srgb, var(--nv-accent) 55%, transparent),
+    0 44px 90px -50px var(--nv-veil),
+    inset 0 1px 0 color-mix(in srgb, var(--nv-on-primary) 16%, transparent);
+}
+.yb-term::after {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120% 80% at 50% -20%, color-mix(in srgb, var(--nv-accent) 22%, transparent), transparent 62%);
+  opacity: calc(var(--yb-tilt, 0) * 0.9);
+  transition: opacity 0.35s ease;
+}
 
 .yb-term-bar {
   display: flex; align-items: center; gap: 6px;
@@ -8935,6 +8968,39 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 .yb-door-go { margin-top: auto; font-size: 12.5px; color: var(--nv-accent); font-weight: 600; }
 
 /* ── 六大能力 ── */
+.yb-line-drop { opacity: 0; animation: ybLineFall 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes ybLineFall {
+  from { opacity: 0; transform: translateY(-22px); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+
+.yb-glow3d {
+  position: relative;
+  display: inline-block;
+  text-shadow:
+    0 1px 0 color-mix(in srgb, var(--nv-glow) 30%, transparent),
+    0 2px 0 color-mix(in srgb, var(--nv-glow) 22%, transparent),
+    0 3px 0 color-mix(in srgb, var(--nv-glow) 14%, transparent),
+    0 0 18px color-mix(in srgb, var(--nv-glow) 45%, transparent),
+    0 0 44px color-mix(in srgb, var(--nv-glow) 30%, transparent);
+  transform: translateZ(0);
+}
+
+.yb-hero-stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; margin-top: 28px; }
+.yb-stat-num {
+  font-size: clamp(30px, 3.4vw, 46px);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--nv-text-primary);
+  animation: ybStackRise 1.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.yb-stat-label { font-size: 12.5px; color: var(--nv-text-muted); }
+@keyframes ybStackRise {
+  0% { opacity: 0; transform: translateY(30px); filter: blur(8px); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: none; filter: blur(0); }
+}
+
 .yb-why {
   position: relative;
   max-width: 1400px; margin: 0 auto; padding: 8px 40px 56px;
@@ -8956,7 +9022,12 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 .yb-char { display: inline-block; opacity: 0; animation: ybChar 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 
 @keyframes ybRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@keyframes ybChar { from { opacity: 0; transform: translateY(18px) rotate(2deg); } to { opacity: 1; transform: none; } }
+/* 逐字从上方落下：破纸、落定，带一点模糊收干净 */
+@keyframes ybChar {
+  from { opacity: 0; transform: translateY(-28px) rotateX(28deg) scale(1.04); filter: blur(5px); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
 @keyframes ybFloat { from { transform: translateY(-6px); } to { transform: translateY(6px); } }
 @keyframes ybPop { from { opacity: 0; transform: translateY(6px) scale(0.96); } to { opacity: 1; transform: none; } }
 

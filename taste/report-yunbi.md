@@ -253,3 +253,17 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 - 同一份结构，两套主题只是换令牌：`taste/_after/u2-xuan.png`（宣纸朱墨）与 `taste/_after/u2-yunbi.png`（云笔星夜）
 - `tsc` clean；全量 **5163 passed / 7 skipped**
 - 官网截图重生成为新结构：`docs/site/screenshots/home.png`
+
+
+---
+
+# 第七轮：悬浮 / 3D / 落字 / 体量（2026-12-12 16:59）
+
+- 终端：容器 `perspective: 1200px`，卡片 `rotateY(deg) rotateX(-deg*0.35)`（card3dTransform 纯函数 + 单测）；
+  悬浮 `.yb-term:hover / .is-hot` 亮边框 + 外发光 + 内顶光；`--yb-tilt` 控制顶光浓度。
+- 标题：`ybChar` 改成从上方 −28px、rotateX(28deg)、blur(5px) 落下，28ms/字。
+- 体量：改成「供验证 300 万字长篇小说写作 · 100 万字长篇小说整理 · 数十条世界线」，
+  下方新增 2000 万字叠升牌（CountUp 从 0 起，ybStackRise 1.8s）。
+- 蓝光：新增 `--nv-glow`（纸面钢蓝 #3E6FA8 / 夜色青 #22d3ee），`.yb-glow3d` 三层错位影 + 两层光晕。
+- 实测：点卡片右侧 → data-tilt=6，computed transform 是 matrix3d（真的绕 Y 转了 6°、绕 X 了 −2.1°）。
+- 规格文档：docs/specs/2026-12-12-hero-motion-spec.md；全量 5168 passed。
