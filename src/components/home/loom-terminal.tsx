@@ -45,7 +45,12 @@ export function CountUp({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // 老浏览器 / 测试环境可能没有 matchMedia 与 IntersectionObserver：
+    // 拿不到就按「不降级、直接跑」处理，不能让首页因为统计数字崩掉
+    const mq = typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    const reduce = mq?.matches ?? false;
     if (reduce) { setN(to); return; }
     const run = () => {
       if (started.current) return;
@@ -59,6 +64,7 @@ export function CountUp({
       requestAnimationFrame(tick);
     };
     if (start) { run(); return; }
+    if (typeof IntersectionObserver !== "function") { run(); return; }
     const io = new IntersectionObserver(
       (entries) => entries.forEach((e) => e.isIntersecting && run()),
       { threshold: 0.35 }
@@ -75,7 +81,7 @@ export function CountUp({
   );
 }
 
-export function LoomTerminal({ variant = "night" }: { variant?: "night" | "paper" }) {
+export function LoomTerminal() {
   const [tilt, setTilt] = useState(0);
   const [hovered, setHovered] = useState(false);
   const top = isKnobAtTop(tilt);
@@ -90,7 +96,7 @@ export function LoomTerminal({ variant = "night" }: { variant?: "night" | "paper
       onDoubleClick={() => setTilt(resetRotation())}
     >
       <div
-        className={`yb-term${variant === "paper" ? " is-paper" : ""}`}
+        className="yb-term"
         style={{ transform: `rotate(${tilt}deg)` }}
         data-tilt={tilt}
         onClick={(e) => {

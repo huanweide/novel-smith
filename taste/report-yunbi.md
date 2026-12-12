@@ -227,3 +227,29 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 - `tsc --noEmit` clean；`vitest run src/components/home` 4 passed；全量见提交说明
 - 截图：`taste/_after/final-xuan.png`（宣纸朱墨 + 右栏终端）、`final-yunbi.png`（深色版）
 - 构建成功，3001 由计划任务重启（PID 30812）
+
+
+---
+
+# 第六轮：不是两套，是一套（2026-12-12 16:47）
+
+用户否掉了上一轮的做法，原话：「不是一个孤立的渲染结构，整体是一个风格的产物」「不需要做成两套，也不用给每一个前端去做适配」。
+
+## 做了什么（先红后绿）
+
+1. **删掉第二套 Hero**：`home-dashboard.tsx` 里原来的「两道门」section 整段删除，`yunbi-hero.tsx` 也删除；
+   两扇门（写成一本书 / 走进一个世界）并进唯一的 `home-hero.tsx`。
+2. **CSS 只剩一份**：`.yb-*` 全部改写成令牌驱动（`--nv-primary`/`--nv-accent`/`--nv-surface-*`/`--nv-border-*`/`--nv-veil`…），
+   删掉 `html.theme-yunbi .yb-hero` 这种按主题分叉的选择器，也删掉 `.yb-term.is-paper` 这份「纸色皮肤」。
+3. **终端不再有 variant**：`LoomTerminal` 一个形态，配色由主题令牌决定。
+4. **TDD 三条守卫**（先红后绿）：
+   - `hero-unified.test.tsx`：只有一个 h1、终端在位、两条路入口没丢、没有 `.nf-hero-legacy` 残留；
+   - `hero-style-contract.test.ts`：Hero 段落里不许出现 `html.theme-*`、不许出现 hex/rgba 写死颜色、不许有 `.is-paper`；
+   - `mode-doors.test.ts` 第①组改读 `home-hero.tsx`，钉住「两扇门共用同一套皮肤」。
+5. 顺手修掉真问题：`CountUp` 在无 matchMedia / 无 IntersectionObserver 的环境会抛错（测试直接炸出），现已降级处理。
+
+## 结果
+
+- 同一份结构，两套主题只是换令牌：`taste/_after/u2-xuan.png`（宣纸朱墨）与 `taste/_after/u2-yunbi.png`（云笔星夜）
+- `tsc` clean；全量 **5163 passed / 7 skipped**
+- 官网截图重生成为新结构：`docs/site/screenshots/home.png`

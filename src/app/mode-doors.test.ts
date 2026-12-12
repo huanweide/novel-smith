@@ -14,24 +14,28 @@ const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 
 describe("① 首页第一屏就是岔路口", () => {
   const home = read("src/app/home-dashboard.tsx");
+  // 2026-12-12 用户令「不需要做成两套」：两道门并进唯一的 HomeHero，
+  // 结构与配色不再按主题分叉，所以门的定义搬到了 home-hero.tsx。
+  const hero = read("src/components/home/home-hero.tsx");
 
   it("两道门都在，且各自说清产出", () => {
-    expect(home).toContain("写成一本书");
-    expect(home).toContain("走进一个世界");
-    expect(home).toContain('href="/explore"');
-    expect(home).toContain('href="/gamesaga"');
+    expect(hero).toContain("写成一本书");
+    expect(hero).toContain("走进一个世界");
+    expect(hero).toContain('href: "/explore"');
+    expect(hero).toContain('href: "/gamesaga"');
+    expect(home).toContain("<HomeHero />");
   });
 
-  it("游戏门套的是游戏侧皮肤（不是同一个模子换个颜色）", () => {
-    // 2026-12-02 翻面：首页游戏门卡不再挂游戏作用域皮肤（曾写死 --zm-paper 纸底，
-    // 深色主题下是一块白补丁）——改跟全局主题变量
-    expect(home).not.toContain('data-game-theme="paper"');
-    expect(home).not.toContain("--zm-paper");
-    expect(home).toContain("bg-[var(--nv-surface-2)]");
+  it("游戏门用的就是同一套皮肤（同一个组件、同一套令牌）", () => {
+    expect(hero).not.toContain('data-game-theme="paper"');
+    expect(hero).not.toContain("--zm-paper");
+    // 两扇门共用一个 className，不许再给其中一扇套另一套模子
+    expect(hero).toContain('className="yb-door"');
   });
 
   it("没有第二处选模式的区块（同一页让人选两遍等于没说清）", () => {
     expect(home).not.toContain('id="modes"');
+    expect(home).not.toContain("nf-hero-legacy");
   });
 });
 

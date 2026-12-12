@@ -1,17 +1,22 @@
 "use client";
 
 /**
- * 云笔星夜 · Hero（theme-yunbi 专属）
+ * 首页 Hero —— 全站唯一一套（2026-12-12 用户令）。
  *
- * 左边文案逐字落下，右边是抽出来的 <LoomTerminal />（悬浮 + 可拧 + 数字增长），
- * 下方是照参考站排的「六大核心能力」。旧主题仍走原来的两道门 Hero。
+ * 之前是两套：深色主题一套「云笔星夜」、旧主题一套「两道门」，还额外做了
+ * 纸色变体给终端换皮。用户否定得很准：那不是同一个渲染结构，
+ * 是「一个孤立的渲染结构」拼在别人的风格上。
+ *
+ * 现在只有这一份：颜色一律来自 --nv-* 令牌，主题只负责换令牌，
+ * 结构、层级、动效、位置完全不分支。悬浮、逐字落下、可拧终端
+ * 在任何主题下都是同一套 CSS。
  */
 
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { CountUp, LoomTerminal } from "./loom-terminal";
 
-/** 逐字出现 */
+/** 逐字落下 */
 function Chars({ text, delay, step }: { text: string; delay: number; step: number }) {
   return (
     <>
@@ -24,7 +29,37 @@ function Chars({ text, delay, step }: { text: string; delay: number; step: numbe
   );
 }
 
-/** 六大核心能力：照参考站「六大核心 AI 写作能力」的文本设计与排布 */
+/** 两条路：并进 Hero，取代原来另起一段的「两道门」 */
+const DOORS: {
+  href: string;
+  icon: IconName;
+  title: string;
+  kicker: string;
+  desc: string;
+  items: string[];
+  go: string;
+}[] = [
+  {
+    href: "/explore",
+    icon: "book",
+    title: "写成一本书",
+    kicker: "01 · NOVEL",
+    desc: "世界观、主角、冲突、势力、地图 —— 先聊透，再动笔。",
+    items: ["章纲 · 先立结构", "正文 · 逐章推进", "成稿 · EPUB / DOCX"],
+    go: "开始写 →",
+  },
+  {
+    href: "/gamesaga",
+    icon: "gamepad",
+    title: "走进一个世界",
+    kicker: "02 · GAME",
+    desc: "同一份人物与势力，换成第一人称的后果：你走进去，它就真的发生。",
+    items: ["地图 · 分区嵌套", "传音 · 关系网传开", "后果 · 由正文落笔"],
+    go: "选一个世界 →",
+  },
+];
+
+/** 六大核心能力 */
 const ABILITIES: { icon: IconName; title: string; desc: string; metric: string }[] = [
   { icon: "pencil", title: "AI 智能续写", desc: "基于你的文风与设定，接着往下写，不断人物语气。", metric: "单次 300 字" },
   { icon: "users", title: "AI 角色生成", desc: "外貌、性格、背景、关系网，一键生成能用的档案。", metric: "6 位在场" },
@@ -34,9 +69,9 @@ const ABILITIES: { icon: IconName; title: string; desc: string; metric: string }
   { icon: "shield", title: "一致性审核", desc: "人称、时间线、势力关系跨章核对，漂移提交前拦住。", metric: "99.2% 一致" },
 ];
 
-export function YunbiHero() {
+export function HomeHero() {
   return (
-    <section className="yb-hero" aria-label="云笔星夜 · 欢迎">
+    <section className="yb-hero" aria-label="欢迎">
       <div className="yb-glow" aria-hidden="true" />
       <div className="yb-grid" aria-hidden="true" />
 
@@ -48,14 +83,14 @@ export function YunbiHero() {
           </span>
 
           <h1 className="yb-title yb-rise" style={{ animationDelay: "120ms" }}>
-            <Chars text="先造一个世界，" delay={260} step={30} />
+            <Chars text="先造一个世界，" delay={260} step={28} />
             <br />
-            <Chars text="再决定写成书，" delay={620} step={30} />
+            <Chars text="再决定写成书，" delay={600} step={28} />
             <br />
             <span className="yb-grad-text">
-              <Chars text="还是走进去" delay={860} step={30} />
+              <Chars text="还是走进去" delay={840} step={28} />
             </span>
-            <Chars text="。" delay={1120} step={30} />
+            <Chars text="。" delay={1100} step={28} />
           </h1>
 
           <p className="yb-sub yb-rise" style={{ animationDelay: "420ms" }}>
@@ -87,13 +122,27 @@ export function YunbiHero() {
         </div>
       </div>
 
-      {/* 六大核心能力：一排三个、两排 */}
+      <div className="yb-doors yb-rise" style={{ animationDelay: "720ms" }} aria-label="两条路">
+        {DOORS.map((d) => (
+          <Link key={d.title} href={d.href} className="yb-door">
+            <span className="yb-door-top">
+              <span className="yb-door-ico"><Icon name={d.icon} size={17} /></span>
+              <span className="yb-door-title">{d.title}</span>
+              <span className="yb-door-kicker">{d.kicker}</span>
+            </span>
+            <span className="yb-door-desc">{d.desc}</span>
+            <span className="yb-door-list">
+              {d.items.map((it) => <span key={it}>{it}</span>)}
+            </span>
+            <span className="yb-door-go">{d.go}</span>
+          </Link>
+        ))}
+      </div>
+
       <div className="yb-why">
         {ABILITIES.map((a, i) => (
-          <div className="yb-why-item yb-rise" key={a.title} style={{ animationDelay: `${760 + i * 70}ms` }}>
-            <span className="yb-why-ico">
-              <Icon name={a.icon} size={18} />
-            </span>
+          <div className="yb-why-item yb-rise" key={a.title} style={{ animationDelay: `${820 + i * 60}ms` }}>
+            <span className="yb-why-ico"><Icon name={a.icon} size={17} /></span>
             <span className="yb-why-title">{a.title}</span>
             <span className="yb-why-desc">{a.desc}</span>
             <span className="yb-why-metric">{a.metric}</span>
@@ -104,4 +153,4 @@ export function YunbiHero() {
   );
 }
 
-export default YunbiHero;
+export default HomeHero;

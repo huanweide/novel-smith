@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+import { describe, it, expect } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { HomeHero } from "./home-hero";
+
+/**
+ * 首页 Hero 的唯一结构（2026-12-12 用户令）：
+ * 「不是一个孤立的渲染结构，整体是一个风格的产物」——不许再做两套，
+ * 也不许给每个主题各配一份。
+ *
+ * 钉死的不变量：
+ *   1) 全站只有一套 Hero，且只有它一个 h1；
+ *   2) 终端在那个位置上，两颗门的入口文字仍在（删旧布局不能顺手删功能）；
+ *   3) 组件不接受 theme 参数——配色必须来自主题令牌，而不是分支。
+ */
+describe("首页 Hero：一套结构，所有主题共用", () => {
+  it("只有一个 h1，且标题是那三行", () => {
+    const { container } = render(<HomeHero />);
+    const h1 = container.querySelectorAll("h1");
+    expect(h1).toHaveLength(1);
+    expect(h1[0].textContent).toContain("先造一个世界");
+    expect(h1[0].textContent).toContain("还是走进去");
+  });
+
+  it("终端在位（可拧的那块）", () => {
+    render(<HomeHero />);
+    expect(screen.getByRole("button", { name: /终端面板/ })).toBeTruthy();
+  });
+
+  it("两条路的入口没丢", () => {
+    render(<HomeHero />);
+    expect(screen.getByText("写成一本书")).toBeTruthy();
+    expect(screen.getByText("走进一个世界")).toBeTruthy();
+  });
+
+  it("没有第二套 Hero 的残留", () => {
+    const { container } = render(<HomeHero />);
+    expect(container.querySelector(".nf-hero-legacy")).toBeNull();
+  });
+});

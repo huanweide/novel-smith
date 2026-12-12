@@ -18,7 +18,7 @@ import { NovelImportLauncher } from "@/components/import/NovelImportLauncher";
 import { Modal } from "@/components/ui/Modal";
 import { ImportDialog } from "@/components/workspace/ImportDialog";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
-import { YunbiHero } from "@/components/home/yunbi-hero";
+import { HomeHero } from "@/components/home/home-hero";
 import { LoomTerminal } from "@/components/home/loom-terminal";
 
 // ─── 类型 ────────────────────────────────────────────────────
@@ -113,11 +113,6 @@ function TypeIn({
   );
 }
 
-/**
- * Hero 右侧的「世界样本卡」（2026-12-05 用户令：
- * 空白处放一块契合的 UI，文字与图案渐进出现；整卡是最近世界的快捷入口）。
- * 有存档就用真实书名 / 章节 / 世界线数；没有就摆一份示例，不显示空状态。
- */
 function WorldSampleCard({
   pulse,
   href,
@@ -439,158 +434,8 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
         </div>
       </header>
 
-      {/* ── Hero：一个世界，两道门 ──
-          以前这里是「构建你的小说宇宙」+ 三个小说 CTA，游戏模式要往下滚 600px 才见到一张等价小卡，
-          没进来的人根本发现不了还有第二种玩法（用户原话：别人都没进来，就完全发现不了）。
-          现在第一屏就是岔路口：左门是作者的活（重结构、可回头改），右门是玩家的活（重此刻、立刻能动手），
-          两门材质也不同——游戏门直接套纸本朱墨皮肤，免得进去之后突然变脸。 */}
-      <YunbiHero />
-
-      <section aria-label="欢迎" className="nf-hero-legacy relative z-10 overflow-hidden border-b border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-1)] to-transparent">
-        <div className="relative mx-auto max-w-[1600px] px-8 py-16 md:py-24">
-          {/* 两栏（2026-12-05 用户令「空白处放一块契合的 UI」：
-              左是声明，右是世界样本卡；窄屏回落单列，卡排在门后）。 */}
-          <div className="grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_392px] lg:gap-16">
-          <div className="min-w-0">
-          <div className="nf-hero-rise inline-flex items-center gap-2 mb-7 px-4 py-1.5 rounded-full border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] text-[13px] text-[var(--nv-text-tertiary)]" style={{ animationDelay: "0ms" }}>
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--nv-accent)] glow-dot" /> AI 驱动的世界构建引擎
-          </div>
-          {/* 标题逐字落下（2026-12-05 用户令「刷新之后文字会一点点落下」）：
-              一个字一枚 span，像说书人把这句话一个字一个字放到纸上。 */}
-          <h2 aria-label="先造一个世界，再决定写成书，还是走进去。" className="nf-hero-title max-w-5xl text-5xl md:text-7xl font-bold tracking-tight text-foreground leading-[1.26]">
-            <TypeIn text="先造一个世界，" delay={180} step={28} />
-            <br className="hidden md:block" />
-            <TypeIn text="再决定" delay={520} step={28} />
-            <TypeIn text="写成书" delay={660} step={28} className="text-gradient" />
-            <TypeIn text="，" delay={760} step={28} />
-            <br className="hidden md:block" />
-            <TypeIn text="还是" delay={860} step={28} />
-            <TypeIn text="走进去。" delay={960} step={28} className="text-gradient" />
-          </h2>
-          <p
-            className="nf-hero-rise nf-hero-sub mt-8 max-w-3xl text-[21px] leading-[1.95] md:text-[23px]"
-            style={{ animationDelay: "240ms", fontFamily: "var(--zm-song, serif)" }}
-          >
-            <TypeIn
-              text="同一份人物、势力与力量体系。"
-              delay={520}
-              step={15}
-            />
-            <br className="hidden md:block" />
-            <TypeIn
-              text="写成书，是章纲与正文；走进去，是第一人称的后果。"
-              delay={760}
-              step={13}
-            />
-          </p>
-
-          <div className="nf-hero-rise mt-7 grid gap-4 md:grid-cols-2" style={{ animationDelay: "360ms" }}>
-            {/* 左门 · 写成一本书：作者站在世界外面，管结构 */}
-            <Link
-              href="/explore"
-              className="group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-1)] p-7 transition-all hover:border-[var(--nv-primary)]/50 hover:bg-[var(--nv-surface-2)]"
-            >
-              <span className="flex items-center gap-2.5">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--nv-primary)]/12 text-[var(--nv-primary)]">
-                  <Icon name="book" size={21} />
-                </span>
-                <span className="text-xl font-semibold text-[var(--nv-text-primary)]">写成一本书</span>
-                <span className="ml-auto font-mono text-[11px] tracking-[0.14em] text-[var(--nv-text-muted)]">01 · 小说模式</span>
-              </span>
-              <span className="mt-4 block text-[15px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                世界观、主角、冲突、势力、地图——先聊透，再动笔。
-              </span>
-              {/* 目录式清单：作者关心的是结构，所以这里摆的是流程，不是场景 */}
-              <span className="mt-4 block flex-1 space-y-2 border-l border-[var(--nv-border-2)] pl-4 text-sm leading-relaxed text-[var(--nv-text-secondary)]">
-                <span className="block">章纲 · 先立结构</span>
-                <span className="block">正文 · 逐章推进</span>
-                <span className="block">成稿 · 审查后导出 EPUB / DOCX</span>
-              </span>
-              <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--nv-primary)]">
-                开始写 <Icon name="arrowRight" size={13} className="transition-[translate] group-hover:translate-x-0.5" />
-              </span>
-            </Link>
-
-            {/* 右门 · 走进一个世界：玩家站在世界里面，管此刻。
-                背景跟主题变量（2026-12-02 修复：曾写死 纸色底，
-                深色主题下这块是一张突兀的白补丁，浅字落在上面几乎看不见） */}
-            <div className="nf-hover-lift rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] hover:border-[var(--nv-creative)]/50">
-              <Link href="/gamesaga" className="group flex h-full flex-col p-7">
-                <span className="flex items-center gap-2.5">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--nv-creative)]/15 text-[var(--nv-creative)]">
-                    <Icon name="gamepad" size={21} />
-                  </span>
-                  <span className="text-xl font-semibold text-[var(--nv-text-primary)]">走进一个世界</span>
-                  <span className="ml-auto font-mono text-[11px] tracking-[0.14em] text-[var(--nv-text-muted)]">02 · 游戏模式</span>
-                </span>
-                {/* 一句第一人称的话比任何说明都快：一眼看出这不是写作工具 */}
-                <span
-                  className="mt-4 block border-l-2 border-[var(--nv-creative)]/45 pl-4 text-base leading-relaxed text-[var(--nv-text-secondary)]"
-                  style={{ fontFamily: "var(--zm-kai)" }}
-                >
-                  {sagaPulse
-                    ? `你上次停在《${sagaPulse.title}》${sagaPulse.chapter > 0 ? `第 ${sagaPulse.chapter} 章` : "还没开场"}${sagaPulse.playAs ? `，你扮演${sagaPulse.playAs}` : ""}。`
-                    : "「你站在乱葬岗旁，药铺的灯还亮着——掌柜的把账本推过来，等你写下名字。」"}
-                </span>
-                <span className="mt-4 block flex-1 text-[15px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                  {sagaPulse
-                    ? `${sagaPulse.count} 条世界线在等你；也可以新开一个世界。`
-                    : "先把规则、势力、你扮演谁聊清楚，再进去。"}
-                </span>
-                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--nv-creative)]">
-                  {sagaPulse ? "接着玩" : "现在就进去"}
-                  <Icon name="arrowRight" size={13} className="transition-[translate] group-hover:translate-x-0.5" />
-                </span>
-              </Link>
-            </div>
-          </div>
-
-          {/* 次级入口：有稿子的人、想学结构的人——都归到小说这一边，不占门的位子 */}
-          <div className="nf-hero-rise mt-5 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-sm text-[var(--nv-text-tertiary)]" style={{ animationDelay: "440ms" }}>
-            <span>有旧稿？</span>
-            <button
-              onClick={() => setNovelImportOpen(true)}
-              className="inline-flex items-center gap-1 font-medium text-[var(--nv-accent)] hover:underline"
-            >
-              <Icon name="upload" size={12} /> 导入续写
-            </button>
-            <span className="text-[var(--nv-text-muted)]" aria-hidden="true">·</span>
-            <Link href="/dissect" className="inline-flex items-center gap-1 font-medium text-[var(--nv-text-secondary)] hover:text-[var(--nv-text-primary)]">
-              <Icon name="book" size={12} /> 拆书看结构
-            </Link>
-          </div>
-
-          {/* v3.1.135 零门槛试用引导：仅在 AI 未配置时出现，命中流失风险最高的访客 */}
-          {llmReady === false && (
-            <Link
-              href="/detector"
-              className="nf-hero-rise mt-8 flex flex-col gap-3 rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-4 transition-colors hover:border-[var(--nv-accent)] sm:flex-row sm:items-center sm:gap-4"
-              style={{ animationDelay: "480ms" }}
-            >
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--nv-accent-soft)] text-[var(--nv-accent)]">
-                <Icon name="shield" size={17} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-[var(--nv-text-primary)]">
-                  还没配 AI Key？先试这个 —— 完全不需要 Key
-                </span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-[var(--nv-text-tertiary)]">
-                  粘贴一段文字，30 秒看出它有多像 AI 写的。纯本地规则引擎：不联网、不上传、零成本。
-                </span>
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--nv-accent)]">
-                立即试用 <Icon name="arrowRight" size={13} />
-              </span>
-            </Link>
-          )}
-          </div>
-
-          {/* 旧版这里是「世界线已就绪」静态卡；现在换成同一块可拧终端，
-              让「宣纸朱墨」等主题也能玩到悬浮与数字增长（2026-12-12 用户要求）。 */}
-          <LoomTerminal variant="paper" />
-          </div>
-        </div>
-      </section>
+            {/* 单一 Hero：结构、动效、位置不随主题变化，主题只换令牌 */}
+      <HomeHero />
 
       {/* 模式选择已经并进 Hero 的两道门——同一页摆两处选模式，等于让人选两遍。 */}
 
