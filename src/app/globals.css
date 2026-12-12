@@ -8773,7 +8773,7 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   margin: 0 auto;
   padding: 84px 40px 40px;
   display: grid;
-  grid-template-columns: minmax(0, 560px) 560px;
+  grid-template-columns: minmax(0, 540px) 640px;
   justify-content: center;
   gap: 40px;
   align-items: center;
@@ -8830,8 +8830,8 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 .yb-float {
   position: relative;
   width: 100%;
-  max-width: 560px;
-  padding-top: 62px;
+  max-width: 640px;
+  padding-top: 64px;
   /* 透视放在容器上，卡片只负责绕轴转：hover 与旋转因此是两个独立图层 */
   perspective: 1200px;
   perspective-origin: 50% 40%;
@@ -8876,7 +8876,7 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   transform-style: preserve-3d;
   transform-origin: 50% 0;
   transition:
-    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.16s linear,
     border-color 0.25s ease,
     box-shadow 0.35s ease,
     filter 0.35s ease;
@@ -8906,7 +8906,7 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 
 .yb-term-bar {
   display: flex; align-items: center; gap: 6px;
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--nv-border-1);
   background: var(--nv-surface-1);
 }
@@ -8917,8 +8917,14 @@ html.theme-yunbi .nf-card-glow { position: relative; }
 .yb-term-path { margin-left: 8px; font-size: 11.5px; color: var(--nv-text-muted); font-family: ui-monospace, monospace; }
 .yb-term-tilt { margin-left: auto; font-size: 11px; color: var(--nv-accent); font-family: ui-monospace, monospace; }
 
-.yb-term-body { padding: 18px 16px 14px; }
+.yb-term-body { padding: 22px 22px 18px; }
 .yb-line { display: flex; gap: 8px; margin: 0 0 10px; font-size: 14px; line-height: 1.7; color: var(--nv-text-secondary); }
+
+/* 最近在写的那本书：书名是这张卡的主语，字要比 meta 大一档 */
+.yb-book-title { margin: 2px 0 8px; font-size: 20px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; color: var(--nv-text-primary); }
+.yb-book-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 14px; font-size: 12.5px; color: var(--nv-text-muted); }
+.yb-book-meta b { color: var(--nv-text-secondary); font-weight: 650; font-variant-numeric: tabular-nums; }
+.yb-dot-sep { color: var(--nv-border-3); }
 .yb-line-dim { color: var(--nv-text-tertiary); }
 .yb-caret { color: var(--nv-accent); }
 
@@ -8931,7 +8937,7 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   font-size: 11.5px; color: var(--nv-text-muted);
   opacity: 0; animation: ybPop 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-.yb-chip b { color: var(--nv-text-primary); font-size: 15px; font-weight: 700; }
+.yb-chip b { color: var(--nv-text-primary); font-size: 16px; font-weight: 700; }
 
 .yb-bars { display: grid; gap: 6px; margin-bottom: 14px; }
 .yb-bars span { display: block; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--nv-primary), var(--nv-accent)); opacity: 0.5; }

@@ -14,7 +14,7 @@
 
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/ui/icons";
-import { CountUp, LoomTerminal } from "./loom-terminal";
+import { CountUp, LoomTerminal, type LoomBook } from "./loom-terminal";
 
 /** 逐字落下 */
 function Chars({ text, delay, step }: { text: string; delay: number; step: number }) {
@@ -69,7 +69,7 @@ const ABILITIES: { icon: IconName; title: string; desc: string; metric: string }
   { icon: "shield", title: "一致性审核", desc: "人称、时间线、势力关系跨章核对，漂移提交前拦住。", metric: "99.2% 一致" },
 ];
 
-export function HomeHero() {
+export function HomeHero({ recent }: { recent?: LoomBook }) {
   return (
     <section className="yb-hero" aria-label="欢迎">
       <div className="yb-glow" aria-hidden="true" />
@@ -126,7 +126,7 @@ export function HomeHero() {
         </div>
 
         <div className="yb-stage">
-          <LoomTerminal />
+          <LoomTerminal book={recent} />
         </div>
       </div>
 

@@ -282,3 +282,17 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 - CSS：`.is-hovering` 不再暂停漂浮（只把周期放慢到 22s），倾倒与漂浮两层独立。
 - 真机取证：`pointermove` 到右缘 → `matrix3d(0.959…,-0.283…)`（16.46°），aria 同步；到左缘 → `rotateY(-16.46deg)`。
 - 测试：7 条纯函数用例 + 1 条交互用例（jsdom 用带坐标的 MouseEvent 派发 pointermove，断言 16.2° 与回正）。
+
+
+---
+
+# 第九轮：卡片放大、插值跟随、显示最近在写的那本书（2026-12-12 17:33）
+
+- 尺寸：右列 560 → 640，卡内 padding 22px，书名 20px，芯片数字 16px。
+- 丝滑：姿态不再每帧 setState，而是 refs + rAF 每帧向目标插值（系数 0.16），
+  CSS transform 过渡压到 0.16s linear；指针再快也不跳格，离开时同一个循环推回 0。
+- 内容：接后端——home-dashboard 从 initialProjects（SSR 取数）里挑 updatedAt 最新的一本，
+  书名 / 章数（storyNodes）/ 人物数 / 世界设定数 / 相对时间，整张卡是 <Link href="/workspace/{id}">。
+  没有项目时退回示例并指向 /explore。
+- 实测（CDP）：href=/workspace/50651e0d…，title=《歪打正着…》，meta=42 章 · 36 位人物 · 61 条世界设定，宽 640。
+- 测试：hero-unified 7 条（含"最近的书 + 点击跳转"与"无项目回退"），全量 5169。

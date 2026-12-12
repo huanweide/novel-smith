@@ -12,13 +12,12 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   MAX_TILT_DEG,
-  card3dTransform,
   pointerToTilt,
   resetTilt,
   tiltLabel,
-  type Tilt,
 } from "./terminal-rotation";
 
 /** 数字增长：滚到视野内再跑；reduced-motion 直接给终值 */
@@ -83,70 +82,120 @@ export function CountUp({
   );
 }
 
-export function LoomTerminal({ label = "终端面板" }: { label?: string }) {
-  const [tilt, setTilt] = useState<Tilt>(resetTilt());
-  const [hovering, setHovering] = useState(false);
-  const cardRef = useRef<HTMLDivElement | null>(null);
+export interface LoomBook {
+  /** 书名（最近在写的这本） */
+  title: string;
+  /** 章节/节点数 */
+  chapters: number;
+  characters: number;
+  lore: number;
+  /** "3 分钟前" 这类相对时间 */
+  updatedLabel: string;
+  /** 点整张卡去哪（继续写） */
+  href: string;
+}
 
-  // 指针在卡片内的位置连续决定姿态：右半边往右倒、上半边往后仰。
-  // 不用任何点击——用户的两次要求都是「悬浮到哪儿就倒哪儿」。
-  const follow = (e: React.PointerEvent<HTMLDivElement>) => {
+export function LoomTerminal({ book }: { book?: LoomBook }) {
+  const cardRef = useRef<HTMLAnchorElement | null>(null);
+  const target = useRef({ deg: 0, pitch: 0 });
+  const current = useRef({ deg: 0, pitch: 0 });
+  const raf = useRef<number | null>(null);
+  const [label, setLabel] = useState("居中");
+  const [hot, setHot] = useState(false);
+
+  // 丝滑的关键：指针只改"目标姿态"，真正的角度每帧向目标插值（临界阻尼感的 0.16），
+  // 指针再快也不会跳格；离开时目标归零，同一个循环把它慢慢推回去。
+  const tick = useCallback(() => {
+    const c = current.current;
+    const t = target.current;
+    c.deg += (t.deg - c.deg) * 0.16;
+    c.pitch += (t.pitch - c.pitch) * 0.16;
+    const el = cardRef.current;
+    if (el) {
+      el.style.transform = `rotateY(${c.deg.toFixed(2)}deg) rotateX(${c.pitch.toFixed(2)}deg)`;
+      el.style.setProperty("--yb-tilt", (Math.abs(c.deg) / MAX_TILT_DEG).toFixed(3));
+    }
+    const settled = Math.abs(t.deg - c.deg) < 0.04 && Math.abs(t.pitch - c.pitch) < 0.04;
+    if (settled) {
+      c.deg = t.deg;
+      c.pitch = t.pitch;
+      raf.current = null;
+      setLabel(tiltLabel({ deg: Math.round(t.deg), pitch: Math.round(t.pitch) }));
+      return;
+    }
+    raf.current = requestAnimationFrame(tick);
+  }, []);
+
+  const kick = useCallback(() => {
+    if (raf.current == null) raf.current = requestAnimationFrame(tick);
+  }, [tick]);
+
+  useEffect(() => () => { if (raf.current != null) cancelAnimationFrame(raf.current); }, []);
+
+  const follow = (e: React.PointerEvent<HTMLAnchorElement>) => {
     const el = cardRef.current;
     if (!el) return;
-    // 有些环境（jsdom、部分旧 WebView）的 PointerEvent 不带坐标：拿不到就不动，
-    // 不能让姿态变成 rotateY(NaNdeg)
     if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
-    setTilt(pointerToTilt(e.clientX, e.clientY, el.getBoundingClientRect()));
+    const { deg, pitch } = pointerToTilt(e.clientX, e.clientY, el.getBoundingClientRect());
+    target.current = { deg, pitch };
+    setLabel(tiltLabel({ deg: Math.round(deg), pitch: Math.round(pitch) }));
+    kick();
   };
 
-  const intensity = Math.abs(tilt.deg) / MAX_TILT_DEG;
+  const release = () => {
+    target.current = resetTilt();
+    setHot(false);
+    kick();
+  };
+
+  const title = book?.title ?? "诡秘之主 · 同人";
+  const chapters = book?.chapters ?? 43;
+  const characters = book?.characters ?? 6;
+  const lore = book?.lore ?? 99;
+  const updated = book?.updatedLabel ?? "刚刚";
+  const href = book?.href ?? "/explore";
 
   return (
-    <div className={`yb-float${hovering ? " is-hovering" : ""}`}>
-      <div
-        ref={cardRef}
-        className={`yb-term${hovering ? " is-hot" : ""}`}
-        style={{
-          transform: card3dTransform(tilt),
-          ["--yb-tilt" as string]: intensity.toFixed(3),
-        }}
-        onPointerEnter={(e) => { setHovering(true); follow(e); }}
+    <div className={`yb-float${hot ? " is-hovering" : ""}`}>
+      <Link
+        ref={cardRef as unknown as React.Ref<HTMLAnchorElement>}
+        href={href}
+        className={`yb-term${hot ? " is-hot" : ""}`}
+        onPointerEnter={(e) => { setHot(true); follow(e); }}
         onPointerMove={follow}
-        onPointerLeave={() => { setHovering(false); setTilt(resetTilt()); }}
-        role="img"
-        aria-label={`${label}，${tiltLabel(tilt)}。鼠标移到哪边就往哪边倒，移开自动回正`}
+        onPointerLeave={release}
+        aria-label={`${title}，${label}。移到哪边往哪边倒，点开继续写`}
       >
-        {/* 旋钮只是装饰：没有任何点击交互，姿态完全由指针位置决定 */}
         <div className="yb-dial" aria-hidden="true">
-          <span className="yb-knob" style={{ transform: `rotate(${tilt.deg}deg)` }}>
+          <span className="yb-knob" style={{ transform: "rotate(0deg)" }}>
             <span className="yb-knob-mark" />
           </span>
         </div>
 
         <div className="yb-term-bar">
           <i /><i /><i />
-          <span className="yb-term-path">chapter · 第 43 章</span>
-          <span className="yb-term-tilt">{`${tilt.deg > 0 ? "+" : ""}${tilt.deg.toFixed(0)}°`}</span>
+          <span className="yb-term-path">最近在写 · {updated}</span>
+          <span className="yb-term-tilt">{label.replace("悬浮中，", "").replace("居中", "居中")}</span>
         </div>
 
         <div className="yb-term-body">
-          <p className="yb-line">
-            <span className="yb-caret" aria-hidden="true">›</span>
-            他把账本推过来，笔尖在纸上停了一瞬。
-          </p>
-          <p className="yb-line yb-line-dim">
-            <span className="yb-caret" aria-hidden="true">›</span>
-            「名字。」掌柜说。
+          <p className="yb-book-title">{title}</p>
+          <p className="yb-book-meta">
+            <span><b>{chapters}</b> 章</span>
+            <span className="yb-dot-sep" aria-hidden="true">·</span>
+            <span><b>{characters}</b> 位人物</span>
+            <span className="yb-dot-sep" aria-hidden="true">·</span>
+            <span><b>{lore}</b> 条世界设定</span>
           </p>
 
           <div className="yb-chips">
-            <span className="yb-chip" style={{ animationDelay: "900ms" }}>
+            <span className="yb-chip" style={{ animationDelay: "160ms" }}>
               <b><CountUp to={312} duration={1000} start /></b> 本轮字数
             </span>
-            <span className="yb-chip" style={{ animationDelay: "1050ms" }}>
+            <span className="yb-chip" style={{ animationDelay: "280ms" }}>
               <b><CountUp to={6} duration={900} start /></b> 条伏笔
             </span>
-            <span className="yb-chip" style={{ animationDelay: "1200ms" }}>
+            <span className="yb-chip" style={{ animationDelay: "400ms" }}>
               <b><CountUp to={99.2} decimals={1} duration={1300} suffix="%" start /></b> 细节一致
             </span>
           </div>
@@ -158,16 +207,16 @@ export function LoomTerminal({ label = "终端面板" }: { label?: string }) {
           </div>
 
           <div className="yb-term-foot">
-            <span>第 43 章 · 你扮演 克莱恩·莫雷格</span>
-            <span className="yb-term-continue">继续 →</span>
+            <span>接着上次的断点，从这一章继续</span>
+            <span className="yb-term-continue">继续写 →</span>
           </div>
         </div>
-      </div>
+      </Link>
 
       <p className="yb-hint" aria-hidden="true">
         <span>悬浮到哪边就往哪边倒</span>
         <span className="yb-hint-sep">·</span>
-        <span>移开自动回正</span>
+        <span>点开继续写</span>
       </p>
     </div>
   );

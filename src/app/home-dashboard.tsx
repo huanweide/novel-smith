@@ -179,6 +179,20 @@ function WorldSampleCard({
   );
 }
 
+/** 相对时间：首页那张"最近在写"的卡只报一句人话，不摆时间戳 */
+function relativeFromNow(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diff)) return "刚刚";
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return "刚刚";
+  if (min < 60) return `${min} 分钟前`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} 小时前`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day} 天前`;
+  return `${Math.floor(day / 30)} 个月前`;
+}
+
 export default function HomeDashboard({ initialProjects }: { initialProjects?: ProjectSummary[] }) {
   const [hasUpdate, setHasUpdate] = useState(false);
 
@@ -435,7 +449,25 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
       </header>
 
             {/* 单一 Hero：结构、动效、位置不随主题变化，主题只换令牌 */}
-      <HomeHero />
+      <HomeHero
+        recent={
+          initialProjects && initialProjects.length > 0
+            ? (() => {
+                const latest = [...initialProjects].sort(
+                  (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+                )[0];
+                return {
+                  title: latest.name,
+                  chapters: latest._count.storyNodes,
+                  characters: latest._count.characters,
+                  lore: latest._count.lorebookEntries,
+                  updatedLabel: relativeFromNow(latest.updatedAt),
+                  href: `/workspace/${latest.id}`,
+                };
+              })()
+            : undefined
+        }
+      />
 
       {/* 模式选择已经并进 Hero 的两道门——同一页摆两处选模式，等于让人选两遍。 */}
 

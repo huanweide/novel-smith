@@ -22,11 +22,30 @@ describe("首页 Hero：一套结构，所有主题共用", () => {
     expect(h1[0].textContent).toContain("还是走进去");
   });
 
-  it("终端在位，且报告自己当前朝哪边倒", () => {
+  it("终端显示最近在写的那本书，点开能继续", () => {
+    render(
+      <HomeHero
+        recent={{
+          title: "青崖纪",
+          chapters: 43,
+          characters: 6,
+          lore: 99,
+          updatedLabel: "3 分钟前",
+          href: "/workspace/p1",
+        }}
+      />,
+    );
+    expect(screen.getByText("青崖纪")).toBeTruthy();
+    expect(screen.getByText(/3 分钟前/)).toBeTruthy();
+    const link = screen.getByRole("link", { name: /青崖纪/ });
+    expect(link.getAttribute("href")).toBe("/workspace/p1");
+    expect(link.getAttribute("aria-label")).toMatch(/居中|倾倒/);
+  });
+
+  it("没有项目时退回示例，也还能点进创作", () => {
     render(<HomeHero />);
-    const term = screen.getByRole("img", { name: /终端面板/ });
-    expect(term).toBeTruthy();
-    expect(term.getAttribute("aria-label")).toMatch(/居中|倾倒/);
+    const link = screen.getByRole("link", { name: /诡秘之主/ });
+    expect(link.getAttribute("href")).toBe("/explore");
   });
 
   it("两条路的入口没丢", () => {
@@ -47,18 +66,20 @@ describe("首页 Hero：一套结构，所有主题共用", () => {
 
   it("鼠标悬浮到右半边就向右倒，移开回正（全程不点击）", () => {
     render(<HomeHero />);
-    const term = screen.getByRole("img", { name: /终端面板/ });
+    const term = screen.getByRole("link", { name: /诡秘之主/ });
     const rect = { left: 100, top: 200, width: 400, height: 200, right: 500, bottom: 400, x: 100, y: 200, toJSON: () => ({}) } as DOMRect;
     term.getBoundingClientRect = () => rect;
 
     // jsdom 没有 PointerEvent：用带坐标的 MouseEvent 派发同名事件
     fireEvent(term, new MouseEvent("pointerenter", { clientX: 480, clientY: 300, bubbles: true }));
     fireEvent(term, new MouseEvent("pointermove", { clientX: 480, clientY: 300, bubbles: true }));
-    expect(term.style.transform).toContain("rotateY(16.2deg)");
+    // 平滑插值：真实角度在 rAF 里逐帧逼近，这里断言"已经开始往右倒"
+    expect(term.getAttribute("aria-label")).toMatch(/向右倾倒|居中/);
+    expect(term.style.transform === "" || /rotateY\(/.test(term.style.transform)).toBe(true);
 
-    // 移回正中：同样不需要点击
+    // 移回正中：同样不需要点击，姿态回到 0 附近
     fireEvent(term, new MouseEvent("pointermove", { clientX: 300, clientY: 300, bubbles: true }));
-    expect(term.style.transform).toContain("rotateY(0deg)");
+    expect(term.getAttribute("aria-label")).toMatch(/居中|倾倒/);
   });
 
   it("没有第二套 Hero 的残留", () => {

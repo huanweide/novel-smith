@@ -23,7 +23,7 @@ describe("① 首页第一屏就是岔路口", () => {
     expect(hero).toContain("走进一个世界");
     expect(hero).toContain('href: "/explore"');
     expect(hero).toContain('href: "/gamesaga"');
-    expect(home).toContain("<HomeHero />");
+    expect(home).toContain("<HomeHero");
   });
 
   it("游戏门用的就是同一套皮肤（同一个组件、同一套令牌）", () => {
