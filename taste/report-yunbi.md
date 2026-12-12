@@ -1,0 +1,177 @@
+# 云笔星夜 · 前端改造记录
+
+日期：2026-12-12 ｜ 目标站：<https://aixiaoshuojia.cn/> ｜ 被改站：说书人 Storyloom（`C:\Users\Administrator\Projects\novel-smith`，GitHub `huanweide/storyloom-ai`）
+
+## 一、备份（动工前）
+
+- 目录：`_backup/frontend-20261212-1504/`
+- 内容：`src/` 全量副本（1184 文件 / 16.8MB）、`package.json`、`postcss.config.mjs`、`next.config.ts`、`git-status.txt`、`working.patch`（含你原有的后端未提交改动）、`HEAD.txt`
+- 还原：把 `src/` 覆盖回去即可；或 `git checkout -- src`（会连你原来未提交的后端改动一起回滚，谨慎）
+
+## 二、从参考站抽到的东西
+
+首屏是 SPA，无头抓图只有底色，所以数值以它的 `<style>`/`:root` 为准（代码优先于测量）：
+
+| 角色 | 值 |
+|---|---|
+| 页底 / 深面 / 卡片 | `#020617` / `#0f172a` / `#1e293b` |
+| 边线 | `#334155` |
+| 主色 / 辅色 | `#8b5cf6` / `#06b6d4` |
+| 文字 | `#f8fafc` / `#94a3b8` / `#64748b` |
+| 字体 | Noto Sans SC（正文 13–15px）+ 等宽；无衬线标题 |
+| 圆角 | 8–16px 卡片、9999 胶囊 |
+| 手法 | 紫→青渐变只出现在主按钮与标题关键词；阴影是彩色光晕而非灰投影 |
+
+画布：`aixiaoshuojia-cn/index.html`（7 片：Palette / Fonts / Type scale / Signature / Button / Card / Application，`measure.mjs check` 无问题）。
+
+## 三、改了哪些文件
+
+1. `src/app/globals.css`
+   - 新增 `html.theme-yunbi` 令牌块（`--nv-*`、`--background`、`--radius` 等全套映射）
+   - 该主题下 `--zm-song / --zm-kai / --nv-serif` 指向无衬线（参考站没有宋体）
+   - 夜底环境光 `body` 渐变、`.text-gradient` 紫→青、`.btn-primary/.btn-creative` 渐变胶囊
+   - 新增 `.yb-*` Hero 样式与三组关键帧（`ybRise` / `ybChar` / `ybFloat` / `ybPop` / `ybBadgeFloat`），含 `prefers-reduced-motion` 与 390 断点
+2. `src/components/home/yunbi-hero.tsx`（新，客户端组件）
+   - `CountUp`（IntersectionObserver 触发、rAF 递增、reduced-motion 直落终值）
+   - `Chars`（逐字 `animation-delay` 阶梯）
+   - Hero 结构：徽标 / 标题 / 副文 / 双 CTA / 信任行 / 悬浮终端 / 实力带
+3. `src/app/home-dashboard.tsx`
+   - 顶部新增 `<YunbiHero />`；原 Hero `<section>` 加 `nf-hero-legacy` 类（仅在新主题下隐藏）
+4. `src/components/ui/ThemeToggle.tsx` — 主题列表新增「云笔星夜」
+5. `src/app/layout.tsx` — 首屏防闪脚本：`theme-yunbi` 入 ALL、设为 DEFAULT、旧默认「宣纸朱墨」一次性迁移到新主题（`nf-theme-migrated-yunbi` 标记，只迁一次）
+6. `_backup/`、`taste/`（画布、前后截图、对照页）
+
+## 四、三个效果的落点
+
+| 效果 | 实现 | 验证 |
+|---|---|---|
+| 渐进式初置 | `.yb-rise` 阶梯 delay（0/120/420/540/660/760+）+ 标题逐字 `ybChar`（260ms 起，30ms/字） | `document.getAnimations()` 返回 `ybRise@0/@120`、`ybChar@260…1120` 等 20+ 条 |
+| 终端左右悬浮 | `ybFloat`：`translateX ±16px` + `rotate ±0.6°`，18s 往复；徽章反方向 14s | 关键帧在 computed style 中生效；截图看不出位移，需看动图 |
+| 数字弹出 + 增长 | `ybPop`（scale .86→1.04→1）+ `CountUp` rAF；实力带滚动到 35% 触发 | 实测 4 个数字从 0 长到 12,480 / 32 / 6 / 99.2%（tab-nums 不抖宽） |
+
+## 五、验证记录
+
+- `npm run build`（scripts/safe-build.mjs）成功，自动停/起 3001，新 pid 12076
+- 路由：`/` `/explore` `/gamesaga` `/dissect` `/detector` 全 200
+- 主题门控（DOM 实测）：`theme-yunbi` → 新 Hero `block`、旧 Hero `none`；`theme-xuan` → 反过来
+- 截图：`_before/home.png`、`_after/prod-home.png`（1440）、`_after/prod-phone.png`（390）；无 console error
+
+## 六、怎么退回去
+
+- 只换回旧外观：右上角主题菜单选「宣纸朱墨」（旧 Hero 与旧配色原样都在）
+- 连代码一起退：用 `_backup/frontend-20261212-1504/src` 覆盖 `src`，再 `npm run build`
+- 只想撤默认主题：`layout.tsx` 里 `DEFAULT` 改回 `'theme-xuan'`
+
+## 七、已知限制
+
+- 参考站首屏为 SPA，抓图拿不到它的排版，布局是按它的「语言」重排的，不是像素级复刻
+- 悬浮位移在静态截图上看不出来（18s 一个来回），需要看实时页面
+- 数字为演示值（12,480 / 32 / 6 / 99.2%），未接真实统计接口
+
+---
+
+# 第二轮：把终端做成"能拧的"，把四栏做成"敢看的"（2026-12-12 15:00–15:40）
+
+## 1. 参考站到底长什么样（视觉检查结论）
+
+它的首屏是 Vue SPA，无头浏览器里只挂载一个空 `#app`（加载器转圈），截图永远是纯 #020617 底。
+**但它把整页文案写在 `#seo-overlay` 里**，这份 HTML 就是它的信息架构与文本设计：
+
+| 区块 | 内容 | 元素位置 |
+|---|---|---|
+| Hero | h1「云笔AI小说写作助手 - 用AI书写你的传奇故事」+ 一段 sub + CTA「立即免费试用」 | 左文右图，CTA 紧跟 sub |
+| 六大核心 AI 写作能力 | 6 条：AI 智能续写 / AI 角色生成 / AI 大纲规划 / AI 文风润色 / 剧情冲突推演 / 内容安全审核 | 三列两排 |
+| 2000+ 精选模板 | 5 条题材：玄幻仙侠 / 现代言情 / 科幻未来 / 历史穿越 / 悬疑推理 | 横排 |
+| 为什么选择 | 4 条：免费开始 / 专业版强化 / 百万级创作者社区 / 多端同步 | 四栏 |
+
+字体与尺度（取自它的 CSS 与其 Tailwind 产物）：
+`Noto Sans SC`（UI 正文）、`Noto Serif SC`（少处长文）、`ui-monospace`（数字）；
+字号集中在 **10–17px**（10.5 / 11 / 12 / 13 / 14 / 15 / 16 / 17），行高偏大；
+色板是 Tailwind slate（`#020617 / #0f172a / #1e293b / #334155`）+ 紫 `#8b5cf6` + 青 `#06b6d4`；
+圆角 .25–1rem 与 9999 胶囊；阴影基本不用灰投影，用**彩色光晕**。
+
+**为什么它显得好**（不是玄学，是四条可复制的约束）：
+1. 一个强调色 + 一条渐变，只出现在按钮与标题关键词上，其余全是低彩度 slate；
+2. 深底 + 1px 低对比边线做层次，不靠大阴影，页面因此"厚"而不脏；
+3. 字号小、行高松、信息密——像工具，不像海报；
+4. 有"活物"：数字会涨、面板会浮、图标有微光，静态截图之外还有一层时间维度。
+
+## 2. 这一轮改了什么
+
+### 终端：从"一块卡"变成"一台机器"
+- **可拧**：点左半边 −6°、点右半边 +6°，最多 ±18°，双击复位；键盘 ←/→ 也能转，Esc 归零。
+  转动量是纯函数 `stepRotation()`，先写测试再写实现（见下）。
+- **旋钮**：卡片顶上一枚 58px 的金属旋钮，**跟着卡片一起转**（挂在卡片内部、`top:-58px`），
+  转到正上方（±1.5°）时亮起外环 + 紫色外发光；这是"到顶有反馈"，不再是转过去什么都没有。
+- **更大气**：宽度 560（原来 408），标题栏/正文/芯片/进度条/页脚整体放大约 1.25 倍；
+  正文 15px/1.95，数字 18px，圆角 18px。
+- **收掉空隙**：栅格从 `1fr 392px` 改为 `1fr 560px`，间距 64 → 40，左栏文字吃满 720px。
+- **悬浮**：整块 18s 左右漂（±14px）；鼠标移入暂停漂移，方便拧。
+
+### 底部四栏：从"四个黑框数字"变成"六大能力"
+照参考站的「六大核心 AI 写作能力」重排：三列两排、每格 = 图标 + 标题 + 一句解释 + 一个小指标
+（单次 300 字 / 6 位在场 / 章纲·卷纲 / 多文风 / 3 条分支 / 99.2% 一致），
+卡片有 1px 边线、极淡紫光角、hover 提亮。原来那四个孤立数字被并入 Hero 的信任行与终端芯片。
+
+## 3. TDD 过程（真跑过，不是摆拍）
+
+1. 先写 `src/components/home/terminal-rotation.test.ts`：步进 −6/+6、上限 ±18、±1.5° 内算"朝上"、读屏文案。
+2. 跑测试 → **红**：`Cannot find module './terminal-rotation'`。
+3. 实现 `src/components/home/terminal-rotation.ts` → **绿**：4 passed。
+4. 组件接上后跑全量相关测试：`ThemeToggle.test.tsx` 因新增第 6 档主题断言 `toHaveLength(5)` 失败 →
+   改成 6（真实变更，不是凑数）→ 11 passed。
+
+## 4. 验收（实测）
+
+- `npx vitest run src/components/home/terminal-rotation.test.ts src/components/ui/ThemeToggle.test.tsx` → 11 passed
+- `npm run build` 通过，safe-build 借计划任务 `NovelSmith-3001`（RunLevel Highest）重启 3001，新 pid 50980
+- 交互探针（CDP 真实点击右半边）：`{ tilt: "6", knob: "yb-knob", width: 592 }` → 角度、样式类、尺寸都对
+- 截图：`_after/v8-home.png`（默认 0°，旋钮亮环）、`_after/v8-tilt.png`（+6°，旋钮熄灭）、`_after/v8-phone.png`（390 宽）
+- reduced-motion：所有位移/缩放/旋转过渡关闭，数字直落终值
+
+## 5. 踩到的两个坑
+
+- **3001 杀不掉**：`taskkill /F` 报 Access denied —— 它是计划任务 `NovelSmith-3001`（RunLevel Highest）
+  用 `launch-3001.mjs` 起的，父进程提权。正确做法不是硬杀，而是**用 safe-build 触发该任务重启**
+  （launcher 会读 `data/serve-3001.pid` 杀掉自己上一版再起新的）。
+- **参考站抓不到图**：SPA 在无头环境不挂载。改从 `#seo-overlay` 的静态文案 + 样式表取值，
+  并在报告里标明"结构照抄、像素未复刻"。
+
+---
+
+# 第三轮：用数字对准版式（2026-12-12 15:40）
+
+## 校验工具
+
+新增 `tools/visual-audit.mjs`（CDP 起 Chrome → 量几何/排版 → 断言 → 退出码 0/1），
+npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着还行"：
+
+| # | 断言 | 目标 | 实测 |
+|---|---|---|---|
+| 1 | 旋钮中心 X 与卡片中心 X | ±0.5px | **0** |
+| 2 | 旋钮底边与卡片顶边间距 | 0–2px | **−1**（贴住，压边 1px） |
+| 3 | 卡片旋转轴心 = 旋钮中心 | x 一致、y 在顶边 | **280px 0px**（卡片宽 560 的中点） |
+| 4 | 网格列间距 | 40 ±1 | **40** |
+| 5 | 文字真实右缘（Range 量，不是块盒）到卡片 | ≤150px | **137.5** |
+| 6 | 终端宽度 | 540–600 | **560** |
+| 7 | 标题字号 | ≥38px | **66px** |
+| 8 | 副文行高比 | ≥1.7 | **1.9** |
+| 9 | 副文对比度 | ≥4.5 | **7.87** |
+| 10 | 终端正文对比度 | ≥4.5 | **9.85** |
+| 11 | 芯片数字对比度 | ≥4.5 | **10.54** |
+
+**11/11 通过**（1440×900；1280 同样 11/11）。
+
+## 这一轮按数据改了三处
+
+1. **左边"大空隙"是真的**：一开始量块盒得到 232px，量真实文字右缘得到 335px ——
+   文案列 720 宽但最长一行只到 ~425。改法：文案列/终端列各 560、居中、gap 40，
+   副文从 16.5px 提到 18.5px；真实空隙 232 → **137.5**。
+2. **副文断行出现孤字**："…第一人称的后 / 果。" —— 恢复原文案的两句结构，用 `<br>` 显式断行。
+3. **旋转轴心确认**：卡片 `transform-origin: 50% 0`，恰好是旋钮中心（280px, 0），
+   所以拧动时旋钮只自转、卡片像盖子一样在下面摆，二者不会脱开。
+
+## 上线状态
+
+- `npm run build` 通过；safe-build 借计划任务 `NovelSmith-3001`（Highest）重启，3001 已服务新构建
+- 未提交 git：等确认后再 commit / push / 更新 GitHub 与截图

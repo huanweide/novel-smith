@@ -20,6 +20,7 @@ import { Icon, type IconName } from "@/components/ui/icons";
 
 export type ThemeId =
   | "theme-xuan"       // 宣纸朱墨（浅色，默认）
+  | "theme-yunbi"      // 云笔星夜（深色·紫青渐变）
   | "theme-dusk"       // 柔和深夜（深色主力）
   | "theme-inkgold"    // 墨金书房（深色）
   | "theme-github"     // GitHub 晴白（新增浅色）
@@ -43,6 +44,7 @@ export const THEMES: ThemeDef[] = [
   { id: "theme-xuan", name: "宣纸朱墨", desc: "暖纸墨字 · 阅读与写作", icon: "sun", group: "light", swatch: "#F2EAD9", meta: "#F2EAD9" },
   { id: "theme-github", name: "GitHub 晴白", desc: "清爽冷白 · 高对比", icon: "sun", group: "light", swatch: "#FFFFFF", meta: "#F6F8FA" },
   { id: "theme-notion", name: "Notion 文稿", desc: "中性灰白 · 文档密度", icon: "sun", group: "light", swatch: "#F7F7F5", meta: "#F7F7F5" },
+  { id: "theme-yunbi", name: "云笔星夜", desc: "深海军蓝 · 紫青一道光", icon: "moon", group: "dark", swatch: "#020617", meta: "#020617" },
   { id: "theme-dusk", name: "柔和深夜", desc: "深炭灰 · 暖白文字", icon: "moon", group: "dark", swatch: "#15171D", meta: "#15171D" },
   { id: "theme-inkgold", name: "墨金书房", desc: "暖墨黑 · 金朱点缀", icon: "moon", group: "dark", swatch: "#16130E", meta: "#16130E" },
 ];

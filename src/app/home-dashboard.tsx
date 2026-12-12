@@ -18,6 +18,7 @@ import { NovelImportLauncher } from "@/components/import/NovelImportLauncher";
 import { Modal } from "@/components/ui/Modal";
 import { ImportDialog } from "@/components/workspace/ImportDialog";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { YunbiHero } from "@/components/home/yunbi-hero";
 
 // ─── 类型 ────────────────────────────────────────────────────
 // ProjectSummary 统一从 @/lib/projects-service 导入（服务端取数与客户端共用同一份形状定义）。
@@ -442,7 +443,9 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           没进来的人根本发现不了还有第二种玩法（用户原话：别人都没进来，就完全发现不了）。
           现在第一屏就是岔路口：左门是作者的活（重结构、可回头改），右门是玩家的活（重此刻、立刻能动手），
           两门材质也不同——游戏门直接套纸本朱墨皮肤，免得进去之后突然变脸。 */}
-      <section aria-label="欢迎" className="relative z-10 overflow-hidden border-b border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-1)] to-transparent">
+      <YunbiHero />
+
+      <section aria-label="欢迎" className="nf-hero-legacy relative z-10 overflow-hidden border-b border-[var(--nv-border-2)] bg-gradient-to-b from-[var(--nv-surface-1)] to-transparent">
         <div className="relative mx-auto max-w-[1600px] px-8 py-16 md:py-24">
           {/* 两栏（2026-12-05 用户令「空白处放一块契合的 UI」：
               左是声明，右是世界样本卡；窄屏回落单列，卡排在门后）。 */}

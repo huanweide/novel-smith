@@ -75,7 +75,7 @@ describe("v3.1.131 ThemeToggle 菜单脱离容器裁剪", () => {
   it("菜单只含当前保留的 5 档主题（3 浅 + 2 深）", () => {
     render(<ThemeToggle />);
     fireEvent.click(themeButton());
-    expect(menuItems()).toHaveLength(5);
+    expect(menuItems()).toHaveLength(6); // 2026-12-12 新增「云笔星夜」后由 5 档变 6 档
   });
 
   it("旧主题偏好自动映射到保留主题，不会落到无配色状态", async () => {

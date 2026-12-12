@@ -43,13 +43,19 @@ export default function RootLayout({
 /* 首屏前应用主题，避免闪烁（三套浅色 + 两套深色；旧主题自动迁移） */
 (function(){
   try {
-    var ALL = ['theme-xuan','theme-github','theme-notion','theme-dusk','theme-inkgold'];
+    var ALL = ['theme-yunbi','theme-xuan','theme-github','theme-notion','theme-dusk','theme-inkgold'];
     var BASE = ['dark','light'];
     var LIGHT = { 'theme-xuan': 1, 'theme-github': 1, 'theme-notion': 1 };
+    var DEFAULT = 'theme-yunbi';
     var ALIAS = { 'theme-paper': 'theme-xuan', 'theme-doc': 'theme-notion', 'theme-solarized': 'theme-xuan', 'theme-catppuccin': 'theme-dusk', 'theme-dracula': 'theme-dusk', 'theme-nord': 'theme-dusk', 'theme-tokyo': 'theme-dusk', 'theme-gruvbox': 'theme-inkgold', 'theme-azure': 'theme-dusk' };
     var d = document.documentElement;
-    var saved = localStorage.getItem('nf-theme') || 'theme-xuan';
-    var t = ALL.indexOf(saved) >= 0 ? saved : (ALIAS[saved] || 'theme-xuan');
+    var saved = localStorage.getItem('nf-theme') || DEFAULT;
+    // 一次性迁移：旧默认「宣纸朱墨」→ 新默认「云笔星夜」；用户仍可在主题菜单选回任何旧主题
+    if (!localStorage.getItem('nf-theme-migrated-yunbi')) {
+      localStorage.setItem('nf-theme-migrated-yunbi', '1');
+      if (saved === 'theme-xuan') { saved = DEFAULT; localStorage.setItem('nf-theme', DEFAULT); }
+    }
+    var t = ALL.indexOf(saved) >= 0 ? saved : (ALIAS[saved] || DEFAULT);
     // 清掉所有历史 theme-* 类，避免更早版本的残留类与新主题同时生效。
     var oldClasses = d.className.split(/\s+/).filter(function(c){ return c.indexOf('theme-') === 0; });
     for (var q = 0; q < oldClasses.length; q++) d.classList.remove(oldClasses[q]);

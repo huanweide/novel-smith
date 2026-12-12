@@ -185,3 +185,10 @@ node_modules/
 
 # 外部项目调研副本（只读，不进仓）
 .research-repos/
+
+# 设计验收产物：只留规范与报告，截图与备份不入库（本地 76MB）
+taste/_after/
+taste/_before/
+taste/_ref/
+taste/_check/
+_backup/
