@@ -133,6 +133,12 @@ if (EVAL) {
   evalOut = r.result?.value ?? null;
 }
 
+// 需要"先改 localStorage 再刷新"时用：eval 设值 → reload → 等主题脚本跑完 → 截图
+if (has("reload")) {
+  await cdp.send("Page.reload", { ignoreCache: true });
+  await sleep(WAIT + 800);
+}
+
 const shot = await cdp.send("Page.captureScreenshot", {
   format: "png",
   captureBeyondViewport: has("full"),

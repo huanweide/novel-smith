@@ -19,6 +19,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ImportDialog } from "@/components/workspace/ImportDialog";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { YunbiHero } from "@/components/home/yunbi-hero";
+import { LoomTerminal } from "@/components/home/loom-terminal";
 
 // ─── 类型 ────────────────────────────────────────────────────
 // ProjectSummary 统一从 @/lib/projects-service 导入（服务端取数与客户端共用同一份形状定义）。
@@ -584,7 +585,9 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
           )}
           </div>
 
-          <WorldSampleCard pulse={sagaPulse} href={sagaShelf[0] ? `/gamesaga/${sagaShelf[0].id}` : "/gamesaga"} />
+          {/* 旧版这里是「世界线已就绪」静态卡；现在换成同一块可拧终端，
+              让「宣纸朱墨」等主题也能玩到悬浮与数字增长（2026-12-12 用户要求）。 */}
+          <LoomTerminal variant="paper" />
           </div>
         </div>
       </section>

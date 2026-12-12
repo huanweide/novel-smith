@@ -8887,6 +8887,29 @@ html.theme-yunbi .nf-hero-legacy { display: none; }
   transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease, border-color 0.3s ease;
   transform-origin: 50% 0;
 }
+/* 纸色主题（宣纸朱墨等）里的同一块终端：颜色跟着主题令牌走，不硬编码夜色 */
+.yb-term.is-paper {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.55));
+  border-color: var(--nv-border-2);
+  box-shadow: 0 40px 80px -54px rgba(60, 48, 30, 0.55);
+}
+.yb-term.is-paper .yb-line { color: var(--nv-text-secondary); }
+.yb-term.is-paper .yb-line-dim { color: var(--nv-text-tertiary); }
+.yb-term.is-paper .yb-caret { color: var(--nv-accent); }
+.yb-term.is-paper .yb-chip { background: var(--nv-surface-1); border-color: var(--nv-border-2); }
+.yb-term.is-paper .yb-chip b { color: var(--nv-text-primary); }
+.yb-term.is-paper .yb-term-bar { background: rgba(255, 255, 255, 0.4); }
+.yb-term.is-paper .yb-term-path { color: var(--nv-text-tertiary); }
+.yb-term.is-paper .yb-term-tilt { color: var(--nv-accent); border-color: var(--nv-accent-soft); background: var(--nv-accent-soft); }
+.yb-term.is-paper .yb-bars span { background: linear-gradient(90deg, var(--nv-accent), var(--nv-primary)); opacity: 0.45; }
+.yb-term.is-paper .yb-term-foot { color: var(--nv-text-muted); border-top-color: var(--nv-border-1); }
+.yb-term.is-paper .yb-term-continue { color: var(--nv-accent); }
+.yb-term.is-paper .yb-knob {
+  background: radial-gradient(circle at 34% 28%, #fff, transparent 46%), linear-gradient(160deg, #efe5d2, #cbbca1 70%);
+  border-color: var(--nv-border-3);
+}
+.yb-term.is-paper .yb-knob-mark { background: linear-gradient(180deg, var(--nv-accent), var(--nv-primary)); }
+
 .yb-term:hover { border-color: rgba(139, 92, 246, 0.45); }
 .yb-term:focus-visible { outline: 2px solid #a78bfa; outline-offset: 4px; }
 
@@ -8932,6 +8955,9 @@ html.theme-yunbi .nf-hero-legacy { display: none; }
   font-size: 12px; color: var(--nv-text-muted);
 }
 .yb-term-continue { color: #a78bfa; font-weight: 600; }
+
+.nf-hero-legacy .yb-float { padding-top: 54px; }
+.nf-hero-legacy .yb-term { cursor: pointer; }
 
 .yb-hint {
   display: flex; justify-content: center; gap: 8px;

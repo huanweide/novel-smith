@@ -204,3 +204,26 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 - `docs/site`：纸感朱砂 → 深海军蓝 + 紫青渐变（导航胶囊、卡片、收尾块、数字带），版本号 3.5.13
 - 截图：`screenshots/home.png` 换新（云笔星夜首页），新增 `home-tilt.png`（+6° 倾斜态），`explore.png` 换成深色探讨页
 - `demo/public` 静态预览：令牌整体换深色，门卡/气泡/输入框/悬停色修回可读
+
+---
+
+# 第五轮：把终端放回「世界线已就绪」那个位置（2026-12-12 16:35）
+
+## 用户看到的是旧首页，不是没同步
+
+他们的浏览器停在 **宣纸朱墨**（顶栏主题胶囊就是「宣纸朱墨」），而新 Hero 当时只在 **云笔星夜** 主题下显示
+（`html.theme-yunbi .yb-hero`），`theme-xuan` 下走的是原来的两道门 —— 所以看不到悬浮与逐字。
+
+## 改法：终端抽成组件，两套布局共用
+
+- 新增 `src/components/home/loom-terminal.tsx`：`LoomTerminal`（悬浮 + 可拧 + 数字增长）+ 共享 `CountUp`
+- 云笔星夜 Hero 改用它（`<LoomTerminal />`）
+- **宣纸朱墨等旧主题的右栏**：原来那块静态「世界线已就绪」卡 → `<LoomTerminal variant="paper" />`
+  （奶油卡片、黄铜旋钮、朱砂进度条，颜色全部走主题令牌，不硬编码夜色）
+- 撤销了「强制把用户主题切到云笔星夜」的 v2 迁移：尊重用户已选主题，想看深色版从主题菜单切
+
+## 验证
+
+- `tsc --noEmit` clean；`vitest run src/components/home` 4 passed；全量见提交说明
+- 截图：`taste/_after/final-xuan.png`（宣纸朱墨 + 右栏终端）、`final-yunbi.png`（深色版）
+- 构建成功，3001 由计划任务重启（PID 30812）

@@ -3,82 +3,13 @@
 /**
  * 云笔星夜 · Hero（theme-yunbi 专属）
  *
- * 动效三件：
- *   1) 渐进式初置：徽标 → 标题逐字 → 副文 → 按钮 → 终端 → 底部四栏，逐级淡入上浮
- *   2) 终端悬浮 + 可拧：整块 18s 左右漂；点左半边向左拧 6°、点右半边向右拧 6°（最多 ±18°）
- *      顶上的旋钮转到"正上方"时会亮起一圈悬浮光，提示"归位"
- *   3) 数字弹出后增长：chip 先弹一下，再 0→终值递增；底部四栏滚到 35% 才起跑
- *
- * 只在 html.theme-yunbi 下显示；其余主题仍走原来的「两道门」Hero。
+ * 左边文案逐字落下，右边是抽出来的 <LoomTerminal />（悬浮 + 可拧 + 数字增长），
+ * 下方是照参考站排的「六大核心能力」。旧主题仍走原来的两道门 Hero。
  */
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@/components/ui/icons";
-import {
-  isKnobAtTop,
-  knobStateLabel,
-  resetRotation,
-  stepRotation,
-  MAX_TILT_DEG,
-} from "./terminal-rotation";
-
-/** 数字增长：滚到视野内再跑；reduced-motion 直接给终值 */
-function CountUp({
-  to,
-  duration = 1100,
-  decimals = 0,
-  suffix = "",
-  start = false,
-}: {
-  to: number;
-  duration?: number;
-  decimals?: number;
-  suffix?: string;
-  /** 外部已确认可见时直接从 0 起跑（chip 用）；否则交给 IntersectionObserver */
-  start?: boolean;
-}) {
-  const [n, setN] = useState(0);
-  const ref = useRef<HTMLSpanElement | null>(null);
-  const started = useRef(false);
-
-  useEffect(() => {
-    started.current = false;
-    setN(0);
-  }, [to]);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) { setN(to); return; }
-    const run = () => {
-      if (started.current) return;
-      started.current = true;
-      const t0 = performance.now();
-      const tick = (t: number) => {
-        const k = Math.min(1, (t - t0) / duration);
-        setN(to * (1 - Math.pow(1 - k, 3)));
-        if (k < 1) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    };
-    if (start) { run(); return; }
-    const io = new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && run()),
-      { threshold: 0.35 }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [to, duration, start]);
-
-  return (
-    <span ref={ref} className="tabular-nums">
-      {decimals > 0 ? n.toFixed(decimals) : Math.round(n).toLocaleString("zh-CN")}
-      {suffix}
-    </span>
-  );
-}
+import { CountUp, LoomTerminal } from "./loom-terminal";
 
 /** 逐字出现 */
 function Chars({ text, delay, step }: { text: string; delay: number; step: number }) {
@@ -104,12 +35,6 @@ const ABILITIES: { icon: IconName; title: string; desc: string; metric: string }
 ];
 
 export function YunbiHero() {
-  const [tilt, setTilt] = useState(0);
-  const [hovered, setHovered] = useState(false);
-  const top = isKnobAtTop(tilt);
-
-  const turn = useCallback((dir: "left" | "right") => setTilt((v) => stepRotation(v, dir)), []);
-
   return (
     <section className="yb-hero" aria-label="云笔星夜 · 欢迎">
       <div className="yb-glow" aria-hidden="true" />
@@ -158,103 +83,11 @@ export function YunbiHero() {
         </div>
 
         <div className="yb-stage">
-          <div
-            className={`yb-float${hovered ? " is-hover" : ""}`}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
-            onDoubleClick={() => setTilt(resetRotation())}
-          >
-            <div
-              className="yb-term"
-              style={{ transform: `rotate(${tilt}deg)` }}
-              data-tilt={tilt}
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                turn(e.clientX < r.left + r.width / 2 ? "left" : "right");
-              }}
-              role="button"
-              tabIndex={0}
-              aria-label={`终端面板，${knobStateLabel(tilt)}。点左半边向左转，点右半边向右转`}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowLeft") { e.preventDefault(); turn("left"); }
-                if (e.key === "ArrowRight") { e.preventDefault(); turn("right"); }
-              }}
-            >
-              {/* 旋钮：跟着卡片一起转；转到正上方（0°）时亮环 */}
-              <div className="yb-dial" style={{ transform: `translateX(-50%) rotate(${tilt}deg)` }}>
-              <button
-                type="button"
-                className={`yb-knob${top ? " is-top" : ""}`}
-                aria-label={`旋钮：${knobStateLabel(tilt)}。点左边向左转，点右边向右转，双击复位`}
-                title={`${knobStateLabel(tilt)} · 双击复位`}
-                onPointerDown={(e) => {
-                  const r = e.currentTarget.parentElement?.getBoundingClientRect();
-                  if (!r) return;
-                  turn(e.clientX < r.left + r.width / 2 ? "left" : "right");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowLeft") { e.preventDefault(); turn("left"); }
-                  if (e.key === "ArrowRight") { e.preventDefault(); turn("right"); }
-                  if (e.key === "Escape") { e.preventDefault(); setTilt(resetRotation()); }
-                }}
-              >
-                <span className="yb-knob-mark" aria-hidden="true" />
-              </button>
-              </div>
-
-              <div className="yb-term-bar">
-                <i /><i /><i />
-                <span className="yb-term-path">chapter · 第 43 章</span>
-                <span className="yb-term-tilt">{`${tilt > 0 ? "+" : ""}${tilt}°`}</span>
-              </div>
-
-              <div className="yb-term-body">
-                <p className="yb-line">
-                  <span className="yb-caret" aria-hidden="true">›</span>
-                  他把账本推过来，笔尖在纸上停了一瞬。
-                </p>
-                <p className="yb-line yb-line-dim">
-                  <span className="yb-caret" aria-hidden="true">›</span>
-                  「名字。」掌柜说。
-                </p>
-
-                <div className="yb-chips">
-                  <span className="yb-chip" style={{ animationDelay: "900ms" }}>
-                    <b><CountUp to={312} duration={1000} start /></b> 本轮字数
-                  </span>
-                  <span className="yb-chip" style={{ animationDelay: "1050ms" }}>
-                    <b><CountUp to={6} duration={900} start /></b> 条伏笔
-                  </span>
-                  <span className="yb-chip" style={{ animationDelay: "1200ms" }}>
-                    <b><CountUp to={99.2} decimals={1} duration={1300} suffix="%" start /></b> 细节一致
-                  </span>
-                </div>
-
-                <div className="yb-bars" aria-hidden="true">
-                  <span style={{ width: "72%" }} />
-                  <span style={{ width: "46%" }} />
-                  <span style={{ width: "88%" }} />
-                </div>
-
-                <div className="yb-term-foot">
-                  <span>第 43 章 · 你扮演 克莱恩·莫雷格</span>
-                  <span className="yb-term-continue">继续 →</span>
-                </div>
-              </div>
-            </div>
-
-            <p className="yb-hint" aria-hidden="true">
-              <span>← 点左边转</span>
-              <span className="yb-hint-sep">·</span>
-              <span>点右边转 →</span>
-              <span className="yb-hint-sep">·</span>
-              <span>双击复位</span>
-            </p>
-          </div>
+          <LoomTerminal />
         </div>
       </div>
 
-      {/* 六大核心能力：一排三个、两排；每格有图标、标题、一句解释和一个小指标 */}
+      {/* 六大核心能力：一排三个、两排 */}
       <div className="yb-why">
         {ABILITIES.map((a, i) => (
           <div className="yb-why-item yb-rise" key={a.title} style={{ animationDelay: `${760 + i * 70}ms` }}>
