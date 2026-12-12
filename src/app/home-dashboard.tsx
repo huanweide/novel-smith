@@ -730,29 +730,34 @@ export default function HomeDashboard({ initialProjects }: { initialProjects?: P
                 ))}
               </div>
             ) : (
-              /* 游戏页签：卡片风格与小说书架一致（不用 observer 动画——切页签直接可见，不再有空格子） */
-              <div className="nf-bookshelf grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {sagaShelf.map((g) => (
-                  <Link
-                    key={g.id}
-                    href={`/gamesaga/${g.id}`}
-                    className="nf-hover-lift group flex flex-col rounded-2xl border border-[var(--nv-border-2)] bg-[var(--nv-surface-2)] p-5"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Icon name="gamepad" size={14} className="shrink-0 text-[var(--nv-creative)]" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--nv-text-primary)]">{g.title}</span>
-                      <span className="font-mono text-[10px] text-[var(--nv-text-muted)]">{g.chapterCount || 0} 章</span>
-                    </span>
-                    <span className="mt-2 text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
-                      {g.playAsName ? `你扮演${g.playAsName}` : "还没落角色"} · 点开接着玩
-                    </span>
-                  </Link>
-                ))}
-                {sagaShelf.length === 0 && (
-                  <div className="col-span-full rounded-2xl border border-dashed border-[var(--nv-border-2)] p-10 text-center text-xs text-[var(--nv-text-muted)]">
-                    还没有游戏世界——从探讨模式聊完设定点「以这本书开一局」，或在游戏门一句话开局
-                  </div>
-                )}
+              /* 游戏页签：与小说书架同一套「立着的书」外观（同一份 3D 规则） */
+              <div className="nf-bookshelf">
+                <div className="nf-shelf-row">
+                  {sagaShelf.map((g) => (
+                    <Link
+                      key={g.id}
+                      href={`/gamesaga/${g.id}`}
+                      style={{ "--spine": spineColor(g.title) } as React.CSSProperties}
+                      className="nf-book3d group flex min-h-[104px] flex-col justify-between rounded-2xl border border-[var(--nv-border-2)] p-5 pl-8"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon name="gamepad" size={14} className="shrink-0 text-[var(--nv-creative)]" />
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--nv-text-primary)]">{g.title}</span>
+                      </span>
+                      <span className="mt-2 flex items-end justify-between gap-2">
+                        <span className="min-w-0 truncate text-[11px] leading-relaxed text-[var(--nv-text-tertiary)]">
+                          {g.playAsName ? `你扮演${g.playAsName}` : "还没落角色"} · 点开接着玩
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-[var(--nv-text-muted)]">{g.chapterCount || 0} 章</span>
+                      </span>
+                    </Link>
+                  ))}
+                  {sagaShelf.length === 0 && (
+                    <div className="col-span-full rounded-2xl border border-dashed border-[var(--nv-border-2)] p-10 text-center text-xs text-[var(--nv-text-muted)]">
+                      还没有游戏世界——从探讨模式聊完设定点「以这本书开一局」，或在游戏门一句话开局
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </>
@@ -1055,7 +1060,8 @@ function ProjectCard({ project, onDelete, deletingId, onRenamed, index = 0 }: { 
     const timer = window.setInterval(update, 60000);
     return () => window.clearInterval(timer);
   }, [project.updatedAt]);
-  const spine = genreColor(project.genre);
+  // 没有题材就用名字哈希：否则一屏作品全同色，书架看着像色块阵列
+  const spine = project.genre && project.genre.length > 0 ? genreColor(project.genre) : spineColor(project.name);
   // 虚空特效位置随作品变化（每本书的悬浮"虚空"不同）
   const vx = 18 + (index * 37) % 64;
   const vy = 14 + (index * 53) % 70;
@@ -1095,7 +1101,7 @@ function ProjectCard({ project, onDelete, deletingId, onRenamed, index = 0 }: { 
 
   return (
     <div
-      className="group nf-book3d rounded-2xl p-5 flex flex-col overflow-hidden"
+      className="group nf-book3d flex flex-col overflow-hidden rounded-2xl p-5 pl-8"
       style={{ "--spine": spine, "--vx": `${vx}%`, "--vy": `${vy}%` } as React.CSSProperties}
     >
       <span className="nf-void" aria-hidden="true" />
@@ -1363,4 +1369,26 @@ function genreColor(genre: string[]): string {
     }
   }
   return "oklch(0.62 0.19 270)";
+}
+
+/**
+ * 按名字取书脊色（2026-12-12）。
+ *
+ * 游戏本没有 genre 字段，`genreColor([])` 会一律返回同一个紫 —— 一屏游戏本
+ * 全是同色的书，等于没有书架。这里用名字哈希取固定五色：
+ * 同一本书永远同色（刷新不变），不同的书自然分开。
+ * 题材优先的 `genreColor` 仍是小说侧的首选，冲突时它胜出。
+ */
+const SPINE_PALETTE = [
+  "oklch(0.66 0.13 235)",
+  "oklch(0.68 0.14 32)",
+  "oklch(0.70 0.11 152)",
+  "oklch(0.68 0.13 300)",
+  "oklch(0.72 0.11 82)",
+];
+function spineColor(name: string): string {
+  let h = 0;
+  const s = String(name || "");
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return SPINE_PALETTE[Math.abs(h) % SPINE_PALETTE.length];
 }

@@ -8484,3 +8484,118 @@ html [data-game-theme="paper"] textarea::placeholder {
   flex-direction: column;
   gap: 10px;
 }
+
+/* ────────────────────────────────────────────────────────────────
+   书架 3D（2026-12-12 用户令「一定要有 3D 效果」）
+   ────────────────────────────────────────────────────────────────
+   旧版只是 translateY + scale，看着是「浮起来的色块」，不是「立着的书」。
+   这里用纯 CSS 3D（perspective + preserve-3d），零 WebGL、零依赖、滚动不掉帧：
+     · 书架给透视，书本身默认侧倾 7°，像从正面看一排书架；
+     · hover 时转正并朝读者推出 30px，等同「把这本书抽出来」；
+     · 书脊与书口各自 translateZ，制造真实厚度，而不是画一条竖线。
+   只加规则、不改旧值：浅色主题（.light）单独写一份，避免深底规则压到宣纸主题上。
+*/
+.nf-bookshelf {
+  perspective: 1200px;
+  perspective-origin: 50% 24%;
+}
+.nf-book3d {
+  transform-style: preserve-3d;
+  transform: rotateY(-7deg) rotateX(1.5deg) translateZ(0);
+  transition:
+    transform 320ms var(--ease-out-smooth),
+    box-shadow 320ms var(--ease-out-smooth),
+    border-color 320ms var(--ease-out-smooth);
+  will-change: transform;
+}
+/* 书脊朝外推出，书口（右侧切面）略微后退 —— 一本书的两侧不在同一深度 */
+.nf-book3d::before {
+  transform: translateZ(9px);
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.06),
+    -6px 0 14px -8px rgba(0, 0, 0, 0.55);
+}
+.nf-book3d::after {
+  transform: translateZ(9px);
+}
+.nf-book3d:hover,
+.nf-book3d:focus-within {
+  transform: rotateY(0deg) rotateX(0deg) translateZ(30px) translateY(-6px);
+}
+
+.light .nf-book3d {
+  transform-style: preserve-3d;
+  transform: rotateY(-7deg) rotateX(1.5deg) translateZ(0);
+}
+.light .nf-book3d:hover,
+.light .nf-book3d:focus-within {
+  transform: rotateY(0deg) rotateX(0deg) translateZ(26px) translateY(-6px);
+}
+
+/* 游戏本卡片与小说卡同一套书封外观：文字要让开书脊，所以左内边距更大 */
+.nf-shelf-row {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+@media (min-width: 768px) {
+  .nf-shelf-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1024px) {
+  .nf-shelf-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.nf-book3d > * {
+  position: relative;
+}
+
+/* 浅色（宣纸）主题下的书脊：必须比封面深，否则整本书看着就是一张便签。
+   深色主题那一版是「同色系压暗」，浅色主题要压到接近墨色才有厚度感。 */
+.light .nf-book3d::before {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--spine) 84%, #1b2440 16%) 0%,
+    color-mix(in oklch, var(--spine) 62%, #243050 38%) 100%
+  );
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.35),
+    -5px 0 12px -7px rgba(20, 30, 70, 0.35);
+}
+/* 顶部书口高光 + 更实的投影：卡片现在有「厚度」，不能只靠一层淡影 */
+.light .nf-book3d {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(20, 30, 70, 0.06),
+    0 14px 28px -16px rgba(20, 30, 70, 0.35),
+    0 4px 10px -6px rgba(20, 30, 70, 0.18);
+}
+.light .nf-book3d:hover,
+.light .nf-book3d:focus-within {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 26px 46px -20px rgba(20, 30, 70, 0.45),
+    0 8px 18px -10px rgba(20, 30, 70, 0.28);
+}
+
+/* 3D 强度再调（2026-12-12 二轮）：透视收紧到 900px、侧倾加到 9°。
+   1200px + 7° 在实机上几乎看不出倾斜——卡片宽，边缘的透视差被裁掉了。 */
+.nf-bookshelf {
+  perspective: 900px;
+}
+.nf-book3d {
+  transform: rotateY(-9deg) rotateX(1.6deg) translateZ(0);
+}
+.nf-book3d:hover,
+.nf-book3d:focus-within {
+  transform: rotateY(0deg) rotateX(0deg) translateZ(34px) translateY(-8px);
+}
+.light .nf-book3d {
+  transform: rotateY(-9deg) rotateX(1.6deg) translateZ(0);
+}
+.light .nf-book3d:hover,
+.light .nf-book3d:focus-within {
+  transform: rotateY(0deg) rotateX(0deg) translateZ(30px) translateY(-8px);
+}

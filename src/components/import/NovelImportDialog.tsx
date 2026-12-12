@@ -244,16 +244,21 @@ export function NovelImportDialog({
         reset();
         return; // 留在原地，让下面的草稿面板露出来
       }
-      onImported?.(lastSummaryRef.current.anchorId, summary);
-      reset();
-      onClose();
+      /**
+       * 无草稿：走同一个出口 finishAfterAssets。
+       *
+       * 2026-12-12 真机：这里原本自己 `onClose()`，而宿主 onClose 会把整个弹窗卸载，
+       * 于是「导入完成 · 三个去处」永远不会出现——用户看到的只是弹窗消失、回到首页。
+       * 出口只留一个：交回宿主，由它决定什么时候关。
+       */
+      finishAfterAssets();
     } catch (e) {
       const f = describeStreamError(e);
       toastError(f ? `${f.title}：${f.description}` : "网络异常，导入失败");
     } finally {
       setBusy(null);
     }
-  }, [file, projectId, encoding, regex, wantExtract, pastedText, titleHint, onImported, onClose, reset]);
+  }, [file, projectId, encoding, regex, wantExtract, pastedText, titleHint, finishAfterAssets, reset]);
 
   const h = preview?.health;
   /** 带进来的粘贴正文（首页「粘贴」入口）：要在界面上看得见，否则用户以为白粘了 */
@@ -570,10 +575,14 @@ export function NovelImportDialog({
           <ImportAssetsPanel
             projectId={projectId}
             seeded={seeded}
-            onDone={() => {
-              setSeeded(null);
-              toastSuccess("前史草稿处理完毕");
-            }}
+            /**
+             * 采纳 / 丢弃 之后必须走 finishAfterAssets。
+             *
+             * 2026-12-12 真机（用户原话「点了采纳之后完全结束，没有之后了」）：
+             * 这里原本只 `setSeeded(null) + toast`，于是面板一消失、`onImported`
+             * 从未被调用，宿主永远拿不到「导入完成」，三个去处自然不出现。
+             */
+            onDone={() => finishAfterAssets()}
           />
         )}
       </div>
