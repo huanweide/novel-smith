@@ -1,59 +1,56 @@
 /**
- * 终端卡片"旋钮"的转动规则（纯函数，便于回归）。
+ * 终端卡片的「悬浮即倾倒」规则（纯函数，跑在 60fps 的 pointermove 上）。
  *
- * 交互约定：
- *   - 点卡片左半边 = 向左拧一格（-6°），点右半边 = 向右拧一格（+6°）
- *   - 最多拧到 ±18°（三格），到头不再继续
- *   - 角度落在 ±1.5° 内视为"旋钮朝上"，此时联动高亮/悬浮反馈
- *   - 双击复位到 0°
+ * 2026-12-12 用户两次纠正：
+ *   - 不要点击：悬浮到哪儿就朝哪儿倒，全程都是悬浮态；
+ *   - 不是一格一格拧：指针在卡片内的位置连续决定角度。
+ *
+ * 所以这里只做两件事：把指针坐标归一化成 -1..1，再映射成绕 Y 的倾倒与绕 X 的俯仰。
+ * 离开时回正由组件负责调 resetTilt()。
  */
 
-export const STEP_DEG = 6;
+/** 左右倾倒的上限（度）：再大就不像面板，像翻牌 */
 export const MAX_TILT_DEG = 18;
-/** 判"正上方"的容差：小于半个步进，避免抖动 */
-export const TOP_TOLERANCE_DEG = 1.5;
+/** 上下俯仰的上限（度）：比左右小，避免正面看着变形 */
+export const MAX_PITCH_DEG = 10;
 
-export type TiltDirection = "left" | "right";
-
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-
-/** 拧一格：累积、限幅、靠近 0 时吸附回 0 */
-export function stepRotation(current: number, direction: TiltDirection): number {
-  const delta = direction === "right" ? STEP_DEG : -STEP_DEG;
-  const next = clamp(current + delta, -MAX_TILT_DEG, MAX_TILT_DEG);
-  return Math.abs(next) < TOP_TOLERANCE_DEG ? 0 : next;
+export interface Tilt {
+  /** 绕 Y：>0 向右倒，<0 向左倒 */
+  deg: number;
+  /** 绕 X：>0 上沿往后仰 */
+  pitch: number;
 }
 
-/** 旋钮是否正朝上（决定是否亮起悬浮环） */
-export function isKnobAtTop(deg: number): boolean {
-  return Math.abs(deg) <= TOP_TOLERANCE_DEG;
+/** 指针在元素内的相对位置 → -1..1（越界会夹住） */
+export function pointerToUnit(px: number, py: number, rect: { left: number; top: number; width: number; height: number }): { nx: number; ny: number } {
+  const clamp = (v: number) => Math.min(1, Math.max(-1, v));
+  const nx = rect.width > 0 ? ((px - rect.left) / rect.width) * 2 - 1 : 0;
+  const ny = rect.height > 0 ? ((py - rect.top) / rect.height) * 2 - 1 : 0;
+  return { nx: clamp(nx), ny: clamp(ny) };
 }
 
-/** 给读屏的文案：不能只靠视觉表达"转了" */
-export function knobStateLabel(deg: number): string {
-  if (isKnobAtTop(deg)) return "旋钮朝上";
-  const side = deg > 0 ? "向右" : "向左";
-  return `${side}倾斜 ${Math.abs(deg)}°`;
+/** 位置 → 姿态：右半边向右倒、上半边向后仰，连续、无台阶 */
+export function pointerToTilt(px: number, py: number, rect: { left: number; top: number; width: number; height: number }): Tilt {
+  const { nx, ny } = pointerToUnit(px, py, rect);
+  // +0 把 -0 归一成 0：否则 style 里会写出 rotateX(-0deg)，快照与断言都难看
+  const deg = Math.round(nx * MAX_TILT_DEG * 100) / 100 + 0;
+  const pitch = Math.round(-ny * MAX_PITCH_DEG * 100) / 100 + 0;
+  return { deg: deg === 0 ? 0 : deg, pitch: pitch === 0 ? 0 : pitch };
 }
 
-/** 复位 */
-export function resetRotation(): number {
-  return 0;
+/** 回正 */
+export function resetTilt(): Tilt {
+  return { deg: 0, pitch: 0 };
 }
 
-/**
- * 卡片在 3D 里的姿态（2026-12-12 用户令：拧过去以后整体要"往右旋转倾斜"）。
- *
- * 不是平面 rotate：绕 Y 轴转、并带一点绕 X 的俯仰，看起来像立在桌面上被人掰了一下。
- * 符号约定与 2D 一致——deg > 0 是右转，卡片右缘往屏幕里收。
- */
-export function card3dTransform(deg: number): string {
-  // 保留两位，避免 0.35 的浮点尾巴（-2.0999999999999996）写进 style
-  const pitch = deg === 0 ? 0 : Math.round(-deg * 35) / 100;
-  return `rotateY(${deg}deg) rotateX(${pitch}deg)`;
+/** 给读屏的文案：不能说"转了"，要说清朝哪边 */
+export function tiltLabel(t: Tilt): string {
+  if (t.deg === 0 && t.pitch === 0) return "悬浮中，居中";
+  const side = t.deg > 0 ? "右" : t.deg < 0 ? "左" : "平";
+  return `悬浮中，向${side}倾倒 ${Math.abs(t.deg)}°`;
 }
 
-/** 拧动时的高亮强度：0 在正中，1 到最右/最左 */
-export function tiltIntensity(deg: number): number {
-  return Math.min(1, Math.abs(deg) / MAX_TILT_DEG);
+/** 卡片姿态：绕 Y 倾倒 + 绕 X 俯仰（透视在容器上） */
+export function card3dTransform(t: Tilt): string {
+  return `rotateY(${t.deg}deg) rotateX(${t.pitch}deg)`;
 }

@@ -13,12 +13,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  MAX_TILT_DEG,
   card3dTransform,
-  isKnobAtTop,
-  knobStateLabel,
-  resetRotation,
-  stepRotation,
-  tiltIntensity,
+  pointerToTilt,
+  resetTilt,
+  tiltLabel,
+  type Tilt,
 } from "./terminal-rotation";
 
 /** 数字增长：滚到视野内再跑；reduced-motion 直接给终值 */
@@ -83,65 +83,50 @@ export function CountUp({
   );
 }
 
-export function LoomTerminal() {
-  const [tilt, setTilt] = useState(0);
-  const [hovered, setHovered] = useState(false);
-  const top = isKnobAtTop(tilt);
+export function LoomTerminal({ label = "终端面板" }: { label?: string }) {
+  const [tilt, setTilt] = useState<Tilt>(resetTilt());
+  const [hovering, setHovering] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
-  const turn = useCallback((dir: "left" | "right") => setTilt((v) => stepRotation(v, dir)), []);
+  // 指针在卡片内的位置连续决定姿态：右半边往右倒、上半边往后仰。
+  // 不用任何点击——用户的两次要求都是「悬浮到哪儿就倒哪儿」。
+  const follow = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = cardRef.current;
+    if (!el) return;
+    // 有些环境（jsdom、部分旧 WebView）的 PointerEvent 不带坐标：拿不到就不动，
+    // 不能让姿态变成 rotateY(NaNdeg)
+    if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+    setTilt(pointerToTilt(e.clientX, e.clientY, el.getBoundingClientRect()));
+  };
+
+  const intensity = Math.abs(tilt.deg) / MAX_TILT_DEG;
 
   return (
-    <div
-      className={`yb-float${hovered ? " is-hover" : ""}`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onDoubleClick={() => setTilt(resetRotation())}
-    >
+    <div className={`yb-float${hovering ? " is-hovering" : ""}`}>
       <div
-        className={`yb-term${hovered ? " is-hot" : ""}`}
+        ref={cardRef}
+        className={`yb-term${hovering ? " is-hot" : ""}`}
         style={{
           transform: card3dTransform(tilt),
-          ["--yb-tilt" as string]: String(tiltIntensity(tilt)),
+          ["--yb-tilt" as string]: intensity.toFixed(3),
         }}
-        data-tilt={tilt}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          turn(e.clientX < r.left + r.width / 2 ? "left" : "right");
-        }}
-        role="button"
-        tabIndex={0}
-        aria-label={`终端面板，${knobStateLabel(tilt)}。点左半边向左转，点右半边向右转`}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") { e.preventDefault(); turn("left"); }
-          if (e.key === "ArrowRight") { e.preventDefault(); turn("right"); }
-          if (e.key === "Escape") { e.preventDefault(); setTilt(resetRotation()); }
-        }}
+        onPointerEnter={(e) => { setHovering(true); follow(e); }}
+        onPointerMove={follow}
+        onPointerLeave={() => { setHovering(false); setTilt(resetTilt()); }}
+        role="img"
+        aria-label={`${label}，${tiltLabel(tilt)}。鼠标移到哪边就往哪边倒，移开自动回正`}
       >
-        <div className="yb-dial" style={{ transform: `translateX(-50%) rotate(${tilt}deg)` }}>
-          <button
-            type="button"
-            className={`yb-knob${top ? " is-top" : ""}`}
-            aria-label={`旋钮：${knobStateLabel(tilt)}`}
-            title={`${knobStateLabel(tilt)} · 双击复位`}
-            onPointerDown={(e) => {
-              const r = e.currentTarget.parentElement?.parentElement?.getBoundingClientRect();
-              if (!r) return;
-              turn(e.clientX < r.left + r.width / 2 ? "left" : "right");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowLeft") { e.preventDefault(); turn("left"); }
-              if (e.key === "ArrowRight") { e.preventDefault(); turn("right"); }
-              if (e.key === "Escape") { e.preventDefault(); setTilt(resetRotation()); }
-            }}
-          >
-            <span className="yb-knob-mark" aria-hidden="true" />
-          </button>
+        {/* 旋钮只是装饰：没有任何点击交互，姿态完全由指针位置决定 */}
+        <div className="yb-dial" aria-hidden="true">
+          <span className="yb-knob" style={{ transform: `rotate(${tilt.deg}deg)` }}>
+            <span className="yb-knob-mark" />
+          </span>
         </div>
 
         <div className="yb-term-bar">
           <i /><i /><i />
           <span className="yb-term-path">chapter · 第 43 章</span>
-          <span className="yb-term-tilt">{`${tilt > 0 ? "+" : ""}${tilt}°`}</span>
+          <span className="yb-term-tilt">{`${tilt.deg > 0 ? "+" : ""}${tilt.deg.toFixed(0)}°`}</span>
         </div>
 
         <div className="yb-term-body">
@@ -180,11 +165,9 @@ export function LoomTerminal() {
       </div>
 
       <p className="yb-hint" aria-hidden="true">
-        <span>← 点左边转</span>
+        <span>悬浮到哪边就往哪边倒</span>
         <span className="yb-hint-sep">·</span>
-        <span>点右边转 →</span>
-        <span className="yb-hint-sep">·</span>
-        <span>双击复位</span>
+        <span>移开自动回正</span>
       </p>
     </div>
   );

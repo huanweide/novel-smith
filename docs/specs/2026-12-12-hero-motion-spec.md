@@ -8,9 +8,9 @@
 |---|---|---|
 | 令牌 | `html.theme-*` 里的 `--nv-*` | 颜色、圆角、边线全来自这里；动效只吃 token，不吃主题名 |
 | 透视 | `.yb-float { perspective: 1200px; perspective-origin: 50% 40% }` | 3D 的"镜头"放在容器上，卡片自己只做 `rotateY/rotateX` |
-| 姿态 | `card3dTransform(deg)` → `rotateY(deg) rotateX(-deg*0.35)` | 纯函数，单测钉住方向与角度；点右 +6°、点左 −6°，上限 ±18°，双击/ Esc 复位 |
+| 姿态 | `pointerToTilt(px, py, rect)` → `rotateY(deg) rotateX(pitch)` | **没有点击**：指针在卡片内的位置连续决定角度（左右 ±18°、上下 ±10°），移到哪边就往哪边倒，移开回正 |
 | 亮度 | `tiltIntensity(deg)` → CSS 变量 `--yb-tilt` | 拧得越偏，卡片顶光越强（`.yb-term::after` 的径向渐变透明度） |
-| 悬浮 | `.yb-term:hover / .is-hot` | 边框转 accent、外发光、内顶光、`brightness(1.04)`；同时暂停整块漂移（`.is-hover`） |
+| 悬浮 | `.yb-term:hover / .is-hot` | 边框转 accent、外发光、内顶光、`brightness(1.04)`；**始终悬浮**：指针在卡片上时漂移照旧（周期放慢到 22s），倾倒与漂浮互不打断 |
 | 漂移 | `@keyframes ybFloat` | ±6px / 18s ease-in-out alternate；reduced-motion 直接关 |
 | 落字 | `.yb-char` + `@keyframes ybChar` | 逐字从上方 −28px、带 rotateX(28deg) 与 blur(5px) 落下，28ms/字，0.55s 一个 |
 | 叠升 | `.yb-stat-num` + `@keyframes ybStackRise` | 2000 万字从 0 计数（`CountUp`），字身 `translateY(30px)+blur(8px)` 升上来 |
@@ -38,7 +38,7 @@
 ## 三、可访问性
 
 - `prefers-reduced-motion: reduce`：落字/漂移/叠升/芯片弹出全部关闭，直接给终态；
-- 终端是 `role="button"` + `aria-label`（含当前角度），键盘 ←/→ 转、Esc 复位；
+- 终端是 `role="img"` + `aria-label`（"悬浮中，向右倾倒 16.46°"），没有任何点击语义；
 - `CountUp` 在无 `matchMedia` / 无 `IntersectionObserver` 环境降级为终值，不抛错。
 
 ## 四、验收

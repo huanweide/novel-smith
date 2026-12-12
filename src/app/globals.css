@@ -8838,7 +8838,8 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   will-change: transform;
   animation: ybFloat 18s ease-in-out infinite alternate;
 }
-.yb-float.is-hover { animation-play-state: paused; }
+/* 始终悬浮：指针在卡片上时也不暂停漂浮，倾倒与漂浮是两层，互不打断 */
+.yb-float.is-hovering { animation-duration: 22s; }
 
 .yb-dial {
   position: absolute; top: -58px; left: 50%; z-index: 4;
@@ -8871,7 +8872,7 @@ html.theme-yunbi .nf-card-glow { position: relative; }
   border: 1px solid var(--nv-border-2);
   background: var(--nv-surface-2);
   box-shadow: 0 40px 80px -54px var(--nv-veil);
-  cursor: pointer;
+  cursor: default;
   transform-style: preserve-3d;
   transform-origin: 50% 0;
   transition:

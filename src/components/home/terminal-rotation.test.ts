@@ -1,63 +1,61 @@
 import { describe, it, expect } from "vitest";
 import {
-  STEP_DEG,
+  MAX_PITCH_DEG,
   MAX_TILT_DEG,
-  stepRotation,
-  isKnobAtTop,
-  knobStateLabel,
-  resetRotation,
   card3dTransform,
-  tiltIntensity,
+  pointerToTilt,
+  pointerToUnit,
+  resetTilt,
+  tiltLabel,
 } from "./terminal-rotation";
 
 /**
- * 终端"旋钮"的转动规则（先写规矩，再写实现）。
- *
- * 产品要的是：点左边往左转、点右边往右转，转到"正上方"时旋钮要有悬浮反馈。
- * 所以需要三个纯函数：步进、角度上限、是否在正上方。它们不碰 DOM，便于反复回归。
+ * 2026-12-12 用户口径（两次纠正后定稿）：
+ *   ① 不许点击：悬浮到卡片右侧就往右倒，不用点；
+ *   ② 是连续倾倒，不是一格一格拧；
+ *   ③ 全程都是悬浮态：离开才回正。
  */
-describe("terminal rotation", () => {
-  it("从 0 开始：点左边转 -6°，点右边转 +6°", () => {
-    expect(stepRotation(0, "left")).toBe(-STEP_DEG);
-    expect(stepRotation(0, "right")).toBe(STEP_DEG);
+const rect = { left: 100, top: 200, width: 400, height: 200 };
+
+describe("指针位置 → 倾倒姿态", () => {
+  it("正中不动", () => {
+    expect(pointerToTilt(300, 300, rect)).toEqual({ deg: 0, pitch: 0 });
+    expect(card3dTransform(resetTilt())).toBe("rotateY(0deg) rotateX(0deg)");
   });
 
-  it("连续点击会累积，但不超过 ±18°", () => {
-    expect(stepRotation(6, "right")).toBe(12);
-    expect(stepRotation(12, "right")).toBe(MAX_TILT_DEG);
-    expect(stepRotation(MAX_TILT_DEG, "right")).toBe(MAX_TILT_DEG);
-    expect(stepRotation(-12, "left")).toBe(-MAX_TILT_DEG);
-    expect(stepRotation(-MAX_TILT_DEG, "left")).toBe(-MAX_TILT_DEG);
+  it("悬停在右半边就往右倒，越靠边角度越大", () => {
+    const mid = pointerToTilt(350, 300, rect);
+    const right = pointerToTilt(500, 300, rect);
+    expect(mid.deg).toBeGreaterThan(0);
+    expect(right.deg).toBeGreaterThan(mid.deg);
+    expect(right.deg).toBe(MAX_TILT_DEG);
   });
 
-  it("只有接近正上方（±1.5°）才算旋钮朝上，此时给悬浮高亮", () => {
-    expect(isKnobAtTop(0)).toBe(true);
-    expect(isKnobAtTop(1)).toBe(true);
-    expect(isKnobAtTop(-1.4)).toBe(true);
-    expect(isKnobAtTop(3)).toBe(false);
-    expect(isKnobAtTop(-18)).toBe(false);
+  it("悬停在左半边就往左倒", () => {
+    expect(pointerToTilt(100, 300, rect).deg).toBe(-MAX_TILT_DEG);
   });
 
-  it("读屏文案跟着角度走，避免只靠视觉", () => {
-    expect(knobStateLabel(0)).toBe("旋钮朝上");
-    expect(knobStateLabel(-6)).toBe("向左倾斜 6°");
-    expect(knobStateLabel(12)).toBe("向右倾斜 12°");
-  });
-});
-
-describe("3D 姿态", () => {
-  it("右转时绕 Y 正向旋转，并带一点俯仰", () => {
-    expect(card3dTransform(6)).toBe("rotateY(6deg) rotateX(-2.1deg)");
+  it("悬停在上半部往后仰、下半部往前俯，且不超过上限", () => {
+    expect(pointerToTilt(300, 200, rect).pitch).toBe(MAX_PITCH_DEG);
+    expect(pointerToTilt(300, 400, rect).pitch).toBe(-MAX_PITCH_DEG);
   });
 
-  it("正中时没有倾斜", () => {
-    expect(card3dTransform(0)).toBe("rotateY(0deg) rotateX(0deg)");
-    expect(tiltIntensity(0)).toBe(0);
+  it("越界坐标会被夹住，不会转出上限", () => {
+    const far = pointerToTilt(9999, -9999, rect);
+    expect(far.deg).toBe(MAX_TILT_DEG);
+    expect(far.pitch).toBe(MAX_PITCH_DEG);
+    expect(pointerToUnit(9999, 0, rect).nx).toBe(1);
   });
 
-  it("强度按角度线性增长，到最右封顶 1", () => {
-    expect(tiltIntensity(18)).toBe(1);
-    expect(tiltIntensity(-18)).toBe(1);
-    expect(tiltIntensity(6)).toBeCloseTo(1 / 3, 5);
+  it("退化尺寸（0 宽高）不除零", () => {
+    const t = pointerToTilt(0, 0, { left: 0, top: 0, width: 0, height: 0 });
+    expect(Number.isFinite(t.deg)).toBe(true);
+    expect(t).toEqual({ deg: 0, pitch: 0 });
+  });
+
+  it("读屏文案说清朝哪边", () => {
+    expect(tiltLabel({ deg: 12, pitch: 0 })).toContain("向右倾倒 12°");
+    expect(tiltLabel({ deg: -6, pitch: 0 })).toContain("向左倾倒 6°");
+    expect(tiltLabel(resetTilt())).toContain("居中");
   });
 });

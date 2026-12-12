@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { HomeHero } from "./home-hero";
 
 /**
@@ -22,9 +22,11 @@ describe("首页 Hero：一套结构，所有主题共用", () => {
     expect(h1[0].textContent).toContain("还是走进去");
   });
 
-  it("终端在位（可拧的那块）", () => {
+  it("终端在位，且报告自己当前朝哪边倒", () => {
     render(<HomeHero />);
-    expect(screen.getByRole("button", { name: /终端面板/ })).toBeTruthy();
+    const term = screen.getByRole("img", { name: /终端面板/ });
+    expect(term).toBeTruthy();
+    expect(term.getAttribute("aria-label")).toMatch(/居中|倾倒/);
   });
 
   it("两条路的入口没丢", () => {
@@ -41,6 +43,22 @@ describe("首页 Hero：一套结构，所有主题共用", () => {
     // 数字是滚动增长的（jsdom 无 IO 时同步跑完 rAF），这里钉的是"有这块体量牌"
     expect(screen.getByText(/累计验证过的长篇体量/)).toBeTruthy();
     expect(document.querySelector(".yb-stat-num")).toBeTruthy();
+  });
+
+  it("鼠标悬浮到右半边就向右倒，移开回正（全程不点击）", () => {
+    render(<HomeHero />);
+    const term = screen.getByRole("img", { name: /终端面板/ });
+    const rect = { left: 100, top: 200, width: 400, height: 200, right: 500, bottom: 400, x: 100, y: 200, toJSON: () => ({}) } as DOMRect;
+    term.getBoundingClientRect = () => rect;
+
+    // jsdom 没有 PointerEvent：用带坐标的 MouseEvent 派发同名事件
+    fireEvent(term, new MouseEvent("pointerenter", { clientX: 480, clientY: 300, bubbles: true }));
+    fireEvent(term, new MouseEvent("pointermove", { clientX: 480, clientY: 300, bubbles: true }));
+    expect(term.style.transform).toContain("rotateY(16.2deg)");
+
+    // 移回正中：同样不需要点击
+    fireEvent(term, new MouseEvent("pointermove", { clientX: 300, clientY: 300, bubbles: true }));
+    expect(term.style.transform).toContain("rotateY(0deg)");
   });
 
   it("没有第二套 Hero 的残留", () => {

@@ -267,3 +267,18 @@ npm 入口 `npm run audit:visual`。量的是可复算的数，不是"我看着�
 - 蓝光：新增 `--nv-glow`（纸面钢蓝 #3E6FA8 / 夜色青 #22d3ee），`.yb-glow3d` 三层错位影 + 两层光晕。
 - 实测：点卡片右侧 → data-tilt=6，computed transform 是 matrix3d（真的绕 Y 转了 6°、绕 X 了 −2.1°）。
 - 规格文档：docs/specs/2026-12-12-hero-motion-spec.md；全量 5168 passed。
+
+
+---
+
+# 第八轮：去掉点击，悬浮即倾倒（2026-12-12 17:23）
+
+用户第二次纠正：「不能点击交互」「始终都是悬浮态」「整体悬浮到哪个位置就向哪边倾倒」。
+
+- `terminal-rotation.ts` 换成指针数学：`pointerToUnit` / `pointerToTilt`（左右 ±18°、上下 ±10°）/ `resetTilt` / `tiltLabel`；
+  删掉 `stepRotation`、`isKnobAtTop`、`knobStateLabel` 那套"拧格子"。
+- `LoomTerminal`：`onPointerEnter/Move/Leave` 三个处理器，没有 `onClick`、没有键盘格进；旋钮降级成纯装饰；
+  `role="img"`，aria 报「悬浮中，向右倾倒 16.46°」。
+- CSS：`.is-hovering` 不再暂停漂浮（只把周期放慢到 22s），倾倒与漂浮两层独立。
+- 真机取证：`pointermove` 到右缘 → `matrix3d(0.959…,-0.283…)`（16.46°），aria 同步；到左缘 → `rotateY(-16.46deg)`。
+- 测试：7 条纯函数用例 + 1 条交互用例（jsdom 用带坐标的 MouseEvent 派发 pointermove，断言 16.2° 与回正）。
